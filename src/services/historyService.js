@@ -1,0 +1,53 @@
+/**
+ * historyService.js
+ * 轻量化操作历史（快照栈）。
+ *
+ * 每棵树的历史存储在 localStorage['zu_pu_history_{treeId}']，
+ * 格式为 JSON 数组（最新在前），最多保留 MAX 条。
+ *
+ * 快照结构：
+ *   { ts: string, desc: string, members: any[], relationships: any[], kinshipMode: string }
+ */
+
+const MAX = 20
+
+function storageKey(treeId) {
+  return `zu_pu_history_${treeId}`
+}
+
+/**
+ * 获取指定族谱的所有快照（最新在前）
+ * @returns {Array}
+ */
+export function getSnapshots(treeId) {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey(treeId)) ?? '[]')
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 压入一条快照，并自动裁剪超出 MAX 的旧条目
+ * @param {string} treeId
+ * @param {string} desc  - 操作描述，如"删除成员 张三"
+ * @param {{ members: any[], relationships: any[], kinshipMode: string }} state
+ */
+export function pushSnapshot(treeId, desc, state) {
+  const list = getSnapshots(treeId)
+  list.unshift({
+    ts:            new Date().toISOString(),
+    desc:          desc || '数据变更',
+    members:       JSON.parse(JSON.stringify(state.members)),
+    relationships: JSON.parse(JSON.stringify(state.relationships)),
+    kinshipMode:   state.kinshipMode,
+  })
+  localStorage.setItem(storageKey(treeId), JSON.stringify(list.slice(0, MAX)))
+}
+
+/**
+ * 清除指定族谱的全部历史记录
+ */
+export function clearHistory(treeId) {
+  localStorage.removeItem(storageKey(treeId))
+}

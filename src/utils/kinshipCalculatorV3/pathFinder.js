@@ -1,0 +1,638 @@
+/**
+ * V3 路径搜索模块
+ *
+ * 核心设计：
+ *   BFS 只走血亲边（父/母/子/女/养子/养女）。
+ *   配偶是每个血亲节点的叶子，不是 BFS 继续走的中间节点。
+ *   路径里只有一次配偶跳转，且永远在末尾。
+ *
+ * 对外导出：
+ *   findPaths(baseId, indexes) → Map<targetId, PathObject>
+ *
+ * PathObject 格式（供 resultCorrector 消费）：
+ * {
+ *   pathType:             string,        // 'self'|'spouse'|'child'|'descendant'|'parent'|'ancestor'|
+ *                                        //   'sibling'|'peer-of-anchor'|'descendant-of-anchor'|
+ *                                        //   'in-law'|'ex-in-law'
+ *   relationshipText:     string|null,   // 投喂 relationship.js 的文本，如"爸爸的哥哥"
+ *   upCount:              number,        // 到共同祖先前的 up 步数，供年龄收窄使用
+ *   _isAdopted:           boolean,       // 子女是否为领养
+ *   _subjectBirthDate:    string|null,   // 实际参与比较的中间人生日（如婶婶场景中叔叔的生日）；
+ *                                        //   为 null 时直接用 targetBirthDate 参与比较
+ *   _refBirthDate:        string|null,   // 比较基准（参照人）生日（如伯/叔场景中父亲的生日）；
+ *                                        //   subject（_subjectBirthDate ?? targetBirthDate）与此比大小
+ *   _altRelationshipText: string|null,   // 伯/叔无生日场景的备用路径文本
+ * }
+ *
+ * baseId 类型判断（主线 vs 外来配偶）：
+ *   childMemberIds.has(baseId) || childrenByParentId.has(baseId) → 主线成员，从 baseId 走血亲 BFS
+ *   否则 + 有存续配偶           → 外来配偶，以存续配偶为 BFS 起点，路径加配偶前缀
+ *   否则 + 无存续配偶           → 外来配偶（无存续），只走自己的子女及后代
+ *
+ * childMemberIds：在图谱中有"作为子女"记录的成员 id 集合。
+ * childrenByParentId：在图谱中有"作为父母"记录的成员 id 集合（即 has(baseId) 表示 baseId 有子女）。
+ * 两者结合保证家谱根节点（只有子女记录，无父母记录）也被判定为主线成员。
+ */
+
+import { getFatherId, getMotherId } from './anchorFinder.js'
+
+// ─────────────────────────────────────────────
+// 深度限制
+// ─────────────────────────────────────────────
+/**
+ * 向上 BFS 的最大 upCount 限制。
+ *
+ * relationship.js 词条边界：
+ *   纯父系：m,f×12 均有词条，实用上限取 5
+ *   含母系：m,f,f,f,f（depth 5）开始返回 []，取 4
+ */
+const ANCESTOR_DEPTH = {
+  paternal: 5,  // 纯父系链（无母系跳转）最大向上步数
+  mixed:    4,  // 含任意母系跳转的路径最大向上步数
+}
+
+// ─────────────────────────────────────────────
+// 工具
+// ─────────────────────────────────────────────
+
+const ORDINAL = ['大', '二', '三', '四', '五', '六', '七', '八', '九', '十']
+function ordinal(n) { return ORDINAL[n - 1] ?? `${n}` }
+
+function getPrimarySpouseId(baseId, activeSpousesByMemberId) {
+  return activeSpousesByMemberId.get(baseId)?.[0] ?? null
+}
+
+// ─────────────────────────────────────────────
+// 路径对象构造
+// ─────────────────────────────────────────────
+
+function makePath(pathType, relationshipText, upCount, extra = {}) {
+  return {
+    pathType,
+    relationshipText,
+    upCount,
+    _isAdopted:           extra._isAdopted           ?? false,
+    _subjectBirthDate:    extra._subjectBirthDate     ?? null,
+    _refBirthDate:        extra._refBirthDate         ?? null,
+    _altRelationshipText: extra._altRelationshipText  ?? null,
+  }
+}
+
+// ─────────────────────────────────────────────
+// 血亲 BFS
+// ─────────────────────────────────────────────
+
+/**
+ * 从 startId 开始走血亲 BFS，收集所有可达血亲节点及其配偶叶子。
+ *
+ * BFS 队列节点字段：
+ *   id          — 当前节点 id
+ *   relText     — 从 baseId 视角到当前节点的 relationship.js 投喂文本
+ *                 （relationship.js 要求从基准人视角描述路径，不是从 startId 到 id 的路径）
+ *   upCount     — 已走的向上步数（到共同祖先前）
+ *   downCount   — 已走的向下步数（离开共同祖先后）
+ *   nodeType    — 'root' | 'up' | 'down'
+ *
+ * relText 语义说明：
+ *   主线模式下，relText 就是从 baseId 到 id 的链式文本，如 '爸爸的哥哥'。
+ *   外来配偶模式下，relText 包含配偶前缀，如 '老公的爸爸的哥哥'。
+ *   relationship.js 需要从基准人视角的完整路径文本，因此 relText 必须始终从
+ *   baseId 视角描述，不能只是从 startId 到 id 的局部路径。
+ *
+ * @param {string|number} startId           - BFS 起点
+ * @param {string|number} baseId            - 基准人 id
+ * @param {string}        prefix            - 路径文本前缀（外来配偶时为"老公"或"老婆"，主线时为 ''）
+ * @param {object}        indexes
+ * @param {boolean}       [skipStartSpouses=false] - 是否跳过 startId 自身的配偶叶子。
+ *   仅在 startId 是基准人的存续配偶时置为 true，避免把 baseId 本人写回 pathMap。
+ * @returns {Map<id, PathObject>}
+ */
+function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false) {
+  const {
+    memberById,
+    parentsByChildId,
+    childrenByParentId,
+    spousesByMemberId,
+    birthSortableSiblings,
+  } = indexes
+
+  const result = new Map()
+  const visited = new Set([baseId, startId])
+  const baseSpouseIds = new Set((spousesByMemberId.get(baseId) ?? []).map(s => s.spouseId))
+  const baseMember = memberById.get(baseId)
+  const baseBD = baseMember?.birthDate ?? null
+
+  // prefixUpCount：配偶前缀不贡献 upCount（配偶跳转不是血亲的向上步）
+  const prefixUpCount = 0
+
+  // 初始队列：startId 节点，relText=prefix（外来配偶时为"老公"，主线时为''）
+  const queue = [{
+    id:              startId,
+    relText:         prefix,
+    spouseRelText:   prefix,   // 用于挂配偶叶子的路径文本（与 relText 相同，除非兄弟姐妹有排行）
+    upCount:         0,
+    downCount:       0,
+    hasMaternalHop:  false,    // 路径上是否曾经走过母亲边（决定深度限制）
+    nodeType:        'root',
+  }]
+
+  while (queue.length > 0) {
+    const { id, relText, spouseRelText, upCount, downCount, hasMaternalHop, nodeType } = queue.shift()
+    const member = memberById.get(id)
+    if (!member) continue
+
+    // ── 挂配偶叶子 ──────────────────────────────────────────────────────
+    // 仅当 skipStartSpouses=true 时，跳过 startId 自身的配偶列表。
+    // 使用场景：startId 是基准人的存续配偶，其配偶列表中含 baseId 本人，
+    // 挂入会产生自环。其他情况（主线 BFS / 无存续配偶子女 BFS）均不跳过。
+    const skipSpouseLeaves = (id === startId && skipStartSpouses)
+    if (!skipSpouseLeaves) {
+      // spouseRelText：专门用于配偶路径，不带排行（如'哥哥'而非'大哥'）
+      for (const sp of (spousesByMemberId.get(id) ?? [])) {
+        const spId = sp.spouseId
+        if (visited.has(spId)) continue
+        // 过滤：跳过与 baseId 共享同一配偶节点的人（避免"前夫的老婆"类路径）
+        if (baseSpouseIds.has(spId)) continue
+        visited.add(spId)
+
+        const spLabel = member.gender === 'male' ? '老婆' : '老公'
+        const spText = spouseRelText ? `${spouseRelText}的${spLabel}` : spLabel
+
+        // 若当前节点是旁系同辈（_refBirthDate===baseBD），配偶叶子也沿用同一参照人
+        const anchorPath = result.get(id)
+        const spRefBD = anchorPath?._refBirthDate === baseBD ? baseBD : null
+
+        result.set(spId, makePath(
+          sp.isDivorced ? 'ex-in-law' : 'in-law',
+          spText,
+          upCount,
+          { _subjectBirthDate: member.birthDate ?? null, _refBirthDate: spRefBD },
+        ))
+      }
+    }
+
+    // ── 向上走：父亲 ────────────────────────────────────────────────────
+    if (nodeType !== 'down') {
+      const fatherId = getFatherId(id, parentsByChildId)
+      if (fatherId && !visited.has(fatherId)) {
+        const newUp = upCount + 1
+        // 父亲边不改变母系标记；超出深度限制时不标记 visited，
+        // 允许另一条合规的更短路径稍后将其加入 result。
+        if (newUp <= (hasMaternalHop ? ANCESTOR_DEPTH.mixed : ANCESTOR_DEPTH.paternal)) {
+          visited.add(fatherId)
+          const newRelText = relText ? `${relText}的爸爸` : '爸爸'
+          const pt = downCount === 0 ? (newUp === 1 ? 'parent' : 'ancestor') : 'peer-of-anchor'
+          result.set(fatherId, makePath(pt, newRelText, newUp))
+          queue.push({ id: fatherId, relText: newRelText, spouseRelText: newRelText, upCount: newUp, downCount, hasMaternalHop, nodeType: 'up' })
+        }
+      }
+
+      // 向上走：母亲
+      const motherId = getMotherId(id, parentsByChildId)
+      if (motherId && !visited.has(motherId)) {
+        const newUp = upCount + 1
+        // 母亲边永久标记 hasMaternalHop；超出混合路径深度时不标记 visited，
+        // 允许另一条合规路径稍后将其加入 result。
+        if (newUp <= ANCESTOR_DEPTH.mixed) {
+          visited.add(motherId)
+          const newRelText = relText ? `${relText}的妈妈` : '妈妈'
+          const pt = downCount === 0 ? (newUp === 1 ? 'parent' : 'ancestor') : 'peer-of-anchor'
+          result.set(motherId, makePath(pt, newRelText, newUp))
+          queue.push({ id: motherId, relText: newRelText, spouseRelText: newRelText, upCount: newUp, downCount, hasMaternalHop: true, nodeType: 'up' })
+        }
+      }
+    }
+
+    // ── 向下走：子女 ────────────────────────────────────────────────────
+    // 只有向上走过（upCount > prefixUpCount）或在 root 节点时，才能继续向下。
+    // 这防止从 baseId 出发直接向下再向上绕回，但允许到达祖先后展开旁系。
+    if (nodeType !== 'up' || upCount > prefixUpCount) {
+      for (const child of (childrenByParentId.get(id) ?? [])) {
+        const childId = child.memberId
+        if (visited.has(childId)) continue
+        visited.add(childId)
+
+        const newDown = downCount + 1
+
+        // 确定 pathType
+        let pt
+        if (upCount === prefixUpCount) {
+          pt = newDown === 1 ? 'child' : 'descendant'
+        } else if (upCount === prefixUpCount + 1 && downCount === 0) {
+          pt = 'sibling'
+        } else {
+          pt = downCount === 0 ? 'peer-of-anchor' : 'descendant-of-anchor'
+        }
+
+        // ── relationship.js 投喂文本生成 ──────────────────────────────────
+        // relText 必须是从 baseId 视角的路径，用于直接投喂 relationship.js。
+        // 例：伯父路径：baseId→父(up=1)→爷爷(up=2)→伯父(down)
+        //   此时 id=爷爷, relText='爸爸的爸爸'
+        //   但 relationship.js 需要的是 '爸爸的哥哥'（从 baseId 视角），
+        //   不是 '爸爸的爸爸的哥哥'（从爷爷视角展开）。
+        //
+        // 解决方案：
+        //   - 兄弟姐妹（up=1, down=0→1）：relText='爸爸'，生成 '哥哥'/'弟弟' 等
+        //   - 父辈同辈（up=2, down=0→1）：relText='爸爸的爸爸'，需要截掉最后一段，
+        //     用 '爸爸的哥哥'/'爸爸的弟弟' 等
+        //   - 更高辈旁系（up≥3, down=0→1）：同理，截掉最后一段（最近祖先），
+        //     用 '爸爸的爸爸的哥哥' 等
+        //   - 旁系后代（down≥2）：在旁系成员的 relText 基础上追加子女标签
+        //
+        // 实现：用 parentRelText（截掉最后一段的祖先文本）+ 子女标签
+
+        let relTextForChild
+        let altText = null
+        let refBD = null
+        let subjectBD = null
+        let childSpouseRelText = null  // 挂配偶叶子用的路径文本（兄弟姐妹时与 relTextForChild 不同）
+
+        if (pt === 'child' || pt === 'descendant') {
+          // 纯向下：直接追加子女标签
+          const childLabel = child.gender === 'male' ? '儿子' : '女儿'
+          relTextForChild = relText ? `${relText}的${childLabel}` : childLabel
+          childSpouseRelText = relTextForChild
+
+        } else if (pt === 'sibling') {
+          // 兄弟姐妹：id 是父/母节点，relText 是父/母节点的路径文本
+          let _spouseRelText
+          ;({ relTextForChild, altText, refBD, spouseRelText: _spouseRelText } = _siblingText(
+            child, baseBD, id, relText, birthSortableSiblings, memberById,
+          ))
+          childSpouseRelText = _spouseRelText ?? relTextForChild
+
+        } else {
+          // 旁系：从父节点的父节点（即 baseId 的祖先）视角展开
+          // parentRelText = relText 截掉最后一段（最近祖先节点的标签）
+          // 例：relText='爸爸的爸爸' → parentRelText='爸爸'
+          //     relText='老公的爸爸的爸爸' → parentRelText='老公的爸爸'
+          const lastSep = relText.lastIndexOf('的')
+          const parentRelText = lastSep >= 0 ? relText.slice(0, lastSep) : ''
+
+          if (pt === 'peer-of-anchor' && downCount === 0) {
+            // 第一次向下走旁系（叔伯姑/舅姨等）
+            const refParentId = _findSiblingRefId(baseId, id, parentsByChildId)
+            const refParent = refParentId ? memberById.get(refParentId) : null
+            refBD = refParent?.birthDate ?? null
+            ;({ relTextForChild, altText } = _parentPeerText(
+              child, parentRelText, refBD, id, childrenByParentId, memberById,
+            ))
+          } else {
+            // 旁系后代：在已有旁系成员 relText 基础上追加子女标签
+            const childLabel = child.gender === 'male' ? '儿子' : '女儿'
+            // 旁系成员本身的 relText（已存在于 result）
+            // 旁系后代的 relText = 旁系成员的 relText + '的' + childLabel
+            // 但此时 result 里旁系成员的 relText 可能是 altText 的主路径，
+            // 所以直接用 result.get(id)?.relationshipText 更准确
+            const anchorPath = result.get(id)
+            const anchorRelText = anchorPath?.relationshipText ?? relText
+            relTextForChild = `${anchorRelText}的${childLabel}`
+            // 旁系同辈（堂兄弟姐妹等）的收窄参照人是 baseId 本人生日（谁比我大/小）。
+            // 旁系更深后代（堂侄等）暂不收窄（refBD=null）。
+            refBD = newDown === upCount ? baseBD : null
+          }
+          childSpouseRelText = relTextForChild
+        }
+
+        // upCount 传递：relationship.js 的 upCount 含义是"到达共同祖先的向上步数"
+        // 旁系节点的 upCount 保持不变（与祖先节点相同），后代节点也保持同一 upCount
+        result.set(childId, makePath(pt, relTextForChild, upCount, {
+          _isAdopted:           child.isAdopted ?? false,
+          _refBirthDate:        refBD,
+          _altRelationshipText: altText,
+          _subjectBirthDate:    subjectBD,
+        }))
+
+        // 队列里的 relText 用于继续向下展开后代，保持链式文本追加
+        const childLabel = child.gender === 'male' ? '儿子' : '女儿'
+        const queueRelText = relText ? `${relText}的${childLabel}` : childLabel
+        queue.push({ id: childId, relText: queueRelText, spouseRelText: childSpouseRelText ?? queueRelText, upCount, downCount: newDown, hasMaternalHop, nodeType: 'down' })
+      }
+    }
+  }
+
+  return result
+}
+
+// ─────────────────────────────────────────────
+// 兄弟姐妹关系文本生成
+// ─────────────────────────────────────────────
+
+/**
+ * 生成兄弟姐妹的 relationshipText。
+ *
+ * parentId:      父/母节点的成员 id（用于 birthSortableSiblings 排行查询）
+ * parentRelText: 从 baseId 视角到父/母的路径文本
+ *   主线模式：'爸爸'/'妈妈' → relationship.js 直接接受 '哥哥'/'大姐' 等
+ *   外来配偶：'老公的爸爸' -> 需要拼前缀，让 relationship.js 识别为姻亲称呼
+ *
+ * 返回 { relTextForChild, altText, refBD, spouseRelText }
+ * - relTextForChild: 兄弟姐妹本身使用的路径文本（可带排行，带前缀）
+ * - spouseRelText:   挂配偶叶子时使用（不带排行，带前缀）
+ * - altText:         无生日时的备用候选（younger 候选，带前缀）
+ * - refBD:           年龄收窄参照人生日（baseId 生日）
+ */
+function _siblingText(child, baseBD, parentId, parentRelText, birthSortableSiblings, memberById) {
+  const gender = child.gender
+  const targetBD = child.birthDate ?? null
+  const isElder = targetBD && baseBD ? targetBD < baseBD : null
+
+  // 主线模式（parentRelText='' 或 '爸爸'/'妈妈'）：不加前缀，relationship.js 直接识别兄弟标签
+  // 外来配偶模式（parentRelText='老公的爸爸' 等）：只取配偶前缀（'老公的'/'老婆的'），
+  // 不包含父母段，让 relationship.js 识别"老公的姐姐"而非"老公的爸爸的姐姐"
+  const spouseMatch = parentRelText.match(/^(老公|老婆)/)
+  const needsPrefix = !!spouseMatch
+  const prefix = needsPrefix ? `${spouseMatch[1]}的` : ''
+
+  // 所有同辈（含基准人）都有生日时尝试排行
+  const sorted = birthSortableSiblings.get(parentId) ?? []
+  const allHaveBirth = sorted.length > 1 && sorted.every(id => memberById.get(id)?.birthDate)
+
+  // targetBD !== baseBD：排除同生日情况。
+  // 同生日时 isElder=false 但 rank 可能是 1（两人生日相同，sort 不保证相对顺序），
+  // rank=1 在 isElder=false 分支语义上无意义，跌落到下方 bare 文本分支更合适。
+  // !needsPrefix：排行称呼（大哥/二哥等）只对主线兄弟姐妹有效；外来配偶模式下
+  // relationship.js 只认无排行的"老公的哥哥/弟弟"等文本，排行文本（"老公的大哥"）
+  // 不在词库范围内，会返回空结果。
+  if (!needsPrefix && allHaveBirth && targetBD && baseBD && targetBD !== baseBD) {
+    const rank = sorted.indexOf(child.memberId) + 1
+    const ol = ordinal(rank)
+    let text
+    if (isElder) {
+      text = rank === 1 ? (gender === 'male' ? '大哥' : '大姐') : (gender === 'male' ? `${ol}哥` : `${ol}姐`)
+    } else {
+      text = rank === 1 ? (gender === 'male' ? '弟弟' : '妹妹') : (gender === 'male' ? `${ol}弟` : `${ol}妹`)
+    }
+    const unranked = isElder
+      ? (gender === 'male' ? '哥哥' : '姐姐')
+      : (gender === 'male' ? '弟弟' : '妹妹')
+    return {
+      relTextForChild: `${prefix}${text}`,
+      altText: null,
+      refBD: baseBD,
+      spouseRelText: `${prefix}${unranked}`,
+    }
+  }
+
+  if (isElder !== null) {
+    const text = isElder
+      ? (gender === 'male' ? '哥哥' : '姐姐')
+      : (gender === 'male' ? '弟弟' : '妹妹')
+    return {
+      relTextForChild: `${prefix}${text}`,
+      altText: null,
+      refBD: baseBD,
+      spouseRelText: `${prefix}${text}`,
+    }
+  }
+
+  // 无生日：两候选
+  const elder   = gender === 'male' ? '哥哥' : '姐姐'
+  const younger = gender === 'male' ? '弟弟' : '妹妹'
+  return {
+    relTextForChild: `${prefix}${elder}`,
+    altText: `${prefix}${younger}`,
+    refBD: baseBD,
+    spouseRelText: `${prefix}${elder}`,
+  }
+}
+
+// ─────────────────────────────────────────────
+// 父辈同辈关系文本生成
+// ─────────────────────────────────────────────
+
+/**
+ * 在 baseId 的直系祖先链上，找到父节点是 grandparentId 的那个成员（即参照人）。
+ * 用于确定伯/叔/伯公/叔公等的年龄收窄参照人（该参照人是 grandparentId 的子女之一）。
+ *
+ * 从 baseId 向上逐层迭代，直到找到某个祖先的父/母恰好是 grandparentId。
+ *
+ * 例：baseId=me, grandparentId=ggf（曾祖父）
+ *   迭代路径：me → f → gf → gf 的父是 ggf → 返回 gf
+ */
+function _findSiblingRefId(baseId, grandparentId, parentsByChildId) {
+  const MAX_DEPTH = 12
+  // 当前候选集：baseId 的所有祖先（逐层向上扩展）
+  let current = new Set([baseId])
+
+  for (let depth = 0; depth < MAX_DEPTH; depth++) {
+    const next = new Set()
+    for (const pid of current) {
+      const p = parentsByChildId.get(pid)
+      if (!p) continue
+      for (const parentId of [p.father, p.mother, p.adoptiveFather, p.adoptiveMother]) {
+        if (!parentId) continue
+        // 找到了：pid 的父/母是 grandparentId，pid 即为参照人
+        if (parentId === grandparentId) return pid
+        next.add(parentId)
+      }
+    }
+    if (next.size === 0) break
+    current = next
+  }
+  return null
+}
+
+/**
+ * 生成父辈同辈（爸爸/妈妈的兄弟姐妹）的关系文本。
+ * parentRelText：从 baseId 视角到父/母的路径文本（如 '爸爸' 或 '老公的爸爸'）。
+ *
+ * relationship.js 要求路径文本中使用亲属称谓（哥哥/姐姐/弟弟/妹妹），
+ * 而不是已推导的结果称呼（姑/姨/叔/伯），即：
+ *   '爸爸的大姐' → relationship.js → '大姑' ✓
+ *   '爸爸的大姑' → relationship.js → '姑奶奶' ✗（被错误解析为向上的链式路径）
+ *
+ * 男性兄弟：
+ *   有生日 → 按与参照人（父/母）的年龄关系确定长幼，有排行则用 '大哥'/'二哥'
+ *   无生日 → 两候选 '哥哥'/'弟弟'
+ * 女性姐妹：
+ *   有所有姐妹生日 → 按出生顺序排行 '大姐'/'二姐'…
+ *   无法全部排行  → '姐姐'（年长）/'妹妹'（年幼）/ 两候选
+ *
+ * 返回 { relTextForChild, altText }
+ */
+function _parentPeerText(child, parentRelText, refBirthDate, grandparentId, childrenByParentId, memberById) {
+  const gender = child.gender
+  const targetBD = child.birthDate ?? null
+  const parentPrefix = parentRelText ? `${parentRelText}的` : ''
+
+  if (gender === 'female') {
+    const siblings = childrenByParentId.get(grandparentId) ?? []
+    const sameSex = siblings.filter(c => c.gender === 'female')
+    const allHaveBirth = sameSex.length > 0 && sameSex.every(c => c.birthDate)
+    if (allHaveBirth) {
+      const sorted = [...sameSex].sort((a, b) => a.birthDate < b.birthDate ? -1 : 1)
+      const rank = sorted.findIndex(c => c.memberId === child.memberId) + 1
+      const label = rank === 1 ? '大姐' : `${ordinal(rank)}姐`
+      return { relTextForChild: `${parentPrefix}${label}`, altText: null }
+    }
+    // 有生日但无法全部排行：与参照人比较长幼
+    if (targetBD && refBirthDate) {
+      const isElder = targetBD < refBirthDate
+      return { relTextForChild: `${parentPrefix}${isElder ? '姐姐' : '妹妹'}`, altText: null }
+    }
+    // 无生日：两候选
+    return { relTextForChild: `${parentPrefix}姐姐`, altText: `${parentPrefix}妹妹` }
+  }
+
+  // 男性：伯/叔，依据与参照人（父/母）的年龄
+  if (!targetBD || !refBirthDate) {
+    return {
+      relTextForChild: `${parentPrefix}哥哥`,
+      altText:         `${parentPrefix}弟弟`,
+    }
+  }
+
+  // 有排行时用 '大哥'/'二哥' 等，让 relationship.js 输出带排行的称呼（大伯/二伯/大叔等）
+  // 排行只在"哥哥子集（比参照人年长的男性）"或"弟弟子集（比参照人年幼的男性）"内计算，
+  // 不含参照人本身（父/母），避免父亲把叔叔的排名挤到第二位。
+  // 仅在一级旁系（parentRelText 不含'的'，即 '爸爸'/'妈妈' 直接父母）时排行；
+  // 祖辈及更远旁系（parentRelText 含'的'，如 '爸爸的爸爸'）不使用排行，避免产生"大伯公"等非标准称呼。
+  const isElder = targetBD < refBirthDate
+  const canRank = !parentRelText.includes('的')
+  const siblings = childrenByParentId.get(grandparentId) ?? []
+  const sameSex = siblings.filter(c => c.gender === 'male')
+  const allHaveBirth = sameSex.length > 0 && sameSex.every(c => c.birthDate)
+  if (canRank && allHaveBirth && sameSex.length > 1) {
+    // 只取与 child 同组（都比 refBirthDate 大/小）的男性
+    const subgroup = isElder
+      ? [...sameSex].filter(c => c.birthDate < refBirthDate).sort((a, b) => a.birthDate < b.birthDate ? -1 : 1)
+      : [...sameSex].filter(c => c.birthDate > refBirthDate).sort((a, b) => a.birthDate < b.birthDate ? -1 : 1)
+    const rank = subgroup.findIndex(c => c.memberId === child.memberId) + 1
+    if (rank > 0) {
+      const label = isElder
+        ? (rank === 1 ? '大哥' : `${ordinal(rank)}哥`)
+        : (rank === 1 ? '大弟' : `${ordinal(rank)}弟`)
+      return { relTextForChild: `${parentPrefix}${label}`, altText: null }
+    }
+  }
+
+  return { relTextForChild: `${parentPrefix}${isElder ? '哥哥' : '弟弟'}`, altText: null }
+}
+
+// ─────────────────────────────────────────────
+// 主入口
+// ─────────────────────────────────────────────
+
+// 执行流程
+//
+// findPaths(baseId, indexes)
+//   1. 注册本人 (self) 和所有配偶 (spouse / ex-spouse)
+//   2. 判断 baseId 是主线成员还是外来配偶
+//
+//   【主线成员】
+//   └─ bloodBFS(baseId, '', indexes)
+//
+//   【外来配偶·有存续配偶】
+//   └─ bloodBFS(primarySpouseId, '老公'|'老婆', indexes, skipStartSpouses=true)
+//      跳过存续配偶自身的配偶叶子，防止 baseId 写回 pathMap
+//
+//   【外来配偶·无存续配偶】
+//   └─ 遍历自己的子女，每个子女再调用
+//      bloodBFS(childId, '儿子'|'女儿', indexes)
+//
+// bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses)
+//   初始队列 = { id=startId, relText=prefix, upCount=0, downCount=0, nodeType='root' }
+//   BFS 循环：
+//   ├─ 挂配偶叶子 (in-law / ex-in-law)
+//   │    _subjectBirthDate = 血亲本人生日（如婶婶←叔叔生日），
+//   │    _refBirthDate     = 旁系同辈节点时继承 baseBD，否则 null
+//   │
+//   ├─ 向上（nodeType ≠ 'down'）
+//   │    父亲边：hasMaternalHop 不变，upCount+1，超 paternal(5) 上限跳过
+//   │    母亲边：hasMaternalHop=true，upCount+1，超 mixed(4) 上限跳过
+//   │
+//   └─ 向下（nodeType ≠ 'up' || upCount > 0）
+//        child/descendant (upCount=0)
+//            直接追加 儿子/女儿 标签
+//        sibling (upCount=1, 首次向下)
+//            _siblingText → 哥/弟/姐/妹 ± 排行，refBD = baseBD
+//        peer-of-anchor (upCount≥2, 首次向下)
+//            _findSiblingRefId 找参照人 + _parentPeerText → 哥/弟/姐/妹 ± 排行
+//        descendant-of-anchor (再次向下)
+//            relText = 旁系成员 relText + 儿子/女儿
+//            newDown = upCount 时 refBD = baseBD（同辈收窄），否则 null
+
+/**
+ * 从 baseId 出发，找到所有可达成员的路径对象。
+ *
+ * @param {string|number} baseId
+ * @param {object}        indexes - buildIndexes 返回值
+ * @returns {Map<id, PathObject>}
+ */
+export function findPaths(baseId, indexes) {
+  const {
+    memberById,
+    activeSpousesByMemberId,
+    spousesByMemberId,
+    childrenByParentId,
+    childMemberIds,
+  } = indexes
+
+  const result = new Map()
+
+  // ── 本人 ────────────────────────────────────────────────────────────
+  result.set(baseId, makePath('self', '本人', 0))
+
+  // ── baseId 自己的配偶（存续 + 已离） ────────────────────────────────
+  for (const sp of (spousesByMemberId.get(baseId) ?? [])) {
+    const spMember = memberById.get(sp.spouseId)
+    if (!spMember) continue
+    const text = sp.isDivorced
+      ? (spMember.gender === 'male' ? '前夫' : '前妻')
+      : (spMember.gender === 'male' ? '老公' : '老婆')
+    result.set(sp.spouseId, makePath('spouse', text, 0))
+  }
+
+  // 主线判断：
+  //   1. isSpouseMember 字段为 true -> 外来配偶（显式标记，优先级最高）
+  //   2. 有父母记录（childMemberIds）或有子女记录（childrenByParentId）→ 主线
+  //   3. 两者都不满足 -> 外来配偶（历史数据 fallback）
+  const baseMemberObj = memberById.get(baseId)
+  const isMainLine = baseMemberObj?.isSpouseMember === true
+    ? false
+    : (childMemberIds.has(baseId) || childrenByParentId.has(baseId))
+
+  if (isMainLine) {
+    // ── 主线成员：从 baseId 走血亲 BFS ─────────────────────────────────
+    const paths = bloodBFS(baseId, baseId, '', indexes)
+    for (const [id, path] of paths) {
+      if (!result.has(id)) result.set(id, path)
+    }
+  } else {
+    // ── 外来配偶 ────────────────────────────────────────────────────────
+    const primarySpouseId = getPrimarySpouseId(baseId, activeSpousesByMemberId)
+
+    if (primarySpouseId) {
+      // 有存续配偶：以存续配偶为 BFS 起点，路径加配偶前缀
+      // skipStartSpouses=true：跳过存续配偶自身的配偶列表（其中含 baseId 本人）
+      // 多存续配偶时只走第一个；其余配偶的血亲在当前设计下不可达。
+      // 古代多妻结构中外来配偶一般只有单一主线配偶，此处仅作防御性提示。
+      if (process.env.NODE_ENV !== 'production' && (activeSpousesByMemberId.get(baseId)?.length ?? 0) > 1) {
+        console.warn(`baseId=${baseId} 有多个存续配偶，仅使用第一个（${primarySpouseId}）进行称呼推导`)
+      }
+      const spouseMember = memberById.get(primarySpouseId)
+      const prefix = spouseMember?.gender === 'male' ? '老公' : '老婆'
+      const paths = bloodBFS(primarySpouseId, baseId, prefix, indexes, true)
+      for (const [id, path] of paths) {
+        if (!result.has(id)) result.set(id, path)
+      }
+    } else {
+      // 无存续配偶：只走自己的子女及后代
+      for (const child of (childrenByParentId.get(baseId) ?? [])) {
+        const childId = child.memberId
+        if (result.has(childId)) continue
+        const childLabel = child.gender === 'male' ? '儿子' : '女儿'
+        result.set(childId, makePath('child', childLabel, 0, { _isAdopted: child.isAdopted ?? false }))
+
+        // 以子女为起点继续向下（走后代），同时以 baseId 为过滤基准
+        const descPaths = bloodBFS(childId, baseId, childLabel, indexes)
+        for (const [id, path] of descPaths) {
+          if (!result.has(id)) result.set(id, path)
+        }
+      }
+    }
+  }
+
+  return result
+}

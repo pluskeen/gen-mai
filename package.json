@@ -1,0 +1,40 @@
+{
+  "name": "gen-mai",
+  "version": "1.0.0",
+  "description": "根脉 — 家谱管理系统",
+  "private": true,
+  "author": "Carson",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test:watch": "vitest",
+    "test:kinship": "vitest run tests/kinship",
+    "admin:cli": "node scripts/admin-cli.mjs",
+    "deploy": "npm run build && npx wrangler pages deploy dist --project-name=gen-mai"
+  },
+  "type": "module",
+  "keywords": [
+    "家谱",
+    "family-tree"
+  ],
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
+    "@supabase/supabase-js": "^2.114.0",
+    "element-plus": "^2.14.5",
+    "html2canvas-pro": "^2.4.1",
+    "pinia": "^4.0.3",
+    "pinia-plugin-persistedstate": "^4.7.1",
+    "relationship.js": "^1.2.9",
+    "vue": "^3.5.42",
+    "vue-router": "^5.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.8",
+    "terser": "^5.51.2",
+    "vite": "^8.2.2",
+    "vite-svg-loader": "^5.1.3",
+    "vitest": "^4.1.11",
+    "wrangler": "^4.128.0"
+  }
+}

@@ -1,0 +1,577 @@
+<template>
+  <div class="tree-switcher" ref="wrapRef">
+    <!-- 触发按钮 -->
+    <button class="switcher-trigger" @click="togglePanel">
+      <span class="tree-icon">🌳</span>
+      <span class="tree-name">{{ activeTreeName }}</span>
+      <span class="arrow" :class="{ open: panelOpen }">▾</span>
+    </button>
+
+    <!-- 下拉面板 -->
+    <Transition name="panel">
+      <div class="switcher-panel" v-if="panelOpen">
+        <div class="panel-label">切换族谱</div>
+        <div class="tree-list">
+          <div
+            v-for="tree in trees"
+            :key="tree.id"
+            class="tree-item"
+            :class="{ active: tree.id === activeTreeId }"
+          >
+            <!-- 重命名输入 -->
+            <template v-if="renamingId === tree.id">
+              <input
+                ref="renameInputRef"
+                class="rename-input"
+                v-model="renameValue"
+                @keydown.enter="confirmRename(tree.id)"
+                @keydown.esc="cancelRename"
+                @blur="confirmRename(tree.id)"
+              />
+            </template>
+            <template v-else>
+              <span
+                class="item-name"
+                @click="handleSwitch(tree.id)"
+                :title="tree.name"
+              >
+                {{ tree.name }}
+              </span>
+              <div class="item-actions">
+                <button
+                  v-if="authStore.isLoggedIn"
+                  class="act-btn"
+                  title="分享只读链接"
+                  @click.stop="openShareDialog(tree.id, tree.name)"
+                >
+                  <el-icon><Share /></el-icon>
+                </button>
+                <button
+                  class="act-btn"
+                  title="导出族谱"
+                  @click.stop="handleExportTree(tree.id)"
+                >
+                  <el-icon><Download /></el-icon>
+                </button>
+                <button
+                  class="act-btn"
+                  :title="
+                    tree.id === activeTreeId
+                      ? '导出海报'
+                      : '请先切换到该族谱后再导出海报'
+                  "
+                  :disabled="tree.id !== activeTreeId"
+                  @click.stop="handlePosterTree(tree.id)"
+                >
+                  <el-icon><Picture /></el-icon>
+                </button>
+                <button
+                  class="act-btn"
+                  title="重命名"
+                  @click.stop="startRename(tree.id, tree.name)"
+                >
+                  <el-icon><EditPen /></el-icon>
+                </button>
+                <button
+                  class="act-btn del-btn"
+                  title="删除"
+                  @click.stop="handleDelete(tree.id, tree.name)"
+                  :disabled="trees.length <= 1"
+                >
+                  <el-icon><Delete /></el-icon>
+                </button>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div class="panel-divider"></div>
+        <div class="panel-footer">
+          <button class="new-tree-btn" @click="handleCreate">
+            ＋ 新建族谱
+          </button>
+          <label class="import-btn" title="导入族谱">
+            ↑ 导入
+            <input
+              ref="importInputRef"
+              type="file"
+              accept=".json"
+              style="display: none"
+              @change="handleImport"
+            />
+          </label>
+        </div>
+      </div>
+    </Transition>
+  </div>
+
+  <!-- 导出海报对话框 -->
+  <PosterExportDialog
+    v-model="posterDialogVisible"
+    @confirm="(payload) => emit('export-poster', payload)"
+  />
+  <!-- 只读分享对话框 -->
+  <ShareDialog
+    v-model="shareDialogVisible"
+    :tree-id="sharingTreeId"
+    :tree-name="sharingTreeName"
+  />
+</template>
+
+<script setup>
+import {
+  Delete,
+  Download,
+  EditPen,
+  Picture,
+  Share,
+} from "@element-plus/icons-vue";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
+import PosterExportDialog from "../dialogs/PosterExportDialog.vue";
+import ShareDialog from "../dialogs/ShareDialog.vue";
+import {
+  applyImport,
+  exportTrees,
+  parseImportFile,
+} from "../../services/exportService";
+import { deleteCloudTree } from "../../services/syncService";
+import { useAuthStore } from "../../stores/authStore";
+import { useTreeListStore } from "../../stores/treeListStore";
+
+const treeListStore = useTreeListStore();
+const authStore = useAuthStore();
+
+const trees = computed(() => treeListStore.trees);
+const activeTreeId = computed(() => treeListStore.activeTreeId);
+const activeTreeName = computed(
+  () => treeListStore.activeTree?.name ?? "未选择族谱",
+);
+
+const panelOpen = ref(false);
+const renamingId = ref(null);
+const renameValue = ref("");
+const wrapRef = ref(null);
+const renameInputRef = ref(null);
+
+function togglePanel() {
+  panelOpen.value = !panelOpen.value;
+  if (!panelOpen.value) cancelRename();
+}
+
+const emit = defineEmits(["switch", "export-poster"]);
+
+function handleSwitch(id) {
+  if (id === activeTreeId.value) {
+    panelOpen.value = false;
+    return;
+  }
+  treeListStore.switchTree(id);
+  emit("switch", id);
+  panelOpen.value = false;
+}
+
+async function handleCreate() {
+  try {
+    const { value: name } = await ElMessageBox.prompt(
+      "请输入族谱名称",
+      "新建族谱",
+      {
+        confirmButtonText: "创建",
+        cancelButtonText: "取消",
+        inputValue: `族谱 ${trees.value.length + 1}`,
+        inputValidator: (v) => (v?.trim() ? true : "名称不能为空"),
+      },
+    );
+    const id = treeListStore.createTree(name.trim());
+    treeListStore.switchTree(id);
+    emit("switch", id);
+    panelOpen.value = false;
+  } catch {}
+}
+
+function startRename(id, name) {
+  renamingId.value = id;
+  renameValue.value = name;
+  nextTick(() => {
+    renameInputRef.value?.focus?.();
+    renameInputRef.value?.select?.();
+  });
+}
+
+function cancelRename() {
+  renamingId.value = null;
+  renameValue.value = "";
+}
+
+function confirmRename(id) {
+  const name = renameValue.value.trim();
+  if (name) treeListStore.renameTree(id, name);
+  cancelRename();
+}
+
+async function handleDelete(id, name) {
+  if (trees.value.length <= 1) {
+    ElMessage.warning("至少保留一个族谱");
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认删除「${name}」？此操作不可撤销。`,
+      "删除族谱",
+      {
+        confirmButtonText: "删除",
+        cancelButtonText: "取消",
+        type: "warning",
+      },
+    );
+    if (authStore.isLoggedIn) {
+      try {
+        await deleteCloudTree(id);
+      } catch (e) {
+        console.warn("[deleteTree cloud]", e);
+      }
+    }
+    const isActive = id === activeTreeId.value;
+    treeListStore.deleteTree(id);
+    if (isActive && trees.value.length > 0) {
+      const newId = trees.value[0].id;
+      treeListStore.switchTree(newId);
+      emit("switch", newId);
+    }
+  } catch {}
+}
+
+// 点击外部关闭
+function onClickOutside(e) {
+  if (wrapRef.value && !wrapRef.value.contains(e.target)) {
+    panelOpen.value = false;
+    cancelRename();
+  }
+}
+onMounted(() => document.addEventListener("mousedown", onClickOutside));
+onUnmounted(() => document.removeEventListener("mousedown", onClickOutside));
+
+// ── 分享对话框 ───────────────────────────────────────────────
+const shareDialogVisible = ref(false);
+const sharingTreeId = ref(null);
+const sharingTreeName = ref("");
+
+function openShareDialog(treeId, treeName) {
+  // 空族谱无需分享
+  try {
+    const raw = localStorage.getItem(`zu_pu_tree_${treeId}`);
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data?.members?.length) {
+      panelOpen.value = false;
+      ElMessage.warning("族谱还没有成员，添加后再分享吧");
+      return;
+    }
+  } catch {}
+
+  sharingTreeId.value = treeId;
+  sharingTreeName.value = treeName;
+  shareDialogVisible.value = true;
+  panelOpen.value = false;
+}
+
+// ── 导出/导入 ───────────────────────────────────────────
+function handleExportTree(id) {
+  exportTrees([id], treeListStore);
+  ElMessage.success("已导出");
+}
+
+// ── 导出海报 ─────────────────────────────────────────────
+const posterDialogVisible = ref(false);
+
+function openPosterDialog() {
+  posterDialogVisible.value = true;
+  panelOpen.value = false;
+}
+
+function handlePosterTree(id) {
+  if (id !== activeTreeId.value) return;
+  openPosterDialog();
+}
+
+async function handleImport(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  e.target.value = ""; // 重置，允许重复导入同一文件
+  try {
+    const text = await file.text();
+    const { toImport, conflicts } = parseImportFile(text, treeListStore);
+
+    const results = [];
+
+    // 无冲突的直接导入
+    for (const tree of toImport) {
+      results.push(applyImport(tree, treeListStore, "new"));
+    }
+
+    // 有冲突的逐个询问用户
+    for (const tree of conflicts) {
+      try {
+        await ElMessageBox.confirm(
+          `「${tree.name}」在本地已存在，如何处理？`,
+          "导入冲突",
+          {
+            confirmButtonText: "覆盖本地",
+            cancelButtonText: "另存副本",
+            distinguishCancelAndClose: true,
+            type: "warning",
+          },
+        );
+        results.push(applyImport(tree, treeListStore, "overwrite"));
+      } catch (action) {
+        if (action === "cancel") {
+          results.push(applyImport(tree, treeListStore, "duplicate"));
+        }
+        // close = 跳过
+      }
+    }
+
+    if (results.length > 0) {
+      treeListStore.switchTree(results[0].id);
+      emit("switch", results[0].id);
+      ElMessage.success(`成功导入 ${results.length} 个族谱`);
+    }
+  } catch (err) {
+    ElMessage.error("导入失败：" + (err.message ?? "文件格式错误"));
+  }
+}
+</script>
+
+<style scoped>
+.tree-switcher {
+  position: relative;
+  font-family: inherit;
+}
+
+/* 触发按钮 */
+.switcher-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: var(--gm-panel-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(200, 196, 188, 0.6);
+  border-radius: 10px;
+  box-shadow: var(--gm-shadow-sm);
+  cursor: pointer;
+  color: var(--gm-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.15s;
+  white-space: nowrap;
+  max-width: 200px;
+}
+.switcher-trigger:hover {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.tree-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.tree-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+
+.arrow {
+  font-size: 12px;
+  color: var(--gm-text-muted);
+  transition: transform 0.2s;
+  display: inline-block;
+}
+.arrow.open {
+  transform: rotate(180deg);
+}
+
+/* 下拉面板 */
+.switcher-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 220px;
+  max-width: 280px;
+  background: var(--gm-panel-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(200, 196, 188, 0.6);
+  border-radius: 12px;
+  box-shadow: var(--gm-shadow-sm);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.panel-label {
+  font-size: 11px;
+  color: var(--gm-text-muted);
+  padding: 2px 8px 6px;
+  letter-spacing: 0.04em;
+}
+
+.tree-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.tree-item {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  padding: 5px 8px;
+  gap: 6px;
+  transition: background 0.12s;
+}
+.tree-item:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+.tree-item.active {
+  background: rgba(89, 140, 100, 0.12);
+}
+
+.item-name {
+  flex: 1;
+  font-size: 13px;
+  color: var(--gm-text-primary);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-item.active .item-name {
+  font-weight: 600;
+  color: #4a7c57;
+}
+
+.item-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.tree-item:hover .item-actions {
+  opacity: 1;
+}
+
+.act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--gm-text-muted);
+  padding: 3px 4px;
+  border-radius: 4px;
+  line-height: 1;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.act-btn .el-icon {
+  font-size: 13px;
+}
+.act-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--gm-text-primary);
+}
+.act-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.del-btn:hover {
+  background: rgba(220, 60, 60, 0.1);
+  color: #c0392b;
+}
+
+.rename-input {
+  flex: 1;
+  font-size: 13px;
+  padding: 2px 6px;
+  border: 1px solid #4a7c57;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--gm-text-primary);
+  outline: none;
+}
+
+.panel-divider {
+  height: 1px;
+  background: rgba(200, 196, 188, 0.5);
+  margin: 4px 4px;
+}
+
+.new-tree-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: #4a7c57;
+  font-weight: 500;
+  padding: 6px 8px;
+  border-radius: 8px;
+  text-align: left;
+  transition: background 0.12s;
+}
+.new-tree-btn:hover {
+  background: rgba(89, 140, 100, 0.1);
+}
+
+/* 面板底部（新建 + 导入） */
+.panel-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.new-tree-btn {
+  flex: 1;
+}
+.import-btn {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--gm-text-muted);
+  padding: 6px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+  line-height: 1;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.import-btn:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--gm-text-primary);
+}
+
+/* 过渡动画 */
+.panel-enter-active,
+.panel-leave-active {
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+}
+.panel-enter-from,
+.panel-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+</style>
