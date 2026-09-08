@@ -1,7 +1,7 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { watch } from 'vue'
 import { pushSnapshot } from '../services/historyService'
-import { fetchCloudTrees, getCloudUpdatedAt, getLocalCloudTs, pullTree, pushTree, setLocalCloudTs } from '../services/syncService'
+import { fetchCloudTrees, getCloudUpdatedAt, getLocalCloudTs, pullTree, pushTree, setLocalCloudTs, SyncConflictError } from '../services/syncService'
 import { useAuthStore } from '../stores/authStore'
 import { useTreeListStore } from '../stores/treeListStore'
 import { useTreeStore } from '../stores/treeStore'
@@ -21,29 +21,26 @@ export function useCloudSync({ onTreeChanged } = {}) {
     if (!authStore.isLoggedIn || !treeId) return
     const tree = treeListStore.trees.find(t => t.id === treeId)
     if (!tree) return
-    // 冲突检测（非强制模式）
-    if (!force) {
-      try {
-        const cloudTs = await getCloudUpdatedAt(treeId)
-        const localTs = getLocalCloudTs(treeId)
-        if (cloudTs && localTs && new Date(cloudTs) > new Date(localTs)) {
-          authStore.setSyncConflict()
-          return
-        }
-      } catch { /* 网络问题，继续推送 */ }
-    }
+    const localTs = getLocalCloudTs(treeId)
     authStore.setSyncing()
     try {
-      await pushTree(treeId, authStore.userId, tree.name, {
+      // 非强制模式下把本地记录的时间戳作为乐观锁基准传给 pushTree，
+      // 由数据库层的条件更新原子判定"检测"与"写入"之间是否被其他设备抢先推送，
+      // 避免应用层"先查时间戳再异步推送"两步之间的竞态窗口。
+      const { updatedAt } = await pushTree(treeId, authStore.userId, tree.name, {
         members:       treeStore.members,
         relationships: treeStore.relationships,
         kinshipMode:   treeStore.kinshipMode,
-      })
-      setLocalCloudTs(treeId, new Date().toISOString())
+      }, force ? null : localTs)
+      setLocalCloudTs(treeId, updatedAt)
       authStore.setSyncSuccess()
     } catch (e) {
-      authStore.setSyncError(e.message ?? '同步失败')
-      console.error('[Sync]', e)
+      if (e instanceof SyncConflictError) {
+        authStore.setSyncConflict()
+      } else {
+        authStore.setSyncError(e.message ?? '同步失败')
+        console.error('[Sync]', e)
+      }
     }
   }
 
@@ -150,8 +147,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
           try {
             const raw = localStorage.getItem(`zu_pu_tree_${t.id}`)
             const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
-            await pushTree(t.id, authStore.userId, t.name, fd)
-            setLocalCloudTs(t.id, new Date().toISOString())
+            const { updatedAt } = await pushTree(t.id, authStore.userId, t.name, fd)
+            setLocalCloudTs(t.id, updatedAt)
           } catch (e) { console.warn('[login sync] push local-only tree', t.id, e) }
         }
 
@@ -199,8 +196,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
                 try {
                   const raw = localStorage.getItem(`zu_pu_tree_${ct.id}`)
                   const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
-                  await pushTree(ct.id, authStore.userId, ct.name, fd)
-                  setLocalCloudTs(ct.id, new Date().toISOString())
+                  const { updatedAt } = await pushTree(ct.id, authStore.userId, ct.name, fd)
+                  setLocalCloudTs(ct.id, updatedAt)
                 } catch (e) { console.warn('[login sync] force push on conflict', ct.id, e) }
               }
               // close 或其他异常 → 跳过，不操作

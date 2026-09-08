@@ -1,4 +1,4 @@
-import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, RelationType, SPOUSE_TYPES } from '../../config/relationTypes.js'
+import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, RelationType, SIBLING_TYPES, SPOUSE_TYPES } from '../../config/relationTypes.js'
 
 /**
  * 预处理索引模块
@@ -176,6 +176,32 @@ export function buildBirthSortableSiblings(childrenByParentId) {
 }
 
 /**
+ * Map<memberId, Array<{ siblingId, isElder }>>
+ * 直接同辈边（ELDER_BROTHER/YOUNGER_BROTHER/ELDER_SISTER/YOUNGER_SISTER），
+ * 不依赖共同父母记录，双向登记。isElder 表示 siblingId 是否年长于 memberId。
+ */
+export function buildSiblingEdgesByMemberId(relationships) {
+  const map = new Map()
+
+  const add = (selfId, siblingId, isElder) => {
+    if (!map.has(selfId)) map.set(selfId, [])
+    const list = map.get(selfId)
+    if (list.some(s => s.siblingId === siblingId)) return
+    list.push({ siblingId, isElder })
+  }
+
+  for (const r of relationships) {
+    if (!SIBLING_TYPES.has(r.relationType)) continue
+    // relationType 描述 relatedId 相对 memberId 的关系（如 ELDER_BROTHER = relatedId 是 memberId 的哥哥）
+    const relatedIsElder = r.relationType === RelationType.ELDER_BROTHER || r.relationType === RelationType.ELDER_SISTER
+    add(r.memberId, r.relatedId, relatedIsElder)
+    add(r.relatedId, r.memberId, !relatedIsElder)
+  }
+
+  return map
+}
+
+/**
  * Set<id>：在图谱中有"作为子女"记录的成员 id。
  * 直接从原始 relationships 计算，不依赖 parentsByChildId 的解析结果。
  *
@@ -210,6 +236,7 @@ export function buildIndexes(members, relationships) {
   const divorcedSpousesByMemberId = buildDivorcedSpousesByMemberId(spousesByMemberId)
   const birthSortableSiblings = buildBirthSortableSiblings(childrenByParentId)
   const childMemberIds = buildChildMemberIds(relationships)
+  const siblingEdgesByMemberId = buildSiblingEdgesByMemberId(relationships)
 
   return {
     memberById,
@@ -220,5 +247,6 @@ export function buildIndexes(members, relationships) {
     divorcedSpousesByMemberId,
     birthSortableSiblings,
     childMemberIds,
+    siblingEdgesByMemberId,
   }
 }

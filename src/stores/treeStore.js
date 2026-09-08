@@ -4,6 +4,14 @@ import { Gender, PARENT_FIRST_TYPES, SPOUSE_TYPES } from '../config/relationType
 import { memberName, relationSentence, relationTypeLabel } from '../utils/relationLabels'
 import { coerceRelationTypeByGender } from '../utils/relationGenderSync'
 
+// members/relationships 的 id 在 Supabase 中是 bigint，需保持数字类型（不能用 crypto.randomUUID()）。
+// 用单调递增序列代替裸 Date.now()，避免同一毫秒内批量创建（如循环建立多条兄弟关系）产生重复 id。
+let idSeq = Date.now()
+function nextId() {
+  idSeq += 1
+  return idSeq
+}
+
 /** 核心族谱数据：成员、关系、回收站，以及围绕它们的增删改与多族谱持久化 */
 export const useTreeStore = defineStore('tree', () => {
   const members = ref([])
@@ -42,7 +50,7 @@ export const useTreeStore = defineStore('tree', () => {
     const genderText = memberData.gender === Gender.FEMALE ? '女' : '男'
     lastActionDesc.value = `添加成员【${memberData.name || '未命名'}】（${genderText}）`
     const newMember = {
-      id:                 Date.now(),
+      id:                 nextId(),
       birthDate:          '',
       deathDate:          '',
       isDeceased:         false,
@@ -172,7 +180,7 @@ export const useTreeStore = defineStore('tree', () => {
   /** 新增一条成员间关系 */
   function addRelationship(relationData) {
     const next = {
-      id: Date.now(),
+      id: nextId(),
       ...relationData,
       createdAt: new Date().toISOString()
     }

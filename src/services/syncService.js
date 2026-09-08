@@ -83,25 +83,55 @@ function rowToRel(row) {
 
 // ── 推送（本地 → 云端）──────────────────────────────────────
 
+/** 推送遇到乐观锁冲突时抛出：expectedCloudTs 传入后，云端 trees.updated_at 在检测后已被其他设备改写 */
+export class SyncConflictError extends Error {
+  constructor() {
+    super('云端数据已更新，需要先处理冲突')
+    this.code = 'SYNC_CONFLICT'
+  }
+}
+
 /**
  * 将单个族谱的所有数据推送到 Supabase。
  * @param {string} treeId - 族谱 ID（与本地 treeListStore 一致）
  * @param {string} userId - auth.uid()
  * @param {string} treeName - 族谱名称
  * @param {{ members: any[], relationships: any[], kinshipMode: string }} familyData
+ * @param {string|null} expectedCloudTs - 乐观锁基准：仅当云端 trees.updated_at 仍等于此值才允许推送；
+ *   传 null 表示跳过检测（强制推送，或本地从未同步过此族谱）。
+ * @returns {{ updatedAt: string }} 本次写入云端的 updated_at，供调用方记录为新的本地基准时间戳
  */
-export async function pushTree(treeId, userId, treeName, familyData) {
+export async function pushTree(treeId, userId, treeName, familyData, expectedCloudTs = null) {
   const { members, relationships } = familyData
+  const updatedAt = new Date().toISOString()
 
-  // 1. upsert tree 元数据
-  const { error: treeErr } = await supabase.from('trees').upsert({
-    id:           treeId,
-    user_id:      userId,
-    name:         treeName,
-    kinship_mode: familyData.kinshipMode ?? 'default',
-    updated_at:   new Date().toISOString(),
-  })
-  if (treeErr) throw treeErr
+  // 1. 更新/创建 tree 元数据。expectedCloudTs 存在时用条件更新做原子乐观锁校验，
+  //    避免"先读云端时间戳、再异步推送"两步之间出现竞态窗口（TOCTOU）：
+  //    UPDATE ... WHERE updated_at = expectedCloudTs 由数据库单条语句原子执行，
+  //    若期间已被其他设备推送过，影响行数为 0，直接判定为冲突并中止，不再继续覆盖 members/relationships。
+  if (expectedCloudTs) {
+    const { data, error } = await supabase.from('trees')
+      .update({
+        user_id:      userId,
+        name:         treeName,
+        kinship_mode: familyData.kinshipMode ?? 'default',
+        updated_at:   updatedAt,
+      })
+      .eq('id', treeId)
+      .eq('updated_at', expectedCloudTs)
+      .select('id')
+    if (error) throw error
+    if (!data || data.length === 0) throw new SyncConflictError()
+  } else {
+    const { error: treeErr } = await supabase.from('trees').upsert({
+      id:           treeId,
+      user_id:      userId,
+      name:         treeName,
+      kinship_mode: familyData.kinshipMode ?? 'default',
+      updated_at:   updatedAt,
+    })
+    if (treeErr) throw treeErr
+  }
 
   // 2. upsert members（空表也 OK）
   if (members.length > 0) {
@@ -144,6 +174,8 @@ export async function pushTree(treeId, userId, treeName, familyData) {
       if (error) throw error
     }
   }
+
+  return { updatedAt }
 }
 
 // ── 拉取（云端 → 本地）──────────────────────────────────────

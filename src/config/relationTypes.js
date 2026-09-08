@@ -61,6 +61,12 @@ export const ADOPTED_TYPES = new Set([
   RelationType.ADOPTED_SON, RelationType.ADOPTED_DAUGHTER,
 ])
 
+/** 直接同辈边关系类型（不经共同父母记录的兄弟姐妹关系） */
+export const SIBLING_TYPES = new Set([
+  RelationType.ELDER_BROTHER, RelationType.YOUNGER_BROTHER,
+  RelationType.ELDER_SISTER, RelationType.YOUNGER_SISTER,
+])
+
 /** 所有配偶关系类型（含已离婚） */
 export const SPOUSE_TYPES = new Set([
   RelationType.SPOUSE, RelationType.REMARRIED, RelationType.DIVORCED,

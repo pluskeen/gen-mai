@@ -114,6 +114,7 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false) {
     childrenByParentId,
     spousesByMemberId,
     birthSortableSiblings,
+    siblingEdgesByMemberId,
   } = indexes
 
   const result = new Map()
@@ -168,6 +169,26 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false) {
           upCount,
           { _subjectBirthDate: member.birthDate ?? null, _refBirthDate: spRefBD },
         ))
+      }
+    }
+
+    // ── 直接同辈边：兄弟姐妹关系类型（不经共同父母）─────────────────────
+    // 只在 BFS 根节点（startId 本人）展开：这类边用于用户直接标注兄弟姐妹关系、
+    // 但未记录共同父母的场景。更深层节点（如祖辈本身的直接兄弟姐妹）不在此展开。
+    if (nodeType === 'root') {
+      for (const sib of (siblingEdgesByMemberId.get(id) ?? [])) {
+        const { siblingId, isElder } = sib
+        if (visited.has(siblingId)) continue
+        const sibMember = memberById.get(siblingId)
+        if (!sibMember) continue
+        visited.add(siblingId)
+
+        const sibText = _directSiblingText(isElder, sibMember.gender, prefix)
+        result.set(siblingId, makePath('sibling', sibText, 1, { _refBirthDate: baseBD }))
+        queue.push({
+          id: siblingId, relText: sibText, spouseRelText: sibText,
+          upCount: 1, downCount: 1, hasMaternalHop: false, nodeType: 'down',
+        })
       }
     }
 
@@ -397,6 +418,21 @@ function _siblingText(child, baseBD, parentId, parentRelText, birthSortableSibli
   }
 }
 
+/**
+ * 生成直接同辈边（无共同父母记录）的兄弟姐妹文本。
+ * isElder 由 relationType 显式给出，无需按生日/排行推断，也无排行候选（不知道全部兄弟姐妹）。
+ *
+ * prefix：BFS 根节点的路径前缀（主线为 ''，外来配偶为 '老公'/'老婆'）。
+ */
+function _directSiblingText(isElder, gender, prefix) {
+  const needsPrefix = prefix === '老公' || prefix === '老婆'
+  const p = needsPrefix ? `${prefix}的` : ''
+  const text = isElder
+    ? (gender === 'male' ? '哥哥' : '姐姐')
+    : (gender === 'male' ? '弟弟' : '妹妹')
+  return `${p}${text}`
+}
+
 // ─────────────────────────────────────────────
 // 父辈同辈关系文本生成
 // ─────────────────────────────────────────────
@@ -567,6 +603,7 @@ export function findPaths(baseId, indexes) {
     spousesByMemberId,
     childrenByParentId,
     childMemberIds,
+    siblingEdgesByMemberId,
   } = indexes
 
   const result = new Map()
@@ -586,12 +623,13 @@ export function findPaths(baseId, indexes) {
 
   // 主线判断：
   //   1. isSpouseMember 字段为 true -> 外来配偶（显式标记，优先级最高）
-  //   2. 有父母记录（childMemberIds）或有子女记录（childrenByParentId）→ 主线
-  //   3. 两者都不满足 -> 外来配偶（历史数据 fallback）
+  //   2. 有父母记录（childMemberIds）、有子女记录（childrenByParentId）
+  //      或有直接兄弟姐妹边（siblingEdgesByMemberId）→ 主线
+  //   3. 均不满足 -> 外来配偶（历史数据 fallback）
   const baseMemberObj = memberById.get(baseId)
   const isMainLine = baseMemberObj?.isSpouseMember === true
     ? false
-    : (childMemberIds.has(baseId) || childrenByParentId.has(baseId))
+    : (childMemberIds.has(baseId) || childrenByParentId.has(baseId) || siblingEdgesByMemberId.has(baseId))
 
   if (isMainLine) {
     // ── 主线成员：从 baseId 走血亲 BFS ─────────────────────────────────
