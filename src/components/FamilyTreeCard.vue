@@ -1,0 +1,297 @@
+<template>
+  <div
+    class="ft-card"
+    :class="[
+      card.gender,
+      {
+        'is-current': card.isCurrent,
+        'is-deceased': card.isDeceased,
+        'is-selected': selectMode && selected,
+        'is-path-node': isPathNode,
+      },
+    ]"
+    :style="{
+      '--card-fill': card.fill,
+      '--card-stroke': card.stroke,
+      '--avatar-fill': card.avatarFill,
+      '--name-fill': card.nameFill,
+    }"
+    @click.stop="$emit('click', card)"
+    @contextmenu.prevent="$emit('contextmenu', $event, card)"
+    @mouseenter="$emit('hover', card.id)"
+    @mouseleave="$emit('hover-end')"
+  >
+    <div
+      v-if="selectMode"
+      class="ft-select-check"
+      :class="{ 'is-checked': selected }"
+      @click.stop="$emit('toggle-select', card.id)"
+    />
+    <div class="ft-avatar">
+      <img v-if="card.avatar" :src="card.avatar" class="ft-avatar-img" :alt="card.name" />
+      <span v-else class="ft-avatar-text">{{ card.name?.charAt(0) }}</span>
+    </div>
+    <div class="ft-card-name">{{ card.name }}</div>
+    <div v-if="card.isCurrent || kinshipEntry?.title" class="ft-card-kinship">
+      <template v-if="card.isCurrent">本人</template>
+      <template v-else>
+        <div v-for="(t, i) in (kinshipEntry?.title ?? '').split(' / ')" :key="i">{{ t }}</div>
+      </template>
+    </div>
+    <div
+      v-else-if="isKinshipLoading && !card.isCurrent && kinshipEntry == null"
+      class="ft-card-kinship ft-card-kinship--loading"
+    >
+      <span class="ft-kinship-dot" /><span class="ft-kinship-dot" /><span class="ft-kinship-dot" />
+    </div>
+    <!-- 角标 -->
+    <div v-if="card.spouseBadge" class="ft-badge ft-badge-marriage">{{ card.spouseBadge }}</div>
+    <div v-if="card.isAdopted" class="ft-badge ft-badge-adopted">领</div>
+    <div v-if="card.isDeceased" class="ft-badge ft-badge-deceased" :title="card.deathDate ? '卒：' + card.deathDate : undefined">
+      💀
+    </div>
+  </div>
+</template>
+
+<script setup>
+defineProps({
+  card: { type: Object, required: true },
+  selectMode: { type: Boolean, default: false },
+  selected: { type: Boolean, default: false },
+  isPathNode: { type: Boolean, default: false },
+  kinshipEntry: { type: Object, default: null },
+  isKinshipLoading: { type: Boolean, default: false },
+});
+defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
+</script>
+
+<style scoped>
+/* ── 成员卡片 ── */
+.ft-card {
+  position: relative;
+  width: 88px;
+  height: 120px;
+  border-radius: 10px;
+  background: var(--card-fill);
+  border: 1.5px solid var(--card-stroke);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 12px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  transition:
+    box-shadow 0.15s,
+    border-color 0.15s;
+}
+.ft-card:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+}
+.ft-card.is-current {
+  border-width: 2.5px;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+}
+.ft-card.is-deceased {
+  opacity: 0.75;
+}
+.ft-card.is-selected {
+  outline: 2.5px solid #3d6e99;
+  background: rgba(61, 110, 153, 0.08);
+}
+
+/* ── 批量选择勾选框 ── */
+.ft-select-check {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #aaa;
+  background: #fff;
+  z-index: 10;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.ft-select-check.is-checked {
+  background: #3d6e99;
+  border-color: #3d6e99;
+}
+.ft-select-check.is-checked::after {
+  content: "";
+  display: block;
+  margin: 3px auto 0;
+  width: 5px;
+  height: 9px;
+  border: 2px solid #fff;
+  border-top: none;
+  border-left: none;
+  transform: rotate(45deg);
+}
+
+/* ── 头像 ── */
+.ft-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--avatar-fill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.ft-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ft-avatar-text {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--card-stroke);
+  line-height: 1;
+}
+
+/* ── 名字 ── */
+.ft-card-name {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--name-fill);
+  text-align: center;
+  max-width: 76px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ft-card-kinship {
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--name-fill);
+  opacity: 0.7;
+  text-align: center;
+  max-width: 76px;
+  line-height: 1.3;
+}
+.ft-card-kinship--unknown {
+  opacity: 0.45;
+  cursor: help;
+  font-size: 12px;
+  user-select: none;
+}
+
+/* ── 称呼加载中：三点跳动 ── */
+.ft-card-kinship--loading {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 5px;
+  height: 13px;
+}
+.ft-kinship-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--name-fill);
+  opacity: 0.25;
+  animation: ft-dot-pulse 1.2s ease-in-out infinite;
+}
+.ft-kinship-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.ft-kinship-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes ft-dot-pulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 0.8;
+    transform: scale(1.2);
+  }
+}
+
+/* ── 称呼路径 tooltip ── */
+.ft-card[data-tooltip] {
+  overflow: visible;
+}
+.ft-card[data-tooltip]:hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: rgba(30, 30, 40, 0.88);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 4px 8px;
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 9999;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+.ft-card[data-tooltip]:hover::before {
+  content: "";
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: rgba(30, 30, 40, 0.88);
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* ── 角标 ── */
+.ft-badge {
+  position: absolute;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.ft-badge-marriage {
+  top: 4px;
+  right: 4px;
+  background: #fdf0e8;
+  border: 1px solid #e8c9a8;
+  color: #8a4a22;
+}
+.ft-badge-adopted {
+  bottom: 4px;
+  left: 4px;
+  background: #eef8f5;
+  border: 1px solid #8fd4c0;
+  color: #2e6259;
+}
+.ft-badge-deceased {
+  bottom: 4px;
+  right: 4px;
+  background: transparent;
+  border: none;
+  font-size: 12px;
+  pointer-events: auto;
+  cursor: default;
+}
+
+/* ── 路径节点高亮 ── */
+.ft-card.is-path-node {
+  box-shadow:
+    0 0 0 2.5px #f97316,
+    0 4px 14px rgba(249, 115, 22, 0.18);
+  border-color: #f97316;
+}
+</style>

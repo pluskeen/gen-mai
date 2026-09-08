@@ -141,8 +141,11 @@ import SideActions from '../components/panels/SideActions.vue'
 import StatsPanel from '../components/panels/StatsPanel.vue'
 import { useCloudSync } from '../composables/useCloudSync'
 import { useDataValidation } from '../composables/useDataValidation'
+import { useIssueNavigation } from '../composables/useIssueNavigation'
+import { useQuickAdd } from '../composables/useQuickAdd'
 import { useSelectMode } from '../composables/useSelectMode'
 import { exportPosterPng } from '../services/exportRenderService'
+import { migrateLegacyFamilyData } from '../services/legacyMigration'
 import { useAuthStore } from '../stores/authStore'
 import { useEdgeStore } from '../stores/edgeStore'
 import { useLayoutStore } from '../stores/layoutStore'
@@ -193,22 +196,7 @@ const { handleManualSync } = useCloudSync({ onTreeChanged: focusFamilyTree })
 
 // ── 初始化：迁移旧数据 + 加载当前族谱 ────────────────────
 onMounted(async () => {
-  // 迁移：若尚无任何族谱，将旧 persist key 数据迁移过来
-  if (treeListStore.trees.length === 0) {
-    const id = treeListStore.createTree('默认家谱')
-    const oldRaw = localStorage.getItem('family')
-    if (oldRaw) {
-      try {
-        const old = JSON.parse(oldRaw)
-        treeStore.members.splice(0, treeStore.members.length, ...(old.members ?? []))
-        treeStore.relationships.splice(0, treeStore.relationships.length, ...(old.relationships ?? []))
-        treeStore.kinshipMode = old.kinshipMode ?? 'default'
-        treeStore.saveTree(id)
-        localStorage.removeItem('family')
-      } catch { /* 迁移失败忽略 */ }
-    }
-    treeListStore.switchTree(id)
-  }
+  migrateLegacyFamilyData(treeStore, treeListStore)
 
   // 加载当前激活族谱
   if (treeListStore.activeTreeId) {
@@ -279,28 +267,16 @@ const editingMember          = ref(null)
 const spouseMember           = ref(null)
 
 // 快速添加弹框状态
-const quickAddDialogVisible  = ref(false)
-const quickAddMode           = ref('child')
-const quickAddAnchorMember   = ref(null)
+const {
+  quickAddDialogVisible,
+  quickAddMode,
+  quickAddAnchorMember,
+  handleFamilyTreeQuickAdd,
+  handleSideQuickAdd,
+} = useQuickAdd(treeStore)
 
 function showAddMemberDialog() {
   addMemberDialogVisible.value = true
-}
-
-function openQuickAddDialog(member, mode = 'child') {
-  quickAddAnchorMember.value  = member
-  quickAddMode.value          = mode
-  quickAddDialogVisible.value = true
-}
-
-function handleFamilyTreeQuickAdd(member) {
-  openQuickAddDialog(member, 'child')
-}
-
-function handleSideQuickAdd() {
-  if (treeStore.currentMember && !treeStore.currentMember.isSpouseMember) {
-    openQuickAddDialog(treeStore.currentMember, 'child')
-  }
 }
 
 function handleSideSpouseMemberManage() {
@@ -334,35 +310,11 @@ function openEditDialog(member) {
   editDialogVisible.value = true
 }
 
-function findMemberByIssue(issue) {
-  if (!issue) return null
-  const id = issue.memberId
-  if (id == null) return null
-  return treeStore.memberMap.get(id) ?? treeStore.members.find(m => String(m.id) === String(id)) ?? null
-}
-
-function handleLocateIssue(issue) {
-  const member = findMemberByIssue(issue)
-  if (!member) {
-    ElMessage.warning('该问题无法定位到有效成员')
-    return
-  }
-
-  treeStore.setCurrentMember(member)
-  nextTick(() => {
-    setTimeout(() => familyTreeRef.value?.focusMember?.(member.id), 40)
-  })
-}
-
-function handleEditIssueMember(issue) {
-  const member = findMemberByIssue(issue)
-  if (!member) {
-    ElMessage.warning('该问题无法打开成员编辑')
-    return
-  }
-  handleLocateIssue(issue)
-  openEditDialog(member)
-}
+const { handleLocateIssue, handleEditIssueMember } = useIssueNavigation({
+  treeStore,
+  familyTreeRef,
+  openEditDialog,
+})
 
 function openSpouseMemberDialog(member) {
   spouseMember.value = member
