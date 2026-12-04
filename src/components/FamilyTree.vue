@@ -364,7 +364,7 @@ defineExpose({
   position: relative;
 }
 
-/* ── 家庭单元框 ── */
+/* ── 家庭单元框（纸笺） ── */
 .ft-unit {
   position: absolute;
   display: flex;
@@ -373,10 +373,9 @@ defineExpose({
   gap: 3px;
   padding: 10px;
   box-sizing: border-box;
-  border: 1.5px solid #d1d5db;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.6);
-  backdrop-filter: blur(2px);
+  border: 1px solid rgba(90, 80, 60, 0.18);
+  border-radius: 10px;
+  background: rgba(243, 238, 228, 0.55);
   overflow: visible;
 }
 
@@ -394,43 +393,43 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 3px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid #c8dae5;
-  border-radius: 20px;
+  background: rgba(243, 238, 228, 0.96);
+  border: 1px solid rgba(90, 80, 60, 0.2);
+  border-radius: 4px;
   padding: 2px 7px 2px 3px;
-  box-shadow: 0 1px 4px rgba(40, 55, 75, 0.1);
+  box-shadow: var(--gm-shadow-sm);
 }
 .ft-parent-chip--male {
-  border-color: rgba(61, 110, 153, 0.45);
-  background: rgba(237, 243, 250, 0.95);
+  border-color: rgba(74, 106, 124, 0.4);
+  background: rgba(232, 236, 232, 0.96);
 }
 .ft-parent-chip--male .ft-chip-av {
-  background: #b0cce0;
+  background: #c5d0d4;
 }
 .ft-parent-chip--male .ft-chip-initials {
-  color: #3d6e99;
+  color: var(--gm-male, #3f5c6e);
 }
 .ft-parent-chip--male .ft-chip-name {
-  color: #1c3f62;
+  color: #2f3f48;
 }
 .ft-parent-chip--female {
-  border-color: rgba(176, 80, 112, 0.4);
-  background: rgba(250, 238, 242, 0.95);
+  border-color: rgba(154, 90, 98, 0.4);
+  background: rgba(239, 232, 228, 0.96);
 }
 .ft-parent-chip--female .ft-chip-av {
-  background: #e8b8c5;
+  background: #d8c6c4;
 }
 .ft-parent-chip--female .ft-chip-initials {
-  color: #b05070;
+  color: var(--gm-female, #8a4a52);
 }
 .ft-parent-chip--female .ft-chip-name {
-  color: #7a2840;
+  color: #4a3034;
 }
 .ft-chip-av {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #c5d9e5;
+  background: #c5d0d4;
   overflow: hidden;
   flex-shrink: 0;
   display: flex;
@@ -443,15 +442,17 @@ defineExpose({
   object-fit: cover;
 }
 .ft-chip-initials {
+  font-family: "Noto Serif SC", "Songti SC", serif;
   font-size: 9px;
   font-weight: 700;
-  color: #3d6e99;
+  color: var(--gm-male, #3f5c6e);
   line-height: 1;
 }
 .ft-chip-name {
+  font-family: "Noto Serif SC", "Songti SC", serif;
   font-size: 10px;
   font-weight: 500;
-  color: #2e5e7e;
+  color: var(--gm-text-primary, #3a3832);
   white-space: nowrap;
 }
 

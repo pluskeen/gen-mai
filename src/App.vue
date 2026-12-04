@@ -59,32 +59,43 @@ html, body, #app {
 
 /* 琉璃青·水墨 配色变量 */
 :root {
-  --gm-canvas:        #e8e4dc;
-  --gm-card:          #f4f0e8;
-  --gm-card-hover:    #ede8dc;
-  --gm-border:        #c8c2b8;
-  --gm-male:          #3d6e99;
-  --gm-male-bg:       #e8f0f8;
-  --gm-female:        #b05070;
-  --gm-female-bg:     #f7e8ee;
-  --gm-current-border:#c1392b;
-  --gm-current-bg:    #fdf0ee;
-  --gm-text-primary:  #3c3a36;
-  --gm-text-muted:    #7e7c78;
-  --gm-relation:      #6b9e8f;
-  --gm-line:          #b0bac5;
-  --gm-marriage-line: #5a8fa0;
-  --gm-panel-bg:      rgba(244, 240, 232, 0.92);
-  --gm-shadow-sm:     0 2px 10px rgba(40, 55, 75, 0.10);
-  --gm-shadow-md:     0 4px 18px rgba(40, 55, 75, 0.16);
-  /* 覆盖 Element Plus 主色 */
-  --el-color-primary:         #3d6e99;
-  --el-color-primary-light-3: #7a9abb;
-  --el-color-primary-light-5: #9eb6cc;
-  --el-color-primary-light-7: #c2d2de;
-  --el-color-primary-light-8: #d4e0ea;
-  --el-color-primary-light-9: #e6ecf2;
-  --el-color-primary-dark-2:  #2f5578;
+  --gm-canvas:         #e4ddd0;
+  --gm-paper:          #f3eee4;
+  --gm-card:           #f3eee4;
+  --gm-card-hover:     #ebe5d8;
+  --gm-border:         #c4b9a8;
+  --gm-ink:            #3a3832;
+  --gm-ink-muted:      #7a756c;
+  --gm-ink-line:       #8a939c;
+  --gm-ink-line-soft:  #a8b0b8;
+  --gm-male:           #3f5c6e;
+  --gm-male-bg:        #e8ece8;
+  --gm-male-accent:    #4a6a7c;
+  --gm-female:         #8a4a52;
+  --gm-female-bg:      #efe8e4;
+  --gm-female-accent:  #9a5a62;
+  --gm-cinnabar:       #a63d32;
+  --gm-cinnabar-soft:  rgba(166, 61, 50, 0.12);
+  --gm-path:           #9a6b3f;
+  --gm-path-soft:      rgba(154, 107, 63, 0.2);
+  --gm-current-border: #a63d32;
+  --gm-current-bg:     #f7efe8;
+  --gm-text-primary:   #3a3832;
+  --gm-text-muted:     #7a756c;
+  --gm-relation:       #5f7d72;
+  --gm-line:           #8a939c;
+  --gm-marriage-line:  #5f7a86;
+  --gm-panel-bg:       rgba(243, 238, 228, 0.94);
+  --gm-shadow-sm:      0 1px 6px rgba(50, 42, 30, 0.07);
+  --gm-shadow-md:      0 3px 14px rgba(50, 42, 30, 0.11);
+  /* 覆盖 Element Plus 主色（偏墨青） */
+  --el-color-primary:         #3f5c6e;
+  --el-color-primary-light-3: #6f8795;
+  --el-color-primary-light-5: #95a8b3;
+  --el-color-primary-light-7: #bbc9d0;
+  --el-color-primary-light-8: #ced8dd;
+  --el-color-primary-light-9: #e2e8eb;
+  --el-color-primary-dark-2:  #324a59;
 }
 
 .el-drawer__header {

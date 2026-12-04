@@ -13,6 +13,7 @@
     :style="{
       '--card-fill': card.fill,
       '--card-stroke': card.stroke,
+      '--card-accent': card.accent,
       '--avatar-fill': card.avatarFill,
       '--name-fill': card.nameFill,
     }"
@@ -53,11 +54,14 @@
       :title="kinshipHint(kinshipEntry)"
     >—</div>
     <!-- 角标 -->
+    <div v-if="card.isCurrent" class="ft-seal" title="本人">本</div>
     <div v-if="card.spouseBadge" class="ft-badge ft-badge-marriage">{{ card.spouseBadge }}</div>
     <div v-if="card.isAdopted" class="ft-badge ft-badge-adopted">领</div>
-    <div v-if="card.isDeceased" class="ft-badge ft-badge-deceased" :title="card.deathDate ? '卒：' + card.deathDate : undefined">
-      💀
-    </div>
+    <div
+      v-if="card.isDeceased"
+      class="ft-badge ft-badge-deceased"
+      :title="card.deathDate ? '卒：' + card.deathDate : '已故'"
+    >故</div>
   </div>
 </template>
 
@@ -140,38 +144,52 @@ onBeforeUnmount(clearPress);
 </script>
 
 <style scoped>
-/* ── 成员卡片 ── */
+/* ── 成员卡片（宣纸底 + 左侧性别色条） ── */
 .ft-card {
   position: relative;
   width: 88px;
   height: 120px;
-  border-radius: 10px;
-  background: var(--card-fill);
-  border: 1.5px solid var(--card-stroke);
+  border-radius: 8px;
+  background: var(--card-fill, var(--gm-paper, #f3eee4));
+  border: 1px solid var(--card-stroke, var(--gm-border, #c4b9a8));
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
   padding-top: 12px;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--gm-shadow-sm, 0 1px 6px rgba(50, 42, 30, 0.07));
+  overflow: visible;
   transition:
     box-shadow 0.15s,
     border-color 0.15s;
 }
+.ft-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--card-accent, var(--gm-male-accent, #4a6a7c));
+  border-radius: 8px 0 0 8px;
+}
 .ft-card:hover {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--gm-shadow-md, 0 3px 14px rgba(50, 42, 30, 0.11));
 }
 .ft-card.is-current {
-  border-width: 2.5px;
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+  border-color: var(--gm-cinnabar, #a63d32);
+  border-width: 1.5px;
+  box-shadow: 0 0 0 1px var(--gm-cinnabar-soft, rgba(166, 61, 50, 0.12));
 }
 .ft-card.is-deceased {
-  opacity: 0.75;
+  opacity: 0.72;
+  filter: saturate(0.72);
 }
 .ft-card.is-selected {
-  outline: 2.5px solid #3d6e99;
-  background: rgba(61, 110, 153, 0.08);
+  outline: 2px solid var(--gm-male, #3f5c6e);
+  outline-offset: 1px;
+  background: var(--gm-male-bg, #e8ece8);
 }
 
 /* ── 批量选择勾选框 ── */
@@ -182,15 +200,15 @@ onBeforeUnmount(clearPress);
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 2px solid #aaa;
-  background: #fff;
+  border: 1.5px solid var(--gm-border, #c4b9a8);
+  background: var(--gm-paper, #f3eee4);
   z-index: 10;
   cursor: pointer;
   box-sizing: border-box;
 }
 .ft-select-check.is-checked {
-  background: #3d6e99;
-  border-color: #3d6e99;
+  background: var(--gm-male, #3f5c6e);
+  border-color: var(--gm-male, #3f5c6e);
 }
 .ft-select-check.is-checked::after {
   content: "";
@@ -215,6 +233,7 @@ onBeforeUnmount(clearPress);
   justify-content: center;
   overflow: hidden;
   flex-shrink: 0;
+  border: 1px solid rgba(90, 80, 60, 0.12);
 }
 .ft-avatar-img {
   width: 100%;
@@ -222,17 +241,20 @@ onBeforeUnmount(clearPress);
   object-fit: cover;
 }
 .ft-avatar-text {
+  font-family: "Noto Serif SC", "Songti SC", serif;
   font-size: 16px;
   font-weight: 700;
-  color: var(--card-stroke);
+  color: var(--card-accent, var(--card-stroke));
   line-height: 1;
 }
 
 /* ── 名字 ── */
 .ft-card-name {
   margin-top: 8px;
+  font-family: "Noto Serif SC", "Songti SC", serif;
   font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--name-fill);
   text-align: center;
   max-width: 76px;
@@ -242,10 +264,11 @@ onBeforeUnmount(clearPress);
 }
 .ft-card-kinship {
   margin-top: 2px;
+  font-family: "Noto Sans SC", "PingFang SC", sans-serif;
   font-size: 10px;
   font-weight: 400;
-  color: var(--name-fill);
-  opacity: 0.7;
+  color: var(--gm-text-muted, #7a756c);
+  opacity: 0.9;
   text-align: center;
   max-width: 76px;
   line-height: 1.3;
@@ -305,26 +328,36 @@ onBeforeUnmount(clearPress);
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
-  background: rgba(30, 30, 40, 0.88);
-  color: #fff;
+  background: rgba(58, 56, 50, 0.9);
+  color: #f3eee4;
   font-size: 11px;
   line-height: 1.4;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: 4px;
   pointer-events: none;
   z-index: 9999;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--gm-shadow-sm);
 }
-.ft-card[data-tooltip]:hover::before {
-  content: "";
+/* 性别色条占用 ::before，tooltip 箭头改用 filter 阴影即可，不再画三角 */
+
+/* ── 朱砂「本」印 ── */
+.ft-seal {
   position: absolute;
-  bottom: calc(100% + 2px);
-  left: 50%;
-  transform: translateX(-50%);
-  border: 5px solid transparent;
-  border-top-color: rgba(30, 30, 40, 0.88);
+  top: 4px;
+  right: 4px;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--gm-cinnabar, #a63d32);
+  border-radius: 2px;
+  color: var(--gm-cinnabar, #a63d32);
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  background: var(--gm-cinnabar-soft, rgba(166, 61, 50, 0.1));
   pointer-events: none;
-  z-index: 9999;
+  z-index: 2;
 }
 
 /* ── 角标 ── */
@@ -334,38 +367,45 @@ onBeforeUnmount(clearPress);
   font-weight: 600;
   line-height: 1;
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: 3px;
   pointer-events: none;
+  z-index: 2;
 }
 .ft-badge-marriage {
   top: 4px;
   right: 4px;
-  background: #fdf0e8;
-  border: 1px solid #e8c9a8;
-  color: #8a4a22;
+  background: rgba(243, 238, 228, 0.95);
+  border: 1px solid #c9b49a;
+  color: #7a5230;
+}
+.ft-card.is-current .ft-badge-marriage {
+  top: 22px;
 }
 .ft-badge-adopted {
   bottom: 4px;
-  left: 4px;
-  background: #eef8f5;
-  border: 1px solid #8fd4c0;
-  color: #2e6259;
+  left: 6px;
+  background: rgba(239, 244, 241, 0.95);
+  border: 1px solid #9bb5ac;
+  color: #3a524c;
 }
 .ft-badge-deceased {
   bottom: 4px;
   right: 4px;
-  background: transparent;
-  border: none;
-  font-size: 12px;
+  background: rgba(235, 230, 220, 0.95);
+  border: 1px solid #b0aaa0;
+  color: #6a6560;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 10px;
+  padding: 2px 4px;
   pointer-events: auto;
   cursor: default;
 }
 
-/* ── 路径节点高亮 ── */
+/* ── 路径节点高亮（赭石） ── */
 .ft-card.is-path-node {
   box-shadow:
-    0 0 0 2.5px #f97316,
-    0 4px 14px rgba(249, 115, 22, 0.18);
-  border-color: #f97316;
+    0 0 0 2px var(--gm-path, #9a6b3f),
+    0 3px 12px var(--gm-path-soft, rgba(154, 107, 63, 0.2));
+  border-color: var(--gm-path, #9a6b3f);
 }
 </style>

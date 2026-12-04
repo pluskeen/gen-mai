@@ -160,7 +160,10 @@ onMounted(async () => {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  background: var(--gm-bg, #f5f3ee);
+  background-color: var(--gm-canvas, #e4ddd0);
+  background-image:
+    radial-gradient(ellipse 120% 80% at 50% 0%, rgba(255, 250, 240, 0.45), transparent 55%),
+    radial-gradient(ellipse 90% 70% at 80% 100%, rgba(160, 140, 110, 0.08), transparent 50%);
   position: relative;
 }
 

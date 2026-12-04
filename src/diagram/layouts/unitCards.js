@@ -6,38 +6,46 @@ import {
   SPOUSE_TYPES,
 } from "../../config/relationTypes";
 
+/** 水墨色板：浅纸底 + 性别强调色（侧边条 / 头像） */
 const COLOR = {
   male: {
-    fill: "#edf3fa",
-    stroke: "#3d6e99",
-    avatar: "#b0cce0",
-    name: "#1c3f62",
+    fill: "#f3eee4",
+    stroke: "#b8b0a2",
+    accent: "#4a6a7c",
+    avatar: "#c5d0d4",
+    name: "#2f3f48",
   },
   female: {
-    fill: "#faeef2",
-    stroke: "#b05070",
-    avatar: "#e8b8c5",
-    name: "#7a2840",
+    fill: "#f3eee4",
+    stroke: "#b8b0a2",
+    accent: "#9a5a62",
+    avatar: "#d8c6c4",
+    name: "#4a3034",
   },
   male_deceased: {
-    fill: "#e6ecf2",
-    stroke: "#6888a0",
-    avatar: "#aabecf",
-    name: "#3a5567",
+    fill: "#ebe6dc",
+    stroke: "#b0aaa0",
+    accent: "#6a7e8a",
+    avatar: "#b8c2c6",
+    name: "#556068",
   },
   female_deceased: {
-    fill: "#f2e8ec",
-    stroke: "#a07285",
-    avatar: "#cdb0ba",
-    name: "#6b3f50",
+    fill: "#ebe6dc",
+    stroke: "#b0aaa0",
+    accent: "#8a6e72",
+    avatar: "#cbbab8",
+    name: "#6a5558",
   },
   ex: {
-    fill: "#eef5f3",
-    stroke: "#5a8f82",
-    avatar: "#afd4cc",
-    name: "#2e6259",
+    fill: "#f0ece4",
+    stroke: "#b0aaa0",
+    accent: "#5f7d72",
+    avatar: "#c2d0cb",
+    name: "#3a524c",
   },
 };
+
+const CINNABAR = "#a63d32";
 
 function spouseBadge(relType, marriageNum, totalMarriages) {
   if (!relType) return "";
@@ -70,7 +78,8 @@ function makeCard(member, cardIndex, adoptedIds, currentMemberId, relType, marri
     isAdopted: adoptedIds.has(member.id),
     spouseBadge: spouseBadge(relType, marriageNum, totalMarriages),
     fill: scheme.fill,
-    stroke: isCurrent ? "#c1392b" : scheme.stroke,
+    stroke: isCurrent ? CINNABAR : scheme.stroke,
+    accent: scheme.accent,
     avatarFill: scheme.avatar,
     nameFill: scheme.name,
     cardIndex,
