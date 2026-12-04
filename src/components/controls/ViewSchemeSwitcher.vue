@@ -54,7 +54,6 @@ function cycleScheme() {
   }
 
   viewSchemeStore.applyScheme(next);
-  ElMessage.success(`已切换为${next.label}`);
 }
 </script>
 
