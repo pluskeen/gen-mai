@@ -30,6 +30,9 @@ dist-ssr
 *.sqlite
 *.sqlite3
 
+# Supabase CLI local cache
+supabase/.temp/
+
 # Environment variables
 .env
 .env.local
