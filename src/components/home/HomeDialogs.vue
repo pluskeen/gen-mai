@@ -20,7 +20,7 @@ import MemberEditDialog from "../dialogs/MemberEditDialog.vue";
 import QuickAddDialog from "../dialogs/QuickAddDialog.vue";
 import SampleDialog from "../dialogs/SampleDialog.vue";
 import SpouseMemberDialog from "../dialogs/SpouseMemberDialog.vue";
-import RelationshipManager from "../RelationshipManager.vue";
+import RelationshipManager from "../dialogs/RelationshipManager.vue";
 import HistoryPanel from "../panels/HistoryPanel.vue";
 import KinshipReview from "../panels/KinshipReview.vue";
 

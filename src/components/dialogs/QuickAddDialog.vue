@@ -281,13 +281,11 @@
     </template>
   </el-dialog>
 </template>
-
 <script setup>
 import { InfoFilled, Sort, WarningFilled } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { ACTIVE_SPOUSE_TYPES, Gender, PARENT_FIRST_TYPES, RelationType, SPOUSE_TYPES } from '../../config/relationTypes'
-import { useTreeStore } from '../../stores/treeStore'
+import { toRef } from 'vue'
+import { Gender, RelationType } from '../../config/relationTypes'
+import { useQuickAddDialog } from '../../composables/useQuickAddDialog'
 
 const props = defineProps({
   modelValue:  { type: Boolean, default: false },
@@ -296,438 +294,38 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue'])
 
-const treeStore = useTreeStore()
-const formRef     = ref(null)
-
-const MODES = [
-  { value: 'child',   label: '添加子女' },
-  { value: 'parent',  label: '添加父母' },
-  { value: 'sibling', label: '添加兄弟姐妹' },
-  { value: 'spouse',  label: '编辑配偶' },
-]
-
-const visibleModes = computed(() =>
-  props.anchorMember?.isSpouseMember
-    ? MODES.filter(m => m.value === 'child' || m.value === 'spouse')
-    : MODES
-)
-
-const selectedMode = ref(props.initialMode || 'child')
-
-const form = reactive({
-  name:          '',
-  childType:     RelationType.SON,
-  parentType:    RelationType.FATHER,
-  siblingType:   RelationType.YOUNGER_BROTHER,
-  gender:        Gender.FEMALE,
-  birthDate:     null,
-  deathDate:     null,
-  marriageStatus:'active',
-  otherParentId: null,   // 添加子女时选择的另一方父/母
+const {
+  formRef,
+  form,
+  selectedMode,
+  visibleModes,
+  rulesChild,
+  rulesParent,
+  rulesSibling,
+  rulesSpouse,
+  alreadyHasFather,
+  alreadyHasMother,
+  parentBothExist,
+  canAddSibling,
+  existingMarriages,
+  hasActiveMarriage,
+  activeSpouseNames,
+  otherParentOptions,
+  needSelectOtherParent,
+  contextInfo,
+  dialogTitle,
+  toggleMarriageStatus,
+  switchMode,
+  onModeTabClick,
+  onClosed,
+  handleSubmit,
+} = useQuickAddDialog({
+  getAnchorMember: () => props.anchorMember,
+  getInitialMode: () => props.initialMode,
+  getVisible: toRef(props, 'modelValue'),
+  close: (v) => emit('update:modelValue', v),
 })
-
-// ── 校验规则 ──────────────────────────────────────────────
-const rulesChild  = { name: [{ required: true, message: '请输入姓名', trigger: 'blur' }] }
-const rulesParent = {
-  name:       [{ required: true, message: '请输入姓名',  trigger: 'blur' }],
-  parentType: [{ required: true, message: '请选择称谓',  trigger: 'change' }],
-}
-const rulesSibling = {
-  name:        [{ required: true, message: '请输入姓名', trigger: 'blur' }],
-  siblingType: [{ required: true, message: '请选择称谓', trigger: 'change' }],
-}
-const rulesSpouse = {
-  name:   [{ required: true, message: '请输入配偶姓名', trigger: 'blur' }],
-  gender: [{ required: true, message: '请选择性别',    trigger: 'change' }],
-}
-
-// ── 已有子女 ──────────────────────────────────────────────
-const existingChildren = computed(() => {
-  if (!props.anchorMember) return []
-  const anchorId = props.anchorMember.id
-
-  // 直接关系（父/母 → 子）
-  const directIds = new Set(
-    treeStore.relationships
-      .filter(r => PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === anchorId)
-      .map(r => r.relatedId)
-  )
-
-  // 兜底：从配偶（所有婚姻）的子女中反推，避免因历史数据缺失而显示空
-  if (directIds.size === 0) {
-    const spouseIds = treeStore.relationships
-      .filter(r => SPOUSE_TYPES.has(r.relationType) &&
-        (r.memberId === anchorId || r.relatedId === anchorId))
-      .map(r => r.memberId === anchorId ? r.relatedId : r.memberId)
-    for (const spouseId of spouseIds) {
-      treeStore.relationships
-        .filter(r => PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === spouseId)
-        .forEach(r => directIds.add(r.relatedId))
-    }
-  }
-
-  return [...directIds].map(id => treeStore.memberMap.get(id)).filter(Boolean)
-})
-
-// ── 已有父母检测 ──────────────────────────────────────────
-function hasDirectParent(type) {
-  if (!props.anchorMember) return false
-  const anchorId = props.anchorMember.id
-  const expectGender = type === RelationType.MOTHER ? Gender.FEMALE : Gender.MALE
-  return treeStore.relationships.some(r => {
-    // 子辈→长辈：memberId=子, relatedId=父/母
-    if (r.memberId === anchorId && r.relationType === type) return true
-    // 长辈→子辈：memberId=父/母, relatedId=子
-    if (
-      r.relatedId === anchorId &&
-      PARENT_FIRST_TYPES.has(r.relationType)
-    ) {
-      const possibleParent = treeStore.memberMap.get(r.memberId)
-      return possibleParent?.gender === expectGender
-    }
-    return false
-  })
-}
-
-// 获取 anchor 已有的另一方父/母 id（用于自动绑定配偶关系）
-function getExistingParentId(type) {
-  if (!props.anchorMember) return null
-  const anchorId = props.anchorMember.id
-  const expectGender = type === RelationType.MOTHER ? Gender.FEMALE : Gender.MALE
-  for (const r of treeStore.relationships) {
-    if (r.memberId === anchorId && r.relationType === type) return r.relatedId
-    if (r.relatedId === anchorId && PARENT_FIRST_TYPES.has(r.relationType)) {
-      const p = treeStore.memberMap.get(r.memberId)
-      if (p?.gender === expectGender) return p.id
-    }
-  }
-  return null
-}
-
-const alreadyHasFather  = computed(() => hasDirectParent(RelationType.FATHER))
-const alreadyHasMother  = computed(() => hasDirectParent(RelationType.MOTHER))
-const parentBothExist   = computed(() => alreadyHasFather.value && alreadyHasMother.value)
-const canAddSibling     = computed(() => alreadyHasFather.value || alreadyHasMother.value)
-
-// ── 已有婚姻 ─────────────────────────────────────────────
-const existingMarriages = computed(() => {
-  if (!props.anchorMember) return []
-  return treeStore.relationships
-    .filter(r =>
-      SPOUSE_TYPES.has(r.relationType) &&
-      (r.memberId === props.anchorMember.id || r.relatedId === props.anchorMember.id)
-    )
-    .map(r => {
-      const spouseId = r.memberId === props.anchorMember.id ? r.relatedId : r.memberId
-      const spouse   = treeStore.memberMap.get(spouseId)
-      return {
-        id:             r.id,
-        spouseId,
-        spouseName:     spouse?.name ?? '未知',
-        spouseBirthDate: spouse?.birthDate ?? null,
-        relationType:   r.relationType,
-        isActive:       ACTIVE_SPOUSE_TYPES.has(r.relationType),
-      }
-    })
-})
-
-const hasActiveMarriage = computed(() => existingMarriages.value.some(m => m.isActive))
-const activeSpouseNames = computed(() =>
-  existingMarriages.value.filter(m => m.isActive).map(m => m.spouseName).join('、')
-)
-
-// ── 添加子女时：另一方父/母的选项 ────────────────────────
-// 锚定成员的另一方配偶列表（所有婚姻，含离婚）
-const otherParentOptions = computed(() => existingMarriages.value)
-// 是否需要手动选择（多段婚姻时必选）
-const needSelectOtherParent = computed(() => otherParentOptions.value.length > 1)
-
-// ── 已有关联信息提示 ──────────────────────────────────────
-const contextInfo = computed(() => {
-  if (!props.anchorMember) return null
-  if (selectedMode.value === 'child') {
-    if (!existingChildren.value.length) return null
-    return `已有子女：${existingChildren.value.map(m => m.name).join('、')}`
-  }
-  if (selectedMode.value === 'parent') {
-    const parts = []
-    if (alreadyHasFather.value) parts.push('已有爸爸')
-    if (alreadyHasMother.value) parts.push('已有妈妈')
-    return parts.length ? parts.join('、') : null
-  }
-  return null
-})
-
-// ── 弹框标题 ─────────────────────────────────────────────
-const dialogTitle = computed(() => {
-  if (!props.anchorMember) return '快速添加'
-  return `快速添加 — ${props.anchorMember.name}`
-})
-
-function hasActiveMarriageFor(memberId, excludeRelId = null) {
-  return treeStore.relationships.some(r =>
-    r.id !== excludeRelId &&
-    ACTIVE_SPOUSE_TYPES.has(r.relationType) &&
-    (r.memberId === memberId || r.relatedId === memberId)
-  )
-}
-
-function toggleMarriageStatus(m) {
-  // 存续 → 离婚；离婚 → 恢复（需两端均无其他存续婚姻）
-  if (m.isActive) {
-    treeStore.updateRelationship(m.id, { relationType: RelationType.DIVORCED })
-    return
-  }
-  if (hasActiveMarriageFor(props.anchorMember.id, m.id)) {
-    ElMessage.error(`「${props.anchorMember.name}」已有存续婚姻，请先在「调整关系」中处理后再恢复`)
-    return
-  }
-  if (hasActiveMarriageFor(m.spouseId, m.id)) {
-    ElMessage.error(`「${m.spouseName}」已有存续婚姻，不允许同时恢复此段婚姻`)
-    return
-  }
-  const activeCount = existingMarriages.value.filter(x => x.isActive).length
-  const restoreType = existingMarriages.value.indexOf(m) === 0 && activeCount === 0
-    ? RelationType.SPOUSE
-    : RelationType.REMARRIED
-  treeStore.updateRelationship(m.id, { relationType: restoreType })
-}
-
-// ── 切换模式时重置表单 ────────────────────────────────────
-function initFormForMode(mode) {
-  form.name          = ''
-  form.birthDate     = null
-  form.deathDate     = null
-  form.childType     = RelationType.SON
-  form.siblingType   = RelationType.YOUNGER_BROTHER
-  form.gender        = props.anchorMember?.gender === Gender.MALE ? Gender.FEMALE : Gender.MALE
-  form.marriageStatus= 'active'
-  // 单段婚姻自动选中，多段婚姻需手动选
-  form.otherParentId = otherParentOptions.value.length === 1
-    ? otherParentOptions.value[0].spouseId
-    : null
-
-  if (mode === 'parent') {
-    if      (!alreadyHasFather.value) form.parentType = RelationType.FATHER
-    else if (!alreadyHasMother.value) form.parentType = RelationType.MOTHER
-    else                               form.parentType = null
-  } else {
-    form.parentType = null
-  }
-
-  nextTick(() => formRef.value?.clearValidate())
-}
-
-function switchMode(mode) {
-  selectedMode.value = mode
-  initFormForMode(mode)
-}
-
-function onModeTabClick(mode) {
-  if (mode === 'sibling' && !canAddSibling.value) {
-    ElMessage.warning('请先添加父母，才能添加兄弟姐妹')
-    switchMode('parent')
-    return
-  }
-  switchMode(mode)
-}
-
-// 弹框打开时初始化；若意图是兄弟姐妹但尚无父母，落到父母页并提示
-watch(() => props.modelValue, visible => {
-  if (visible) {
-    let mode = props.initialMode || 'child'
-    if (mode === 'sibling' && !canAddSibling.value) {
-      ElMessage.warning('请先添加父母，才能添加兄弟姐妹')
-      mode = 'parent'
-    }
-    // 外来配偶仅允许子女/配偶
-    if (props.anchorMember?.isSpouseMember && mode !== 'child' && mode !== 'spouse') {
-      mode = 'child'
-    }
-    selectedMode.value = mode
-    initFormForMode(mode)
-  }
-})
-
-function onClosed() {
-  initFormForMode('child')
-}
-
-// ── 提交 ─────────────────────────────────────────────────
-async function handleSubmit() {
-  if (!props.anchorMember) {
-    ElMessage.warning('未选择关联成员')
-    return
-  }
-  if (formRef.value) {
-    try { await formRef.value.validate() } catch { return }
-  }
-
-  // 多段婚姻必选校验（在出生日期确认之前，避免用户确认后才报错）
-  if (selectedMode.value === 'child' && needSelectOtherParent.value && !form.otherParentId) {
-    ElMessage.warning('该成员有多段婚姻，请选择此子女属于哪段婚姻的另一方父/母')
-    return
-  }
-
-  try {
-    if (!form.birthDate) {
-      await ElMessageBox.confirm(
-        '未填写出生日期将影响称呼的推导精度，确定继续？',
-        '出生日期未填写',
-        { confirmButtonText: '继续', cancelButtonText: '去填写', type: 'warning' }
-      )
-    }
-
-    const anchorId  = props.anchorMember.id
-    const isDeceased= !!form.deathDate
-    const birthDate = form.birthDate || null
-    const deathDate = form.deathDate || null
-
-    if (selectedMode.value === 'child') {
-      const childGender = (form.childType === RelationType.SON || form.childType === RelationType.ADOPTED_SON) ? Gender.MALE : Gender.FEMALE
-      const child = treeStore.addMember({ name: form.name, gender: childGender, birthDate, deathDate, isDeceased })
-      const isExternalAnchor = !!props.anchorMember.isSpouseMember
-
-      if (isExternalAnchor) {
-        // 外来配偶：亲子边挂到主线配偶，并在本人 biologicalChildIds 认领
-        const partnerId = form.otherParentId
-          || existingMarriages.value.find(m => m.isActive)?.spouseId
-          || existingMarriages.value[0]?.spouseId
-        if (!partnerId) {
-          ElMessage.error('该外来配偶尚未关联主线成员，请先在「调整关系」中添加配偶关系')
-          treeStore.deleteMember(child.id)
-          return
-        }
-        treeStore.addRelationship({ memberId: partnerId, relatedId: child.id, relationType: form.childType })
-        const existingIds = props.anchorMember.biologicalChildIds ?? []
-        if (!existingIds.includes(child.id)) {
-          treeStore.updateMember(anchorId, {
-            biologicalChildIds: [...existingIds, child.id],
-          })
-        }
-      } else {
-        treeStore.addRelationship({ memberId: anchorId, relatedId: child.id, relationType: form.childType })
-        // 绑定另一方父/母：外来配偶用 biologicalChildIds，否则建关系记录
-        if (form.otherParentId) {
-          const otherParent = treeStore.memberMap.get(form.otherParentId)
-          if (otherParent?.isSpouseMember) {
-            const existingIds = otherParent.biologicalChildIds ?? []
-            if (!existingIds.includes(child.id)) {
-              treeStore.updateMember(form.otherParentId, {
-                biologicalChildIds: [...existingIds, child.id],
-              })
-            }
-          } else {
-            const isAdopted = form.childType === RelationType.ADOPTED_SON || form.childType === RelationType.ADOPTED_DAUGHTER
-            const otherRelType = isAdopted
-              ? (otherParent?.gender === Gender.FEMALE ? RelationType.ADOPTED_DAUGHTER : RelationType.ADOPTED_SON)
-              : (otherParent?.gender === Gender.FEMALE ? RelationType.DAUGHTER : RelationType.SON)
-            treeStore.addRelationship({ memberId: form.otherParentId, relatedId: child.id, relationType: otherRelType })
-          }
-        }
-      }
-      const label = {
-        [RelationType.SON]: '儿子',
-        [RelationType.DAUGHTER]: '女儿',
-        [RelationType.ADOPTED_SON]: '养子',
-        [RelationType.ADOPTED_DAUGHTER]: '养女',
-      }[form.childType]
-      ElMessage.success(`已添加${label}「${form.name}」`)
-      emit('update:modelValue', false)
-
-    } else if (selectedMode.value === 'parent') {
-      if (!form.parentType)                                                     { ElMessage.warning('请选择称谓'); return }
-      if (form.parentType === RelationType.FATHER && alreadyHasFather.value) { ElMessage.warning('已有爸爸，无法重复添加'); return }
-      if (form.parentType === RelationType.MOTHER && alreadyHasMother.value) { ElMessage.warning('已有妈妈，无法重复添加'); return }
-
-      const parentGender = form.parentType === RelationType.FATHER ? Gender.MALE : Gender.FEMALE
-      const parent = treeStore.addMember({ name: form.name, gender: parentGender, birthDate, deathDate, isDeceased })
-      treeStore.addRelationship({ memberId: anchorId, relatedId: parent.id, relationType: form.parentType })
-
-      // 若另一方父/母已存在，自动绑定为配偶，并让新父/母也关联到所有兄弟姐妹
-      const otherParentType = form.parentType === RelationType.FATHER ? RelationType.MOTHER : RelationType.FATHER
-      const otherParentId = getExistingParentId(otherParentType)
-      if (otherParentId) {
-        // 对方已有其他存续婚时，只建离婚关系，避免静默制造双存续
-        const spouseRelType = hasActiveMarriageFor(otherParentId)
-          ? RelationType.DIVORCED
-          : RelationType.SPOUSE
-        treeStore.addRelationship({ memberId: otherParentId, relatedId: parent.id, relationType: spouseRelType })
-        if (spouseRelType === RelationType.DIVORCED) {
-          const otherName = treeStore.memberMap.get(otherParentId)?.name ?? '对方'
-          ElMessage.warning(`「${otherName}」已有存续婚姻，与新添加的父/母已标为离婚，可在「调整关系」中再调整`)
-        }
-        // 查 anchor 的所有兄弟姐妹（双向查找，排除 anchor 自身）
-        const siblingIds = new Set()
-        for (const r of treeStore.relationships) {
-          if (!PARENT_FIRST_TYPES.has(r.relationType)) continue
-          if (r.memberId === otherParentId && r.relatedId !== anchorId) siblingIds.add(r.relatedId)
-          if (r.relatedId !== anchorId && r.memberId !== otherParentId) {
-            // 子辈→长辈方向：子是兄弟姐妹，长辈是 otherParent
-            if (r.relatedId === otherParentId) siblingIds.add(r.memberId)
-          }
-        }
-        for (const siblingId of siblingIds) {
-          const sibling = treeStore.memberMap.get(siblingId)
-          if (!sibling) continue
-          const sibRelType = sibling.gender === Gender.FEMALE ? RelationType.DAUGHTER : RelationType.SON
-          treeStore.addRelationship({ memberId: parent.id, relatedId: siblingId, relationType: sibRelType })
-        }
-      }
-
-      ElMessage.success(`已添加${form.parentType === RelationType.FATHER ? '爸爸' : '妈妈'}「${form.name}」`)
-      emit('update:modelValue', false)
-
-    } else if (selectedMode.value === 'sibling') {
-      if (!form.siblingType) { ElMessage.warning('请选择称谓'); return }
-      if (!alreadyHasFather.value && !alreadyHasMother.value) {
-        ElMessage.error('请先为当前成员添加父母，兄弟姐妹才会出现在族谱树中')
-        return
-      }
-      const isMaleSibling = form.siblingType === RelationType.ELDER_BROTHER
-        || form.siblingType === RelationType.YOUNGER_BROTHER
-      const siblingGender = isMaleSibling ? Gender.MALE : Gender.FEMALE
-      const sibling = treeStore.addMember({
-        name: form.name,
-        gender: siblingGender,
-        birthDate,
-        deathDate,
-        isDeceased,
-      })
-      // 同辈边写入时 store 会自动把对方挂到已有父母下
-      treeStore.addRelationship({
-        memberId: anchorId,
-        relatedId: sibling.id,
-        relationType: form.siblingType,
-      })
-      const sibLabel = {
-        [RelationType.ELDER_BROTHER]: '哥哥',
-        [RelationType.YOUNGER_BROTHER]: '弟弟',
-        [RelationType.ELDER_SISTER]: '姐姐',
-        [RelationType.YOUNGER_SISTER]: '妹妹',
-      }[form.siblingType]
-      ElMessage.success(`已添加${sibLabel}「${form.name}」`)
-      emit('update:modelValue', false)
-
-    } else if (selectedMode.value === 'spouse') {
-      if (form.marriageStatus === 'active' && hasActiveMarriage.value) {
-        ElMessage.error(`「${props.anchorMember.name}」已有存续婚姻（${activeSpouseNames.value}），只允许一段存续婚姻。请先在「调整关系」中将现有婚姻标为离婚。`)
-        return
-      }
-      const spouse = treeStore.addMember({ name: form.name, gender: form.gender, birthDate, deathDate, isDeceased, isSpouseMember: true })
-      const relType = form.marriageStatus === 'divorced'
-        ? RelationType.DIVORCED
-        : existingMarriages.value.length === 0 ? RelationType.SPOUSE : RelationType.REMARRIED
-      treeStore.addRelationship({ memberId: anchorId, relatedId: spouse.id, relationType: relType })
-      ElMessage.success(`已添加配偶「${form.name}」`)
-      emit('update:modelValue', false)
-    }
-  } catch (err) {
-    if (err !== 'cancel') ElMessage.error('添加失败')
-  }
-}
 </script>
-
 <style scoped>
 .qa-anchor-bar {
   display: flex;
