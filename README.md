@@ -38,10 +38,10 @@ npm install
 **3. 配置环境变量**
 
 ```bash
-cp .env.example .env.development
+cp .env.example .env
 ```
 
-按 [Supabase 配置说明](#supabase-配置说明) 填入 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`、`VITE_TURNSTILE_SITE_KEY`。`.env.development` / `.env.production` 已加入 `.gitignore`，不会提交到版本库。
+按 [Supabase 配置说明](#supabase-配置说明) 填入 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`、`VITE_TURNSTILE_SITE_KEY`。`.env` 已加入 `.gitignore`，不会提交到版本库。
 
 **4. 运行开发服务器**
 
@@ -63,20 +63,17 @@ npm run dev
    supabase functions deploy share-tree
    supabase functions deploy verify-turnstile
    supabase functions deploy delete-account
-   supabase functions deploy admin-delete-user
    ```
 
    `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 由 Supabase 运行时自动注入，无需手动配置。
 
-4. `verify-turnstile` 用于人机校验，需要在 [Cloudflare Turnstile](https://dash.cloudflare.com) 创建 Site 获取 Site Key（填入前端 `.env.development`）与 Secret Key，并设置为该函数的环境变量：
+4. `verify-turnstile` 用于人机校验，需要在 [Cloudflare Turnstile](https://dash.cloudflare.com) 创建 Site 获取 Site Key（填入前端 `.env`）与 Secret Key，并设置为该函数的环境变量：
 
    ```bash
    supabase secrets set TURNSTILE_SECRET_KEY=<your-secret-key>
    ```
 
-5. 将 Project URL、anon key、Turnstile Site Key 一并填入 `.env.development`（或 `.env.production`）。
-
-> 管理员删号等后台能力的配置见 [`supabase/README.md`](supabase/README.md)。
+5. 将 Project URL、anon key、Turnstile Site Key 一并填入 `.env`。
 
 ## 常用命令
 

@@ -10,7 +10,6 @@
     "build": "vite build",
     "test:watch": "vitest",
     "test:kinship": "vitest run tests/kinship",
-    "admin:cli": "node scripts/admin-cli.mjs",
     "deploy": "npm run build && npx wrangler pages deploy dist --project-name=gen-mai"
   },
   "type": "module",
