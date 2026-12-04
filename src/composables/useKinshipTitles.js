@@ -10,7 +10,7 @@
  */
 
 import { nextTick, ref, shallowRef } from 'vue'
-import { buildContext, calcTitle } from '../utils/kinshipCalculatorV3/index.js'
+import { buildContext, calcTitle } from '../utils/kinship/index.js'
 
 const DEFAULT_CHUNK_SIZE = 30
 

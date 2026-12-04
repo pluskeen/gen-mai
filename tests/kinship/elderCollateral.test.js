@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcAllTitles } from "../../src/utils/kinshipCalculatorV3/index.js";
+import { calcAllTitles } from "../../src/utils/kinship/index.js";
 import { getTitle, m } from "./helpers.js";
 
 // 祖辈旁系（爷爷/曾祖父的兄弟）与直系长辈——目标相对基准人处于祖辈及以上世代。
@@ -218,7 +218,7 @@ const samples = [
   },
 ];
 
-describe("kinshipCalculatorV3 回归-祖辈旁系与直系长辈", () => {
+describe("kinship 回归-祖辈旁系与直系长辈", () => {
   for (const c of samples) {
     it(c.name, () => {
       const result = getTitle(

@@ -141,7 +141,7 @@ import { ElMessage } from 'element-plus'
 import { computed, ref } from 'vue'
 import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, Gender, RELATION_TYPE_LABEL, RelationType, SIBLING_TYPES, SPOUSE_TYPES } from '../../config/relationTypes'
 import { useTreeStore } from '../../stores/treeStore'
-import { isSpousePerspective } from '../../utils/kinshipCalculatorV3/perspectiveResolver.js'
+import { isSpousePerspective } from '../../utils/kinship/perspectiveResolver.js'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

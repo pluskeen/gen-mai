@@ -96,7 +96,7 @@ import { useDataValidation } from "../composables/useDataValidation";
 import { useHomeDialogs } from "../composables/useHomeDialogs";
 import { useIssueNavigation } from "../composables/useIssueNavigation";
 import { useSelectMode } from "../composables/useSelectMode";
-import { exportPosterPng } from "../services/exportRenderService";
+import { exportPosterPng } from "../services/posterExportService";
 import { migrateLegacyFamilyData } from "../services/legacyMigration";
 import { useAuthStore } from "../stores/authStore";
 import { useTreeListStore } from "../stores/treeListStore";

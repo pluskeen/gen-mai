@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcAllTitles } from "../../src/utils/kinshipCalculatorV3/index.js";
+import { calcAllTitles } from "../../src/utils/kinship/index.js";
 import { getTitle, m, rel } from "./helpers.js";
 
 // 所有期望值均由 relationship.js 实际运行 calcAllTitles 后确认。
@@ -617,7 +617,7 @@ const samples = [
   },
 ];
 
-describe("kinshipCalculatorV3 回归-姻亲", () => {
+describe("kinship 回归-姻亲", () => {
   for (const c of samples) {
     it(c.name, () => {
       const result = getTitle(
@@ -629,7 +629,7 @@ describe("kinshipCalculatorV3 回归-姻亲", () => {
   }
 });
 
-describe("kinshipCalculatorV3 配偶入族", () => {
+describe("kinship 配偶入族", () => {
   it("配偶入族：公公（老公的爸爸）", () => {
     // 王氏（无父母记录）娶入张家，老公张三有父亲
     const members = [

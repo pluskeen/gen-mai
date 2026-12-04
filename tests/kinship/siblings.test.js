@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcAllTitles } from "../../src/utils/kinshipCalculatorV3/index.js";
+import { calcAllTitles } from "../../src/utils/kinship/index.js";
 import { getTitle, m, rel } from "./helpers.js";
 
 // 所有期望值均由 relationship.js 实际运行 calcAllTitles 后确认。
@@ -84,7 +84,7 @@ const samples = [
   },
 ];
 
-describe("kinshipCalculatorV3 回归-兄弟姐妹", () => {
+describe("kinship 回归-兄弟姐妹", () => {
   for (const c of samples) {
     it(c.name, () => {
       const result = getTitle(
@@ -96,7 +96,7 @@ describe("kinshipCalculatorV3 回归-兄弟姐妹", () => {
   }
 });
 
-describe("kinshipCalculatorV3 兄弟姐妹", () => {
+describe("kinship 兄弟姐妹", () => {
   it("大哥（全有生日，排行1）", () => {
     const members = [
       m("me", "我", "male", "1995-01-01"),

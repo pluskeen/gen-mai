@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcAllTitles } from "../../src/utils/kinshipCalculatorV3/index.js";
+import { calcAllTitles } from "../../src/utils/kinship/index.js";
 import { getTitle, m } from "./helpers.js";
 
 // 所有期望值均由 relationship.js 实际运行 calcAllTitles 后确认。
@@ -808,7 +808,7 @@ const samples = [
   },
 ];
 
-describe("kinshipCalculatorV3 回归-外祖家族", () => {
+describe("kinship 回归-外祖家族", () => {
   for (const c of samples) {
     it(c.name, () => {
       const result = getTitle(

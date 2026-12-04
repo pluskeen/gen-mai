@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { calcAllTitles } from "../../src/utils/kinshipCalculatorV3/index.js";
+import { calcAllTitles } from "../../src/utils/kinship/index.js";
 import { getTitle, m, rel } from "./helpers.js";
 
-describe("kinshipCalculatorV3 稳定性", () => {
+describe("kinship 稳定性", () => {
   it("孤立成员不崩溃且返回 null", () => {
     const members = [m("me", "我", "male"), m("x", "陌生人", "male")];
     expect(getTitle(calcAllTitles("me", members, []), "x")).toBeNull();

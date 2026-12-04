@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { calcAllTitles } from "../../src/utils/kinshipCalculatorV3/index.js";
+import { calcAllTitles } from "../../src/utils/kinship/index.js";
 import { getTitle, m, rel } from "./helpers.js";
 
 // 直接同辈边（ELDER_BROTHER/YOUNGER_BROTHER/ELDER_SISTER/YOUNGER_SISTER）：
 // 不经共同父母记录，仅由 relationType 本身标注兄弟姐妹关系。
 
-describe("kinshipCalculatorV3 直接同辈边（无共同父母记录）", () => {
+describe("kinship 直接同辈边（无共同父母记录）", () => {
   it("哥哥→弟弟：从两侧视角都能推算", () => {
     const members = [m("me", "我", "male"), m("bro", "兄", "male")];
     const rels = [rel("r1", "me", "bro", "elder_brother")];

@@ -1,7 +1,7 @@
 /**
- * V3 亲属称呼算法主入口
+ * 亲属称呼算法主入口
  *
- * 对外导出（接口与 V2 保持一致）：
+ * 对外导出（接口对外对外API）：
  *   buildContext(baseId, members, relationships) → 预处理上下文
  *   calcTitle(baseId, targetId, context, mode)   → 单人 UIResult
  *   calcAllTitles(baseId, members, relationships, mode) → Map<id, UIResult>
@@ -20,7 +20,7 @@ import {
     PARENT_FIRST_TYPES,
 } from "../../config/relationTypes.js";
 import { buildAncestorChain } from "./anchorFinder.js";
-import { buildEmptyUIResult, buildUIResult } from "./debugOutput.js";
+import { buildEmptyUIResult, buildUIResult } from "./uiResult.js";
 import { buildIndexes } from "./indexBuilder.js";
 import { findPaths } from "./pathFinder.js";
 import { callRelationship } from "./relationshipCaller.js";

@@ -133,7 +133,7 @@ import {
   applyImport,
   exportTrees,
   parseImportFile,
-} from "../../services/exportService";
+} from "../../services/treeDataExportService";
 import { deleteCloudTree } from "../../services/syncService";
 import { useAuthStore } from "../../stores/authStore";
 import { useTreeListStore } from "../../stores/treeListStore";

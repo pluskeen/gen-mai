@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applyImport, parseImportFile } from "../../src/services/exportService.js";
+import { applyImport, parseImportFile } from "../../src/services/treeDataExportService.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
 
 installLocalStorageMock();

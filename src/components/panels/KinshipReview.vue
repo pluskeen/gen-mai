@@ -99,7 +99,7 @@
 import { computed, ref } from 'vue'
 import { Gender } from '../../config/relationTypes'
 import { useTreeStore } from '../../stores/treeStore'
-import { calcAllTitles } from '../../utils/kinshipCalculatorV3/index.js'
+import { calcAllTitles } from '../../utils/kinship/index.js'
 
 defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])
