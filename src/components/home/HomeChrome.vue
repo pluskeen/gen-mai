@@ -1,0 +1,121 @@
+<template>
+  <!-- 非专注模式下的浮动控件与侧栏 -->
+  <ZoomControls
+    :scale="scale"
+    @zoom-in="emit('zoom-in')"
+    @zoom-out="emit('zoom-out')"
+    @reset-view="emit('reset-view')"
+    @fit-view="emit('fit-view')"
+  />
+
+  <StatsPanel :members="members" :relationships="relationships" />
+
+  <CornerPanel
+    :members="members"
+    :relationships="relationships"
+    :base-member="baseMember"
+    @found="emit('search-found', $event)"
+    @clear="emit('search-clear')"
+  />
+
+  <ViewSchemeSwitcher />
+
+  <SideActions
+    :is-empty="isEmpty"
+    :current-member="baseMember"
+    :current-has-children="currentHasChildren"
+    :select-mode="selectMode"
+    :selected-count="selectedCount"
+    :has-member="hasMember"
+    @add-member="emit('add-member')"
+    @add-sample="emit('add-sample')"
+    @clear-all="emit('clear-all')"
+    @kinship-review="emit('kinship-review')"
+    @history="emit('history')"
+    @enter-select-mode="emit('enter-select-mode')"
+    @exit-select-mode="emit('exit-select-mode')"
+    @confirm-delete="emit('confirm-delete')"
+    @quick-add="emit('quick-add', $event)"
+    @spouse-member-manage="emit('spouse-member-manage')"
+  />
+
+  <KinshipModeSelector />
+
+  <DataValidationBadge
+    :errors="errors"
+    :warnings="warnings"
+    :is-empty="isEmpty"
+    @refresh="emit('validation-refresh')"
+    @locate-member="emit('locate-member', $event)"
+    @edit-member="emit('edit-issue-member', $event)"
+  />
+
+  <div class="top-left-bar">
+    <AuthPanel @sync="emit('sync')" />
+    <TreeSwitcher @switch="emit('tree-switch', $event)" @export-poster="emit('export-poster', $event)" />
+  </div>
+</template>
+
+<script setup>
+import AuthPanel from "../AuthPanel.vue";
+import KinshipModeSelector from "../controls/KinshipModeSelector.vue";
+import TreeSwitcher from "../controls/TreeSwitcher.vue";
+import ViewSchemeSwitcher from "../controls/ViewSchemeSwitcher.vue";
+import ZoomControls from "../controls/ZoomControls.vue";
+import DataValidationBadge from "../DataValidationBadge.vue";
+import CornerPanel from "../panels/CornerPanel.vue";
+import SideActions from "../panels/SideActions.vue";
+import StatsPanel from "../panels/StatsPanel.vue";
+
+defineProps({
+  scale: { type: Number, default: 1 },
+  members: { type: Array, default: () => [] },
+  relationships: { type: Array, default: () => [] },
+  baseMember: { type: Object, default: null },
+  isEmpty: { type: Boolean, default: true },
+  currentHasChildren: { type: Boolean, default: false },
+  selectMode: { type: Boolean, default: false },
+  selectedCount: { type: Number, default: 0 },
+  hasMember: { type: Boolean, default: false },
+  errors: { type: Array, default: () => [] },
+  warnings: { type: Array, default: () => [] },
+});
+
+const emit = defineEmits([
+  "zoom-in",
+  "zoom-out",
+  "reset-view",
+  "fit-view",
+  "search-found",
+  "search-clear",
+  "add-member",
+  "add-sample",
+  "clear-all",
+  "kinship-review",
+  "history",
+  "enter-select-mode",
+  "exit-select-mode",
+  "confirm-delete",
+  "quick-add",
+  "spouse-member-manage",
+  "validation-refresh",
+  "locate-member",
+  "edit-issue-member",
+  "sync",
+  "tree-switch",
+  "export-poster",
+]);
+</script>
+
+<style scoped>
+.top-left-bar {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+</style>
