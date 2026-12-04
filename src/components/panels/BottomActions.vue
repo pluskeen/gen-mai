@@ -1,11 +1,23 @@
 <template>
   <div class="bottom-actions">
+    <!-- 专注看图：隐藏其余 UI，只留图谱 -->
+    <div
+      class="ba-btn"
+      :class="{ 'is-active': focusMode }"
+      :title="focusMode ? '退出专注（Esc）' : '专注看图'"
+      @click="emit('update:focusMode', !focusMode)"
+    >
+      <el-icon>
+        <View v-if="focusMode" />
+        <Hide v-else />
+      </el-icon>
+    </div>
     <!-- 隐私政策 -->
-    <div class="ba-btn" title="隐私政策" @click="privacyVisible = true">
+    <div v-show="!focusMode" class="ba-btn" title="隐私政策" @click="privacyVisible = true">
       <el-icon><Document /></el-icon>
     </div>
     <!-- 意见反馈 -->
-    <div class="ba-btn" title="意见反馈" @click="feedbackVisible = true">
+    <div v-show="!focusMode" class="ba-btn" title="意见反馈" @click="feedbackVisible = true">
       <el-icon><QuestionFilled /></el-icon>
     </div>
   </div>
@@ -77,10 +89,16 @@
 </template>
 
 <script setup>
-import { Document, QuestionFilled } from "@element-plus/icons-vue";
+import { Document, Hide, QuestionFilled, View } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus";
 import { ref } from "vue";
 import { isSupabaseConfigured, supabase } from "../../services/supabaseClient";
 import PrivacyDialog from "../dialogs/PrivacyDialog.vue";
+
+defineProps({
+  focusMode: { type: Boolean, default: false },
+});
+const emit = defineEmits(["update:focusMode"]);
 
 const privacyVisible = ref(false);
 const feedbackVisible = ref(false);
@@ -151,6 +169,12 @@ async function submitFeedback() {
   background: var(--gm-card-hover);
   box-shadow: var(--gm-shadow-md);
   color: var(--gm-text-primary);
+}
+
+.ba-btn.is-active {
+  color: var(--gm-male, #3f5c6e);
+  border-color: rgba(63, 92, 110, 0.45);
+  background: var(--gm-male-bg, #e8ece8);
 }
 
 /* 反馈弹框内容 */

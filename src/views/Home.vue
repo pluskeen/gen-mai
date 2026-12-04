@@ -1,5 +1,5 @@
 <template>
-  <div class="canvas-page">
+  <div class="canvas-page" :class="{ 'is-focus-mode': focusMode }">
     <!-- 空状态水印 -->
     <LogoSvg class="canvas-watermark" v-if="treeStore.members.length === 0" />
 
@@ -9,7 +9,7 @@
       :members="treeStore.members"
       :relationships="treeStore.relationships"
       :current-member="treeStore.currentMember"
-      :select-mode="selectMode"
+      :select-mode="selectMode && !focusMode"
       :selected-ids="selectedIds"
       :layout-mode="layoutStore.layoutMode"
       :edge-style="edgeStore.edgeStyle"
@@ -23,101 +23,89 @@
       @spouse-member-manage="openSpouseMemberDialog"
     />
 
-    <!-- 浮动面板组件 -->
-    <ZoomControls
-      :scale="treeZoom"
-      @zoom-in="familyTreeRef?.zoomIn()"
-      @zoom-out="familyTreeRef?.zoomOut()"
-      @reset-view="familyTreeRef?.resetView()"
-      @fit-view="familyTreeRef?.fitView()"
-    />
+    <template v-if="!focusMode">
+      <!-- 浮动面板组件 -->
+      <ZoomControls
+        :scale="treeZoom"
+        @zoom-in="familyTreeRef?.zoomIn()"
+        @zoom-out="familyTreeRef?.zoomOut()"
+        @reset-view="familyTreeRef?.resetView()"
+        @fit-view="familyTreeRef?.fitView()"
+      />
 
-    <StatsPanel
-      :members="treeStore.members"
-      :relationships="treeStore.relationships"
-    />
+      <StatsPanel
+        :members="treeStore.members"
+        :relationships="treeStore.relationships"
+      />
 
-    <!-- 底部操作栏：隐私政策、意见反馈 -->
-    <BottomActions />
+      <!-- 搜索面板：按姓名查找成员，定位到画布节点 -->
+      <CornerPanel
+        :members="treeStore.members"
+        :relationships="treeStore.relationships"
+        :base-member="treeStore.currentMember"
+        @found="handleSearchFound"
+        @clear="treeStore.setCurrentMember(null)"
+      />
 
-    <!-- 搜索面板：按姓名查找成员，定位到画布节点 -->
-    <CornerPanel
-      :members="treeStore.members"
-      :relationships="treeStore.relationships"
-      :base-member="treeStore.currentMember"
-      @found="handleSearchFound"
-      @clear="treeStore.setCurrentMember(null)"
-    />
+      <!-- 布局切换面板：独立于族谱切换组件，放在搜索面板下方 -->
+      <LayoutModeSwitcher />
 
-    <!-- 布局切换面板：独立于族谱切换组件，放在搜索面板下方 -->
-    <LayoutModeSwitcher />
+      <!-- 侧边操作栏：新建成员、加载示例、清空、称呼总览、历史记录 -->
+      <SideActions
+        :is-empty="!treeStore.members.length"
+        :current-member="treeStore.currentMember"
+        :current-has-children="treeStore.currentMemberHasChildren"
+        :select-mode="selectMode"
+        :selected-count="selectedIds.size"
+        :has-member="treeStore.members.length > 0"
+        @add-member="showAddMemberDialog"
+        @add-sample="sampleDialogVisible = true"
+        @clear-all="handleClearAll"
+        @kinship-review="showKinshipReview = true"
+        @history="showHistory = true"
+        @enter-select-mode="enterSelectMode"
+        @exit-select-mode="exitSelectMode"
+        @confirm-delete="handleBatchDelete"
+        @quick-add="handleSideQuickAdd"
+        @spouse-member-manage="handleSideSpouseMemberManage"
+      />
 
-    <!-- 侧边操作栏：新建成员、加载示例、清空、称呼总览、历史记录 -->
-    <SideActions
-      :is-empty="!treeStore.members.length"
-      :current-member="treeStore.currentMember"
-      :current-has-children="treeStore.currentMemberHasChildren"
-      :select-mode="selectMode"
-      :selected-count="selectedIds.size"
-      :has-member="treeStore.members.length > 0"
-      @add-member="showAddMemberDialog"
-      @add-sample="sampleDialogVisible = true"
-      @clear-all="handleClearAll"
-      @kinship-review="showKinshipReview = true"
-      @history="showHistory = true"
-      @enter-select-mode="enterSelectMode"
-      @exit-select-mode="exitSelectMode"
-      @confirm-delete="handleBatchDelete"
-      @quick-add="handleSideQuickAdd"
-      @spouse-member-manage="handleSideSpouseMemberManage"
-    />
+      <!-- 全局称呼模式选择（底部居中，有选中成员时出现） -->
+      <KinshipModeSelector />
 
-    <!-- 操作历史抽屉 -->
+      <!-- 数据健康中心入口（顶部居中，图谱为空或存在问题时才显示） -->
+      <DataValidationBadge
+        :errors="validationResult.errors"
+        :warnings="validationResult.warnings"
+        :is-empty="treeStore.members.length === 0"
+        @refresh="runFullValidation"
+        @locate-member="handleLocateIssue"
+        @edit-member="handleEditIssueMember"
+      />
+
+      <!-- 左上角操作栏：登录/云同步 + 族谱切换 -->
+      <div class="top-left-bar">
+        <AuthPanel @sync="handleManualSync" />
+        <TreeSwitcher @switch="handleTreeSwitch" @export-poster="handleExportPoster" />
+      </div>
+    </template>
+
+    <!-- 右下角：专注看图 +（非专注时）隐私 / 反馈 -->
+    <BottomActions v-model:focus-mode="focusMode" />
+
+    <!-- 对话框仍挂载，专注模式下不主动打开入口 -->
     <HistoryPanel v-model="showHistory" @restored="handleHistoryRestored" />
-
-    <!-- 示例生成对话框 -->
     <SampleDialog v-model="sampleDialogVisible" @generated="handleSampleGenerated" />
-
-    <!-- 添加成员弹框 -->
     <AddMemberDialog v-model="addMemberDialogVisible" />
-
-    <!-- 快速添加（子女/父母/配偶）弹框 -->
     <QuickAddDialog
       v-model="quickAddDialogVisible"
       :anchor-member="quickAddAnchorMember"
       :initial-mode="quickAddMode"
     />
-
-    <!-- 修改资料弹框 -->
     <MemberEditDialog v-model="editDialogVisible" :member="editingMember" />
-
-    <!-- 子女归属弹框 -->
     <SpouseMemberDialog v-model="spouseMemberDialogVisible" :member="spouseMember" />
-
-    <!-- 调整关系弹框 -->
     <RelationshipManager v-model="relationManagerVisible" :member="relationMember" />
-
-    <!-- 称呼查询抽屉 -->
     <KinshipReview v-model="showKinshipReview" />
-
-    <!-- 全局称呼模式选择（底部居中，有选中成员时出现） -->
-    <KinshipModeSelector />
-
-    <!-- 数据健康中心入口（顶部居中，图谱为空或存在问题时才显示） -->
-    <DataValidationBadge
-      :errors="validationResult.errors"
-      :warnings="validationResult.warnings"
-      :is-empty="treeStore.members.length === 0"
-      @refresh="runFullValidation"
-      @locate-member="handleLocateIssue"
-      @edit-member="handleEditIssueMember"
-    />
-
-    <!-- 左上角操作栏：登录/云同步 + 族谱切换 -->
-    <div class="top-left-bar">
-      <AuthPanel @sync="handleManualSync" />
-      <TreeSwitcher @switch="handleTreeSwitch" @export-poster="handleExportPoster" />
-    </div>
   </div>
 </template>
 
@@ -164,6 +152,8 @@ const layoutStore    = useLayoutStore()
 const edgeStore      = useEdgeStore()
 const familyTreeRef  = ref(null)
 const showHistory    = ref(false)
+/** 专注看图：隐藏浮动控件，只留画布与右下角退出按钮 */
+const focusMode      = ref(false)
 // currentZoom 通过 defineExpose 暴露：Vue 组件代理会自动解包 ref，
 // 所以 familyTreeRef.value.currentZoom 可能是数字也可能是 ref，需兼容两种情况
 const treeZoom = computed(() => {
@@ -244,10 +234,19 @@ function handleSearchFound(member) {
 }
 
 function onGlobalKeydown(e) {
-  if (e.key === 'Escape' && selectMode.value) {
-    exitSelectMode()
+  if (e.key !== 'Escape') return
+  if (focusMode.value) {
+    focusMode.value = false
+    return
   }
+  if (selectMode.value) exitSelectMode()
 }
+
+watch(focusMode, (on) => {
+  if (!on) return
+  if (selectMode.value) exitSelectMode()
+  ElMessage.info({ message: '已进入专注模式，按 Esc 或点右下角按钮退出', duration: 2200 })
+})
 
 const POSTER_SCALE_MAP = { '1x': 1, '2x': 2, '3x': 3 }
 
@@ -402,5 +401,10 @@ async function handleDeleteMember(member) {
   pointer-events: none;
   user-select: none;
   z-index: 0;
+}
+
+/* 专注模式：画布铺满，右下角仅保留退出按钮 */
+.canvas-page.is-focus-mode :deep(.bottom-actions) {
+  z-index: 300;
 }
 </style>
