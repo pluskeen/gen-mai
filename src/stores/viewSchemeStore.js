@@ -6,28 +6,48 @@ import {
   getViewScheme,
   isValidViewSchemeId,
 } from "../config/viewSchemes";
-import { useEdgeStore } from "./edgeStore";
-import { useLayoutStore } from "./layoutStore";
+
+const LEGACY_LAYOUT_KEY = "layout";
+const LEGACY_EDGE_KEY = "edge";
+const MIGRATED_FLAG = "viewScheme_migrated_from_layout_edge";
+
+/** 从旧 layout/edge persist 粗匹配方案 id；失败则返回 null */
+function migrateSchemeIdFromLegacyStores() {
+  if (typeof localStorage === "undefined") return null;
+  if (localStorage.getItem(MIGRATED_FLAG)) return null;
+
+  try {
+    const layoutRaw = localStorage.getItem(LEGACY_LAYOUT_KEY);
+    const edgeRaw = localStorage.getItem(LEGACY_EDGE_KEY);
+    const layoutMode = layoutRaw ? JSON.parse(layoutRaw)?.layoutMode : null;
+    const edgeStyle = edgeRaw ? JSON.parse(edgeRaw)?.edgeStyle : null;
+    const matched =
+      layoutMode || edgeStyle
+        ? findSchemeByLayoutEdge(layoutMode, edgeStyle)
+        : null;
+
+    localStorage.removeItem(LEGACY_LAYOUT_KEY);
+    localStorage.removeItem(LEGACY_EDGE_KEY);
+    localStorage.setItem(MIGRATED_FLAG, "1");
+    return matched?.id ?? null;
+  } catch {
+    localStorage.setItem(MIGRATED_FLAG, "1");
+    return null;
+  }
+}
 
 export const useViewSchemeStore = defineStore(
   "viewScheme",
   () => {
-    const schemeId = ref(DEFAULT_VIEW_SCHEME_ID);
-    const layoutStore = useLayoutStore();
-    const edgeStore = useEdgeStore();
-    let didMigrate = false;
+    const migratedId = migrateSchemeIdFromLegacyStores();
+    const schemeId = ref(migratedId || DEFAULT_VIEW_SCHEME_ID);
 
     const currentScheme = computed(() => getViewScheme(schemeId.value));
 
-    function syncLayoutEdge(scheme) {
-      layoutStore.setLayoutMode(scheme.layoutMode);
-      edgeStore.setEdgeStyle(scheme.edgeStyle);
-    }
-
     function setSchemeId(id) {
-      const scheme = getViewScheme(isValidViewSchemeId(id) ? id : DEFAULT_VIEW_SCHEME_ID);
-      schemeId.value = scheme.id;
-      syncLayoutEdge(scheme);
+      schemeId.value = getViewScheme(
+        isValidViewSchemeId(id) ? id : DEFAULT_VIEW_SCHEME_ID,
+      ).id;
     }
 
     function applyScheme(scheme) {
@@ -40,27 +60,6 @@ export const useViewSchemeStore = defineStore(
       (id) => {
         if (!isValidViewSchemeId(id)) {
           schemeId.value = DEFAULT_VIEW_SCHEME_ID;
-        }
-      },
-      { immediate: true },
-    );
-
-    // 升级兼容：尚无具名方案记录时，用已持久化的 layout+edge 粗匹配一次
-    watch(
-      schemeId,
-      (id) => {
-        if (didMigrate) return;
-        didMigrate = true;
-        if (id !== DEFAULT_VIEW_SCHEME_ID) {
-          syncLayoutEdge(getViewScheme(id));
-          return;
-        }
-        const matched = findSchemeByLayoutEdge(layoutStore.layoutMode, edgeStore.edgeStyle);
-        if (matched) {
-          schemeId.value = matched.id;
-          syncLayoutEdge(matched);
-        } else {
-          syncLayoutEdge(getViewScheme(DEFAULT_VIEW_SCHEME_ID));
         }
       },
       { immediate: true },
