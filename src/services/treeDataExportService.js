@@ -1,22 +1,8 @@
 /**
- * treeDataExportService.js
- * 族谱数据的 JSON 导出 / 导入。
+ * 族谱 JSON 数据导入 / 导出。
  *
- * 导出格式：
- * {
- *   exportedAt: "ISO string",
- *   trees: [
- *     { id, name, kinshipMode, members: [], relationships: [] },
- *     ...
- *   ]
- * }
- *
- * 导入策略：
- *   - 文件中的 tree ID 本地不存在 → 直接写入，保留原始 ID
- *   - 文件中的 tree ID 本地已存在 → 返回 conflicts，由调用方决策：
- *       skip      跳过
- *       overwrite 用导入数据覆盖本地
- *       duplicate 新建副本（新 ID，名称加「(导入)」）
+ * 导出：{ exportedAt, trees: [{ id, name, kinshipMode, members, relationships }] }
+ * 导入冲突策略：skip | overwrite | duplicate（由调用方决策）。
  */
 
 /**

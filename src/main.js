@@ -8,6 +8,10 @@ import { createApp } from 'vue'
 
 import App from './App.vue'
 import router from './router'
+import { ensureStorageSchema } from './services/storageSchema'
+
+/** 本地存储 schema 迁移须在 Pinia 水合前执行 */
+ensureStorageSchema()
 
 const app = createApp(App)
 const pinia = createPinia()

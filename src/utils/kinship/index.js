@@ -1,17 +1,12 @@
 /**
- * 亲属称呼算法主入口
+ * 亲属称呼算法入口（kinship）。
  *
- * 对外导出（接口对外对外API）：
+ * 导出：
  *   buildContext(baseId, members, relationships) → 预处理上下文
  *   calcTitle(baseId, targetId, context, mode)   → 单人 UIResult
  *   calcAllTitles(baseId, members, relationships, mode) → Map<id, UIResult>
  *
- * ── 流水线阶段 ────────────────────────────────────────────────────────
- *   1. buildIndexes     — 原始数据 → 查询索引
- *   2. findPaths        — 血亲 BFS，产出 Map<targetId, PathObject>
- *   3. callRelationship — PathObject → relationship.js 原始称呼候选
- *   4. applyCorrections — 末端修正（前妻/养子/年龄收窄）
- *   5. buildUIResult    — 组装 UI 返回结构
+ * 流水线：buildIndexes → findPaths → callRelationship → applyCorrections → buildUIResult
  */
 
 import {

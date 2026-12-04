@@ -117,7 +117,7 @@ const samples = [
     ],
   },
   {
-    name: "直系-孙子（经女儿，V3返回正确的外孙）",
+    name: "直系-孙子（经女儿，返回正确的外孙）",
     fromId: "me",
     toId: "gs",
     expected: "外孙",

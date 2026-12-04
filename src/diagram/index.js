@@ -1,6 +1,10 @@
+/**
+ * 族谱图布局入口：按 layoutMode 解析并生成节点坐标。
+ * 线条路由见 ./edges；样式方案见 config/viewSchemes。
+ */
 import {
-    DEFAULT_LAYOUT_MODE,
-    LAYOUT_MODE_OPTIONS,
+  DEFAULT_LAYOUT_MODE,
+  LAYOUT_MODE_OPTIONS,
 } from "../config/layoutModes";
 import { buildFamilyTreeLayout } from "./layouts/familyTreeLayout";
 

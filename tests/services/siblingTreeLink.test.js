@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RelationType } from '../../src/config/relationTypes.js'
-import { listParentIds, syncSiblingOntoParents } from '../../src/utils/siblingTreeLink.js'
+import { listParentIds, syncSiblingOntoParents } from '../../src/domain/siblingTreeLink.js'
 
 function memberMapOf(members) {
   return new Map(members.map(m => [m.id, m]))

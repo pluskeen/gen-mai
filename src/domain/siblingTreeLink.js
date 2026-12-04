@@ -1,3 +1,7 @@
+/**
+ * 兄弟姐妹 → 父母树链接（域规则）。
+ * 兄弟关系落库后，把双方挂到相同父母节点上。
+ */
 import { ACTIVE_SPOUSE_TYPES, Gender, PARENT_FIRST_TYPES, RelationType, SIBLING_TYPES } from '../config/relationTypes'
 
 /**

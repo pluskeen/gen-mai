@@ -2,45 +2,22 @@ import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import {
   DEFAULT_VIEW_SCHEME_ID,
-  findSchemeByLayoutEdge,
   getViewScheme,
   isValidViewSchemeId,
 } from "../config/viewSchemes";
+import { takePendingViewSchemeId } from "../services/storageSchema";
 
-const LEGACY_LAYOUT_KEY = "layout";
-const LEGACY_EDGE_KEY = "edge";
-const MIGRATED_FLAG = "viewScheme_migrated_from_layout_edge";
-
-/** 从旧 layout/edge persist 粗匹配方案 id；失败则返回 null */
-function migrateSchemeIdFromLegacyStores() {
-  if (typeof localStorage === "undefined") return null;
-  if (localStorage.getItem(MIGRATED_FLAG)) return null;
-
-  try {
-    const layoutRaw = localStorage.getItem(LEGACY_LAYOUT_KEY);
-    const edgeRaw = localStorage.getItem(LEGACY_EDGE_KEY);
-    const layoutMode = layoutRaw ? JSON.parse(layoutRaw)?.layoutMode : null;
-    const edgeStyle = edgeRaw ? JSON.parse(edgeRaw)?.edgeStyle : null;
-    const matched =
-      layoutMode || edgeStyle
-        ? findSchemeByLayoutEdge(layoutMode, edgeStyle)
-        : null;
-
-    localStorage.removeItem(LEGACY_LAYOUT_KEY);
-    localStorage.removeItem(LEGACY_EDGE_KEY);
-    localStorage.setItem(MIGRATED_FLAG, "1");
-    return matched?.id ?? null;
-  } catch {
-    localStorage.setItem(MIGRATED_FLAG, "1");
-    return null;
-  }
-}
-
+/**
+ * 视图样式方案（布局 + 线条 + 疏密 + 着色 + chrome）。
+ * 唯一真相源；不再双写 layout/edge store。
+ */
 export const useViewSchemeStore = defineStore(
   "viewScheme",
   () => {
-    const migratedId = migrateSchemeIdFromLegacyStores();
-    const schemeId = ref(migratedId || DEFAULT_VIEW_SCHEME_ID);
+    const pending = takePendingViewSchemeId();
+    const schemeId = ref(
+      pending && isValidViewSchemeId(pending) ? pending : DEFAULT_VIEW_SCHEME_ID,
+    );
 
     const currentScheme = computed(() => getViewScheme(schemeId.value));
 

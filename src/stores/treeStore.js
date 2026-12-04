@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { Gender, PARENT_FIRST_TYPES, SIBLING_TYPES, SPOUSE_TYPES } from '../config/relationTypes'
 import { memberName, relationSentence, relationTypeLabel } from '../utils/relationLabels'
 import { coerceRelationTypeByGender } from '../utils/relationGenderSync'
-import { listParentIds, repairAllSiblingTreeLinks, syncSiblingOntoParents } from '../utils/siblingTreeLink'
+import { listParentIds, repairAllSiblingTreeLinks, syncSiblingOntoParents } from '../domain/siblingTreeLink'
 
 // members/relationships 的 id 在 Supabase 中是 bigint，需保持数字类型（不能用 crypto.randomUUID()）。
 // 用单调递增序列代替裸 Date.now()，避免同一毫秒内批量创建（如循环建立多条兄弟关系）产生重复 id。

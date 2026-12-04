@@ -1,7 +1,6 @@
 /**
- * posterExportService.js
- * 族谱海报导出：DOM 截图（html2canvas-pro） + Canvas 合成（标题/水印）+ 触发下载。
- * 与 treeDataExportService.js（JSON 数据导入导出）职责分离，见需求文档 10.7。
+ * 族谱海报导出：DOM 截图 + Canvas 合成（标题/水印）+ 下载。
+ * JSON 数据导入导出见 treeDataExportService。
  */
 
 import html2canvas from 'html2canvas-pro'

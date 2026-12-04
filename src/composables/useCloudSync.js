@@ -5,7 +5,7 @@ import { fetchCloudTrees, getCloudUpdatedAt, getLocalCloudTs, pullTree, pushTree
 import { useAuthStore } from '../stores/authStore'
 import { useTreeListStore } from '../stores/treeListStore'
 import { useTreeStore } from '../stores/treeStore'
-import { askSyncConflict } from '../utils/syncConflictDialog'
+import { askSyncConflict } from './askSyncConflict'
 
 /**
  * 多族谱云同步编排：切换族谱/登录状态/数据变更时决定何时 push/pull，以及冲突处理。
