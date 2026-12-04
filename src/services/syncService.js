@@ -26,8 +26,6 @@ function memberToRow(m, treeId, userId) {
     user_id:     userId,
     name:        m.name        ?? null,
     gender:      m.gender      ?? null,
-    bio:         m.notes       ?? null,
-    // 扩展字段（补充迁移列）
     birth_date:  m.birthDate   ?? null,
     death_date:  m.deathDate   ?? null,
     is_deceased:           m.isDeceased         ?? false,
@@ -109,6 +107,7 @@ export async function pushTree(treeId, userId, treeName, familyData, expectedClo
   //    避免"先读云端时间戳、再异步推送"两步之间出现竞态窗口（TOCTOU）：
   //    UPDATE ... WHERE updated_at = expectedCloudTs 由数据库单条语句原子执行，
   //    若期间已被其他设备推送过，影响行数为 0，直接判定为冲突并中止，不再继续覆盖 members/relationships。
+  let savedUpdatedAt = updatedAt
   if (expectedCloudTs) {
     const { data, error } = await supabase.from('trees')
       .update({
@@ -119,18 +118,20 @@ export async function pushTree(treeId, userId, treeName, familyData, expectedClo
       })
       .eq('id', treeId)
       .eq('updated_at', expectedCloudTs)
-      .select('id')
+      .select('id, updated_at')
     if (error) throw error
     if (!data || data.length === 0) throw new SyncConflictError()
+    savedUpdatedAt = data[0].updated_at ?? updatedAt
   } else {
-    const { error: treeErr } = await supabase.from('trees').upsert({
+    const { data, error: treeErr } = await supabase.from('trees').upsert({
       id:           treeId,
       user_id:      userId,
       name:         treeName,
       kinship_mode: familyData.kinshipMode ?? 'default',
       updated_at:   updatedAt,
-    })
+    }).select('id, updated_at')
     if (treeErr) throw treeErr
+    if (data?.[0]?.updated_at) savedUpdatedAt = data[0].updated_at
   }
 
   // 2. upsert members（空表也 OK）
@@ -175,7 +176,7 @@ export async function pushTree(treeId, userId, treeName, familyData, expectedClo
     }
   }
 
-  return { updatedAt }
+  return { updatedAt: savedUpdatedAt }
 }
 
 // ── 拉取（云端 → 本地）──────────────────────────────────────
@@ -261,7 +262,7 @@ export async function generateShareToken(treeId, expiresInDays = null, hiddenFie
   const expiresAt = expiresInDays
     ? new Date(Date.now() + expiresInDays * 86400000).toISOString()
     : null
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('trees')
     .update({
       share_token: token,
@@ -274,7 +275,11 @@ export async function generateShareToken(treeId, expiresInDays = null, hiddenFie
       share_last_accessed_at: null,
     })
     .eq('id', treeId)
+    .select('id')
   if (error) throw error
+  if (!data?.length) {
+    throw new Error('族谱尚未同步到云端，请先点击同步后再生成分享链接')
+  }
   return token
 }
 
@@ -332,8 +337,8 @@ function mapShareError(code, fallback) {
  */
 export async function getTreeByShareToken(token, password = '') {
   const baseUrl = import.meta.env.VITE_SUPABASE_URL
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
-  if (!baseUrl || !anonKey) {
+  const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+  if (!baseUrl || !publishableKey) {
     throw new Error('Supabase 环境变量未配置')
   }
 
@@ -342,7 +347,7 @@ export async function getTreeByShareToken(token, password = '') {
   const res = await fetch(url, {
     method: hasPassword ? 'POST' : 'GET',
     headers: {
-      apikey: anonKey,
+      apikey: publishableKey,
       'Content-Type': 'application/json',
     },
     body: hasPassword ? JSON.stringify({ token, password }) : undefined,

@@ -7,16 +7,19 @@
       :info="versionInfo"
       @dismiss="dismiss"
     />
+    <RecoveryPasswordDialog v-model="recoveryVisible" />
   </div>
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
+import RecoveryPasswordDialog from './components/dialogs/RecoveryPasswordDialog.vue'
 import UpdateNotice from './components/UpdateNotice.vue'
 import { useVersionCheck } from './composables/useVersionCheck'
 import { supabase } from './services/supabaseClient'
 
 const { hasUpdate, versionInfo, check, dismiss } = useVersionCheck()
+const recoveryVisible = ref(false)
 
 onMounted(async () => {
   // 版本检查
@@ -28,11 +31,13 @@ onMounted(async () => {
     const params = new URLSearchParams(hash.replace(/^#\/?/, ''))
     const accessToken  = params.get('access_token')
     const refreshToken = params.get('refresh_token')
+    const type = params.get('type')
     if (accessToken && refreshToken) {
       await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
+      if (type === 'recovery') recoveryVisible.value = true
     }
     // 清理 URL hash，避免 token 长期暴露在地址栏
-    history.replaceState(null, '', window.location.pathname)
+    history.replaceState(null, '', window.location.pathname + window.location.search)
   }
 })
 </script>

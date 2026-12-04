@@ -62,10 +62,10 @@ export function useTurnstile() {
     if (!TURNSTILE_SITE_KEY) return; // 未配置时跳过校验（开发环境）
     if (!turnstileToken.value) throw new Error("请完成人机验证");
     const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+    const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
     const res = await fetch(`${supabaseUrl}/functions/v1/verify-turnstile`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", apikey: anonKey },
+      headers: { "Content-Type": "application/json", apikey: publishableKey },
       body: JSON.stringify({ token: turnstileToken.value }),
     });
     if (!res.ok) throw new Error("人机验证失败，请重试");

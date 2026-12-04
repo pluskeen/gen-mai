@@ -5,6 +5,7 @@ import { fetchCloudTrees, getCloudUpdatedAt, getLocalCloudTs, pullTree, pushTree
 import { useAuthStore } from '../stores/authStore'
 import { useTreeListStore } from '../stores/treeListStore'
 import { useTreeStore } from '../stores/treeStore'
+import { askSyncConflict } from '../utils/syncConflictDialog'
 
 /**
  * 多族谱云同步编排：切换族谱/登录状态/数据变更时决定何时 push/pull，以及冲突处理。
@@ -44,18 +45,24 @@ export function useCloudSync({ onTreeChanged } = {}) {
     }
   }
 
+  async function applyCloudData(treeId, data, { toast = true } = {}) {
+    localStorage.setItem(`zu_pu_tree_${treeId}`, JSON.stringify({
+      members:       data.members,
+      relationships: data.relationships,
+      kinshipMode:   data.kinshipMode ?? 'default',
+    }))
+    setLocalCloudTs(treeId, data.updatedAt)
+    if (treeId === treeListStore.activeTreeId) {
+      treeStore.loadTree(treeId)
+      onTreeChanged?.()
+    }
+    if (toast) ElMessage.success('已拉取云端最新数据')
+  }
+
   async function handlePullFromCloud(treeId) {
     try {
       const data = await pullTree(treeId)
-      localStorage.setItem(`zu_pu_tree_${treeId}`, JSON.stringify({
-        members:       data.members,
-        relationships: data.relationships,
-        kinshipMode:   data.kinshipMode ?? 'default',
-      }))
-      setLocalCloudTs(treeId, data.updatedAt)
-      treeStore.loadTree(treeId)
-      onTreeChanged?.()
-      ElMessage.success('已拉取云端最新数据')
+      await applyCloudData(treeId, data)
     } catch (e) {
       ElMessage.error('拉取失败：' + (e.message ?? ''))
     }
@@ -70,24 +77,20 @@ export function useCloudSync({ onTreeChanged } = {}) {
       const cloudTs = await getCloudUpdatedAt(treeId)
       const localTs = getLocalCloudTs(treeId)
       if (cloudTs && localTs && new Date(cloudTs) > new Date(localTs)) {
-        try {
-          await ElMessageBox.confirm(
-            '检测到云端数据比本地更新，如何处理？',
-            '数据冲突',
-            {
-              confirmButtonText: '拉取云端（覆盖本地）',
-              cancelButtonText:  '强制推送（覆盖云端）',
-              distinguishCancelAndClose: true,
-              type: 'warning',
-            }
-          )
+        const choice = await askSyncConflict({
+          message: '检测到云端数据比本地更新，如何处理？',
+          pullText: '拉取云端（覆盖本地）',
+          pushText: '强制推送（覆盖云端）',
+        })
+        if (choice === 'pull') {
           await handlePullFromCloud(treeId)
-        } catch (action) {
-          if (action === 'cancel') {
-            await syncToCloud(treeId, true)
-            if (authStore.syncStatus === 'success') ElMessage.success('已强制推送到云端')
-            else if (authStore.syncStatus === 'error') ElMessage.error('同步失败：' + authStore.syncError)
-          }
+        } else if (choice === 'push') {
+          await syncToCloud(treeId, true)
+          if (authStore.syncStatus === 'success') ElMessage.success('已强制推送到云端')
+          else if (authStore.syncStatus === 'error') ElMessage.error('同步失败：' + authStore.syncError)
+        } else {
+          authStore.setSyncConflict()
+          ElMessage.info('已取消，可稍后点同步处理')
         }
         return
       }
@@ -95,9 +98,21 @@ export function useCloudSync({ onTreeChanged } = {}) {
     await syncToCloud(treeId, true)
     if (authStore.syncStatus === 'success') ElMessage.success('已同步到云端')
     else if (authStore.syncStatus === 'error') ElMessage.error('同步失败：' + authStore.syncError)
+    else if (authStore.syncStatus === 'conflict') {
+      const choice = await askSyncConflict({
+        message: '推送时发现云端已有更新，如何处理？',
+        pullText: '拉取云端（覆盖本地）',
+        pushText: '强制推送（覆盖云端）',
+      })
+      if (choice === 'pull') await handlePullFromCloud(treeId)
+      else if (choice === 'push') {
+        await syncToCloud(treeId, true)
+        if (authStore.syncStatus === 'success') ElMessage.success('已强制推送到云端')
+      }
+    }
   }
 
-  // ── 切换族谱：先本地加载（快速响应），已登录则异步从云端覆盖 ──
+  // ── 切换族谱：先本地加载；云端更新时询问，避免静默覆盖 ──
   watch(
     () => treeListStore.activeTreeId,
     async (newId, oldId) => {
@@ -106,26 +121,37 @@ export function useCloudSync({ onTreeChanged } = {}) {
       // 先本地加载，立即可见
       treeStore.loadTree(newId)
       onTreeChanged?.()
-      // 已登录则按时间戳判断是否需要从云端拉取
-      if (authStore.isLoggedIn) {
-        try {
-          const cloudTs = await getCloudUpdatedAt(newId)
-          if (!cloudTs) return  // 云端无此 tree（本地独有），不 pull
-          const localTs = getLocalCloudTs(newId)
-          if (!localTs || new Date(cloudTs) > new Date(localTs)) {
-            const data = await pullTree(newId)
-            localStorage.setItem(`zu_pu_tree_${newId}`, JSON.stringify({
-              members:       data.members,
-              relationships: data.relationships,
-              kinshipMode:   data.kinshipMode ?? 'default',
-            }))
-            setLocalCloudTs(newId, data.updatedAt)
-            treeStore.loadTree(newId)
-            onTreeChanged?.()
-          }
-        } catch (e) {
-          console.warn('[pullTree on switch]', e)
+      if (!authStore.isLoggedIn) return
+      try {
+        const cloudTs = await getCloudUpdatedAt(newId)
+        if (!cloudTs) return  // 云端无此 tree（本地独有），不 pull
+        const localTs = getLocalCloudTs(newId)
+        if (localTs && !(new Date(cloudTs) > new Date(localTs))) return
+
+        const treeName = treeListStore.trees.find(t => t.id === newId)?.name ?? '当前族谱'
+        const choice = await askSyncConflict({
+          message: localTs
+            ? `「${treeName}」云端有更新。拉取将覆盖本地数据。`
+            : `「${treeName}」云端已有数据，本地尚未同步过。拉取将用云端覆盖本地。`,
+          pullText: '拉取云端',
+          pushText: '保留本地',
+        })
+        if (choice === 'pull') {
+          const data = await pullTree(newId)
+          await applyCloudData(newId, data)
+        } else if (choice === 'push' && !localTs) {
+          // 从未同步：保留本地 → 推到云端
+          const raw = localStorage.getItem(`zu_pu_tree_${newId}`)
+          const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
+          const { updatedAt } = await pushTree(newId, authStore.userId, treeName, fd)
+          setLocalCloudTs(newId, updatedAt)
+          ElMessage.success('已保留本地并推送到云端')
+        } else if (choice === 'push') {
+          ElMessage.info('已保留本地数据，编辑后会尝试同步')
         }
+        // defer：稍后，保持本地视图
+      } catch (e) {
+        console.warn('[pullTree on switch]', e)
       }
     }
   )
@@ -141,15 +167,31 @@ export function useCloudSync({ onTreeChanged } = {}) {
         const localIds   = new Set(treeListStore.trees.map(t => t.id))
         let   activeNeedsReload = false
 
-        // A. 本地独有 → push 到云端
-        for (const t of treeListStore.trees) {
-          if (cloudMap.has(t.id)) continue
+        // A. 本地独有 → 征得同意后再 push
+        const localOnly = treeListStore.trees.filter(t => !cloudMap.has(t.id))
+        if (localOnly.length > 0) {
+          const names = localOnly.map(t => `「${t.name}」`).join('、')
           try {
-            const raw = localStorage.getItem(`zu_pu_tree_${t.id}`)
-            const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
-            const { updatedAt } = await pushTree(t.id, authStore.userId, t.name, fd)
-            setLocalCloudTs(t.id, updatedAt)
-          } catch (e) { console.warn('[login sync] push local-only tree', t.id, e) }
+            await ElMessageBox.confirm(
+              `本地有 ${localOnly.length} 个尚未上传的族谱（${names}）。是否上传到当前账号？`,
+              '上传本地族谱',
+              {
+                confirmButtonText: '上传到云端',
+                cancelButtonText: '暂不上传',
+                type: 'info',
+              }
+            )
+            for (const t of localOnly) {
+              try {
+                const raw = localStorage.getItem(`zu_pu_tree_${t.id}`)
+                const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
+                const { updatedAt } = await pushTree(t.id, authStore.userId, t.name, fd)
+                setLocalCloudTs(t.id, updatedAt)
+              } catch (e) { console.warn('[login sync] push local-only tree', t.id, e) }
+            }
+          } catch {
+            /* 用户取消：保留在本地，不上传 */
+          }
         }
 
         // B. 云端独有 → pull 到本地
@@ -165,58 +207,53 @@ export function useCloudSync({ onTreeChanged } = {}) {
           } catch (e) { console.warn('[login sync] pull cloud-only tree', ct.id, e) }
         }
 
-        // C. 两边都有 → 按时间戳决定方向，无 cloud_ts 则提示用户
+        // C. 两边都有 → 按时间戳决定方向，无 cloud_ts 或云端更新则询问
         for (const ct of cloudTrees) {
           if (!localIds.has(ct.id)) continue
           const localTs = getLocalCloudTs(ct.id)
+          const treeName = treeListStore.trees.find(t => t.id === ct.id)?.name ?? ct.name
+
           if (!localTs) {
-            // 本地从未同步过，提示用户选择
-            const treeName = treeListStore.trees.find(t => t.id === ct.id)?.name ?? ct.name
-            try {
-              await ElMessageBox.confirm(
-                `「${treeName}」在本地和云端都有数据，且从未同步过，请选择保留哪份数据。`,
-                '数据冲突',
-                {
-                  confirmButtonText: '使用云端数据',
-                  cancelButtonText:  '保留本地数据',
-                  distinguishCancelAndClose: true,
-                  type: 'warning',
-                }
-              )
-              // 用户选云端
+            const choice = await askSyncConflict({
+              message: `「${treeName}」在本地和云端都有数据，且从未同步过，请选择保留哪份数据。`,
+              pullText: '使用云端数据',
+              pushText: '保留本地数据',
+            })
+            if (choice === 'pull') {
               const data = await pullTree(ct.id)
               localStorage.setItem(`zu_pu_tree_${ct.id}`, JSON.stringify({
                 members: data.members, relationships: data.relationships, kinshipMode: data.kinshipMode ?? 'default',
               }))
               setLocalCloudTs(ct.id, data.updatedAt)
               if (ct.id === treeListStore.activeTreeId) activeNeedsReload = true
-            } catch (action) {
-              if (action === 'cancel') {
-                // 用户选本地 → push 覆盖云端
-                try {
-                  const raw = localStorage.getItem(`zu_pu_tree_${ct.id}`)
-                  const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
-                  const { updatedAt } = await pushTree(ct.id, authStore.userId, ct.name, fd)
-                  setLocalCloudTs(ct.id, updatedAt)
-                } catch (e) { console.warn('[login sync] force push on conflict', ct.id, e) }
-              }
-              // close 或其他异常 → 跳过，不操作
+            } else if (choice === 'push') {
+              try {
+                const raw = localStorage.getItem(`zu_pu_tree_${ct.id}`)
+                const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
+                const { updatedAt } = await pushTree(ct.id, authStore.userId, ct.name, fd)
+                setLocalCloudTs(ct.id, updatedAt)
+              } catch (e) { console.warn('[login sync] force push on conflict', ct.id, e) }
             }
           } else if (new Date(ct.updated_at) > new Date(localTs)) {
-            // 云端更新 → pull 覆盖本地
-            try {
-              const data = await pullTree(ct.id)
-              localStorage.setItem(`zu_pu_tree_${ct.id}`, JSON.stringify({
-                members: data.members, relationships: data.relationships, kinshipMode: data.kinshipMode ?? 'default',
-              }))
-              setLocalCloudTs(ct.id, data.updatedAt)
-              if (ct.id === treeListStore.activeTreeId) activeNeedsReload = true
-            } catch (e) { console.warn('[login sync] pull updated tree', ct.id, e) }
+            const choice = await askSyncConflict({
+              message: `「${treeName}」云端比本地更新。拉取将覆盖本地。`,
+              pullText: '使用云端',
+              pushText: '保留本地',
+            })
+            if (choice === 'pull') {
+              try {
+                const data = await pullTree(ct.id)
+                localStorage.setItem(`zu_pu_tree_${ct.id}`, JSON.stringify({
+                  members: data.members, relationships: data.relationships, kinshipMode: data.kinshipMode ?? 'default',
+                }))
+                setLocalCloudTs(ct.id, data.updatedAt)
+                if (ct.id === treeListStore.activeTreeId) activeNeedsReload = true
+              } catch (e) { console.warn('[login sync] pull updated tree', ct.id, e) }
+            }
+            // push/defer：保留本地，后续编辑再推
           }
-          // 否则本地更新或相同，不操作，下次编辑时会自动 push
         }
 
-        // 如果 activeTree 数据被更新，重新加载到内存
         if (activeNeedsReload && treeListStore.activeTreeId) {
           treeStore.loadTree(treeListStore.activeTreeId)
           onTreeChanged?.()

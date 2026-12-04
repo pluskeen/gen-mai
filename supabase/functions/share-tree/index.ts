@@ -7,6 +7,16 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
+function requireSecretKey(): string {
+  const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (!raw) throw new Error('Missing SUPABASE_SECRET_KEYS');
+  const key = JSON.parse(raw)?.default;
+  if (typeof key !== "string" || !key) {
+    throw new Error('SUPABASE_SECRET_KEYS has no "default" entry');
+  }
+  return key;
+}
+
 function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -26,21 +36,16 @@ async function parseToken(req: Request) {
 }
 
 async function parsePassword(req: Request) {
-  const url = new URL(req.url);
-  const queryPassword = url.searchParams.get("password");
-  if (queryPassword) return queryPassword;
-
-  if (req.method === "POST") {
-    try {
-      const body = await req.json();
-      if (typeof body?.password === "string") {
-        return body.password;
-      }
-    } catch {
-      // ignore body parse failures and return null below
+  // 仅接受 POST body，避免密码进入 URL / 代理日志 / Referer
+  if (req.method !== "POST") return null;
+  try {
+    const body = await req.json();
+    if (typeof body?.password === "string") {
+      return body.password;
     }
+  } catch {
+    // ignore body parse failures
   }
-
   return null;
 }
 
@@ -123,10 +128,11 @@ Deno.serve(async (req) => {
     }
     const password = await parsePassword(req);
 
-    const supabaseAdmin = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-    );
+    const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+    if (!supabaseUrl) {
+      return errorResponse(500, "INTERNAL_ERROR", "Server misconfiguration");
+    }
+    const supabaseAdmin = createClient(supabaseUrl, requireSecretKey());
 
     const { data: tree, error: treeErr } = await supabaseAdmin
       .from("trees")

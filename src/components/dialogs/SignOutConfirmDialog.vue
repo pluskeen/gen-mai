@@ -2,11 +2,16 @@
   <el-dialog
     :model-value="modelValue"
     title="退出登录"
-    width="320px"
+    width="340px"
     align-center
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <el-checkbox v-model="signOutClearData">清除本地数据</el-checkbox>
+    <el-checkbox v-model="signOutClearData">同时清除本机族谱数据</el-checkbox>
+    <p class="signout-hint">
+      {{ signOutClearData
+        ? '将删除本浏览器中的族谱、历史记录与同步标记，适合公共电脑。云端数据不受影响。'
+        : '仅退出账号。本机数据会保留，下次登录可继续编辑或同步。' }}
+    </p>
     <template #footer>
       <el-button @click="$emit('update:modelValue', false)">取消</el-button>
       <el-button type="primary" @click="confirmSignOut">确认退出</el-button>
@@ -30,7 +35,6 @@ const treeStore     = useTreeStore()
 
 const signOutClearData = ref(false)
 
-// 对话框打开时重置勾选状态，与原「点击退出按钮即重置」的行为一致
 watch(
   () => props.modelValue,
   (visible) => {
@@ -47,7 +51,6 @@ async function confirmSignOut() {
     treeStore.members.splice(0)
     treeStore.relationships.splice(0)
     treeStore.currentMember = null
-    // 新建默认家谱，与首次进入行为一致
     const id = treeListStore.createTree('默认家谱')
     treeListStore.switchTree(id)
   }
@@ -56,3 +59,12 @@ async function confirmSignOut() {
   ElMessage.info('已退出登录')
 }
 </script>
+
+<style scoped>
+.signout-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--gm-text-muted, #888);
+}
+</style>

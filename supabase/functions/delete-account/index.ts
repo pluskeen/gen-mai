@@ -7,6 +7,17 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type",
 };
 
+function requireDefaultKey(envName: string): string {
+  const raw = Deno.env.get(envName);
+  if (!raw) throw new Error(`Missing ${envName}`);
+  const map = JSON.parse(raw);
+  const key = map?.default;
+  if (typeof key !== "string" || !key) {
+    throw new Error(`${envName} has no "default" entry`);
+  }
+  return key;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -21,12 +32,20 @@ Deno.serve(async (req) => {
       });
     }
 
-    // 用用户 JWT 创建客户端，验证身份
-    const supabaseUser = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-      { global: { headers: { Authorization: authHeader } } },
-    );
+    const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+    const publishableKey = requireDefaultKey("SUPABASE_PUBLISHABLE_KEYS");
+    const secretKey = requireDefaultKey("SUPABASE_SECRET_KEYS");
+    if (!supabaseUrl) {
+      return new Response(JSON.stringify({ error: "Server misconfiguration" }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // 用用户 JWT + Publishable Key 验证身份
+    const supabaseUser = createClient(supabaseUrl, publishableKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
 
     const {
       data: { user },
@@ -39,16 +58,11 @@ Deno.serve(async (req) => {
       });
     }
 
-    // 用 Service Role Key 执行管理操作
-    const supabaseAdmin = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-    );
+    // 用 Secret Key 执行管理操作（绕过 RLS）
+    const supabaseAdmin = createClient(supabaseUrl, secretKey);
 
-    // 删除该用户的所有族谱数据（members/relationships 通过 FK CASCADE 自动删除）
     await supabaseAdmin.from("trees").delete().eq("user_id", user.id);
 
-    // 删除 Auth 用户（不可逆）
     const { error: deleteErr } = await supabaseAdmin.auth.admin.deleteUser(
       user.id,
     );

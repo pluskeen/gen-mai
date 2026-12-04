@@ -1,32 +1,46 @@
 <template>
-  <!-- 登录/注册对话框 -->
+  <!-- 登录/注册/找回密码对话框 -->
   <el-dialog
     :model-value="modelValue"
-    title="云端同步 · 登录"
+    :title="dialogTitle"
     width="360px"
     align-center
     @update:model-value="$emit('update:modelValue', $event)"
     @closed="resetForm"
   >
-    <el-tabs v-model="activeTab">
+    <el-tabs v-if="activeTab !== 'forgot'" v-model="activeTab">
       <el-tab-pane label="登录" name="login" />
       <el-tab-pane label="注册" name="register" />
     </el-tabs>
 
-    <el-form :model="form" style="margin-top:16px">
+    <el-form :model="form" style="margin-top:16px" @submit.prevent="handleSubmit">
       <el-form-item label="邮箱">
         <el-input v-model="form.email" type="email" placeholder="your@email.com" autocomplete="email" />
       </el-form-item>
-      <el-form-item label="密码">
-        <el-input v-model="form.password" type="password" placeholder="至少 6 位" show-password autocomplete="current-password" />
+      <el-form-item v-if="activeTab !== 'forgot'" label="密码">
+        <el-input
+          v-model="form.password"
+          type="password"
+          placeholder="至少 6 位"
+          show-password
+          :autocomplete="activeTab === 'register' ? 'new-password' : 'current-password'"
+          @keydown.enter="handleSubmit"
+        />
       </el-form-item>
     </el-form>
 
-    <!-- Turnstile 人机校验 -->
-    <div ref="turnstileContainer" class="turnstile-wrap"></div>
+    <!-- Turnstile 人机校验（找回密码不需要） -->
+    <div v-if="activeTab !== 'forgot'" ref="turnstileContainer" class="turnstile-wrap"></div>
 
     <div v-if="formError" class="form-error">{{ formError }}</div>
     <div v-if="formSuccess" class="form-success">{{ formSuccess }}</div>
+
+    <button
+      v-if="activeTab === 'login'"
+      type="button"
+      class="forgot-link"
+      @click="activeTab = 'forgot'"
+    >忘记密码？</button>
 
     <!-- 注册时同意隐私政策 -->
     <div v-if="activeTab === 'register'" class="privacy-agree">
@@ -37,14 +51,15 @@
     </div>
 
     <template #footer>
-      <el-button @click="$emit('update:modelValue', false)">取消</el-button>
+      <el-button v-if="activeTab === 'forgot'" @click="activeTab = 'login'">返回登录</el-button>
+      <el-button v-else @click="$emit('update:modelValue', false)">取消</el-button>
       <el-button
         type="primary"
         :loading="submitting"
         :disabled="activeTab === 'register' && !agreedPrivacy"
         @click="handleSubmit"
       >
-        {{ activeTab === 'login' ? '登录' : '注册' }}
+        {{ submitLabel }}
       </el-button>
     </template>
   </el-dialog>
@@ -55,7 +70,7 @@
 
 <script setup>
 import { ElMessage } from 'element-plus'
-import { nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useTurnstile } from '../../composables/useTurnstile'
 import { useAuthStore } from '../../stores/authStore'
 import PrivacyDialog from './PrivacyDialog.vue'
@@ -80,18 +95,39 @@ const agreedPrivacy  = ref(false)
 const privacyVisible = ref(false)
 const form = reactive({ email: '', password: '' })
 
-// 对话框打开时加载并挂载 Turnstile，关闭时销毁
+const dialogTitle = computed(() => {
+  if (activeTab.value === 'forgot') return '找回密码'
+  return '云端同步 · 登录'
+})
+
+const submitLabel = computed(() => {
+  if (activeTab.value === 'forgot') return '发送重置邮件'
+  return activeTab.value === 'login' ? '登录' : '注册'
+})
+
 watch(
   () => props.modelValue,
   async (visible) => {
     if (visible) {
       await nextTick()
-      mountTurnstile()
+      if (activeTab.value !== 'forgot') mountTurnstile()
     } else {
       removeTurnstile()
     }
   },
 )
+
+watch(activeTab, async (tab) => {
+  formError.value = ''
+  formSuccess.value = ''
+  if (!props.modelValue) return
+  if (tab === 'forgot') {
+    removeTurnstile()
+  } else {
+    await nextTick()
+    mountTurnstile()
+  }
+})
 
 function resetForm() {
   form.email    = ''
@@ -107,12 +143,21 @@ function resetForm() {
 async function handleSubmit() {
   formError.value   = ''
   formSuccess.value = ''
-  if (!form.email.trim() || !form.password.trim()) {
+  if (!form.email.trim()) {
+    formError.value = '请填写邮箱'
+    return
+  }
+  if (activeTab.value !== 'forgot' && !form.password.trim()) {
     formError.value = '请填写邮箱和密码'
     return
   }
   submitting.value = true
   try {
+    if (activeTab.value === 'forgot') {
+      await authStore.requestPasswordReset(form.email.trim())
+      formSuccess.value = '重置邮件已发送，请查收邮箱并按链接设置新密码。'
+      return
+    }
     await verifyTurnstile()
     if (activeTab.value === 'login') {
       await authStore.signIn(form.email.trim(), form.password)
@@ -125,7 +170,7 @@ async function handleSubmit() {
     }
   } catch (e) {
     formError.value = e.message ?? '操作失败，请重试'
-    resetTurnstile()
+    if (activeTab.value !== 'forgot') resetTurnstile()
   } finally {
     submitting.value = false
   }
@@ -141,6 +186,19 @@ async function handleSubmit() {
   display: flex;
   justify-content: center;
 }
+
+.forgot-link {
+  display: block;
+  margin: 8px 0 0 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  color: var(--gm-relation, #5a8f7b);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.forgot-link:hover { opacity: 0.85; }
 
 .privacy-agree {
   display: flex;

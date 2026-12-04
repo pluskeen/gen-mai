@@ -59,6 +59,7 @@
           <el-radio-group v-model="newExpiresIn" size="small">
             <el-radio-button :value="7">7 天</el-radio-button>
             <el-radio-button :value="30">30 天</el-radio-button>
+            <el-radio-button :value="90">90 天</el-radio-button>
             <el-radio-button :value="null">永久</el-radio-button>
           </el-radio-group>
         </div>
@@ -79,9 +80,10 @@
             type="password"
             class="share-password-input"
             maxlength="32"
-            placeholder="可选，留空表示无需密码"
+            placeholder="建议设置，至少 6 位；留空则无密码"
           />
         </div>
+        <p v-if="!newPassword" class="share-privacy-hint">未设置密码时，任何拿到链接的人都能查看。</p>
         <button class="share-gen-btn" :disabled="shareGenerating" @click="handleGenerateToken">
           {{ shareGenerating ? '生成中…' : '生成分享链接' }}
         </button>
@@ -107,8 +109,8 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const shareInfo       = ref(null)   // { token, expiresAt, hiddenFields } | null
-const newExpiresIn    = ref(null)   // null | 7 | 30
-const newHiddenFields = ref([])     // []
+const newExpiresIn    = ref(30)     // null | 7 | 30 | 90；默认 30 天
+const newHiddenFields = ref(['phones']) // 默认隐藏手机号
 const newPassword     = ref('')
 const shareLoading    = ref(false)
 const shareGenerating = ref(false)
@@ -139,8 +141,8 @@ const shareLastAccessLabel = computed(() => {
 watch(() => props.modelValue, async visible => {
   if (!visible) return
   shareInfo.value       = null
-  newExpiresIn.value    = null
-  newHiddenFields.value = []
+  newExpiresIn.value    = 30
+  newHiddenFields.value = ['phones']
   newPassword.value     = ''
   shareLoading.value    = true
   try {
@@ -159,8 +161,19 @@ async function sha256Hex(text) {
 }
 
 async function handleGenerateToken() {
-  if (newPassword.value && newPassword.value.length < 4) {
-    ElMessage.warning('访问密码至少 4 位')
+  if (newExpiresIn.value === null) {
+    try {
+      await ElMessageBox.confirm(
+        '永久有效的链接一旦泄露可长期访问，确认继续？建议改用有限期。',
+        '永久分享确认',
+        { confirmButtonText: '仍用永久', cancelButtonText: '返回修改', type: 'warning' }
+      )
+    } catch {
+      return
+    }
+  }
+  if (newPassword.value && newPassword.value.length < 6) {
+    ElMessage.warning('访问密码至少 6 位')
     return
   }
 
@@ -236,6 +249,12 @@ async function copyShareLink() {
   color: var(--gm-text-muted);
   margin: 0;
   line-height: 1.6;
+}
+.share-privacy-hint {
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b87a2a;
 }
 .share-loading {
   font-size: 13px;

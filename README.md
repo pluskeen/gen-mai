@@ -41,7 +41,7 @@ npm install
 cp .env.example .env
 ```
 
-按 [Supabase 配置说明](#supabase-配置说明) 填入 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`、`VITE_TURNSTILE_SITE_KEY`。`.env` 已加入 `.gitignore`，不会提交到版本库。
+按 [Supabase 配置说明](#supabase-配置说明) 填入 `VITE_SUPABASE_URL`、`VITE_SUPABASE_PUBLISHABLE_KEY`、`VITE_TURNSTILE_SITE_KEY`。`.env` 已加入 `.gitignore`，不会提交到版本库。
 
 **4. 运行开发服务器**
 
@@ -55,25 +55,14 @@ npm run dev
 
 本项目依赖 Supabase 提供数据库、认证与 Edge Functions 能力，需要自建一个 Supabase 项目：
 
-1. 在 [Supabase](https://supabase.com) 创建一个新项目，在 **Settings → API** 中获取 Project URL 与 anon public key。
-2. 按 [`supabase/README.md`](supabase/README.md) 的说明，在 SQL Editor 中依次执行 `supabase/migrations/` 下的迁移文件，建好表结构与 RLS 策略。
-3. 安装并登录 [Supabase CLI](https://supabase.com/docs/guides/cli)，部署 Edge Functions：
-
-   ```bash
-   supabase functions deploy share-tree
-   supabase functions deploy verify-turnstile
-   supabase functions deploy delete-account
-   ```
-
-   `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 由 Supabase 运行时自动注入，无需手动配置。
-
-4. `verify-turnstile` 用于人机校验，需要在 [Cloudflare Turnstile](https://dash.cloudflare.com) 创建 Site 获取 Site Key（填入前端 `.env`）与 Secret Key，并设置为该函数的环境变量：
-
-   ```bash
-   supabase secrets set TURNSTILE_SECRET_KEY=<your-secret-key>
-   ```
-
-5. 将 Project URL、anon key、Turnstile Site Key 一并填入 `.env`。
+1. 在 [Supabase](https://supabase.com) 创建项目，打开 **Settings → API Keys**：
+   - **Publishable**（`sb_publishable_...`）→ 前端 `.env` 的 `VITE_SUPABASE_PUBLISHABLE_KEY`
+   - **Secret**（`sb_secret_...`）→ 仅 Edge Function 使用（平台注入 `SUPABASE_SECRET_KEYS`），**不要**放进前端
+2. 按 [`supabase/README.md`](supabase/README.md) 执行全量初始化 SQL。
+3. 部署 Edge Functions（`share-tree` / `verify-turnstile` / `delete-account`）。  
+   运行时自动注入 `SUPABASE_URL`、`SUPABASE_PUBLISHABLE_KEYS`、`SUPABASE_SECRET_KEYS`（后两者为 JSON，取 `default`）。
+4. Turnstile：同一 Site 的 **Site Key**（前端）与 **Secret Key**（`TURNSTILE_SECRET_KEY`）。
+5. 将 Project URL、Publishable Key、Turnstile Site Key 填入 `.env`。
 
 ## 常用命令
 

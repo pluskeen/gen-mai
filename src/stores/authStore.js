@@ -87,29 +87,52 @@ export const useAuthStore = defineStore("auth", () => {
     user.value = data.user;
   }
 
-  // 修改密码
+  /** 敏感操作前用当前密码重新登录，确认仍是本人 */
+  async function reauthenticate(password) {
+    const email = userEmail.value;
+    if (!email) throw new Error("未登录");
+    if (!password) throw new Error("请输入当前密码");
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) throw new Error("当前密码不正确");
+  }
+
+  // 修改密码（须先通过 reauthenticate）
   async function updatePassword(newPassword) {
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw error;
   }
 
+  /** 发送重置密码邮件 */
+  async function requestPasswordReset(email) {
+    const redirectTo = `${window.location.origin}/app`;
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo,
+    });
+    if (error) throw error;
+  }
+
   // 注销账号：调用 Edge Function 删除云端数据和 Auth 用户，然后清理本地数据
   async function deleteAccount() {
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) throw new Error('未登录')
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session) throw new Error("未登录");
 
-    const { error } = await supabase.functions.invoke('delete-account', {
+    const { error } = await supabase.functions.invoke("delete-account", {
       headers: { Authorization: `Bearer ${session.access_token}` },
-    })
-    if (error) throw error
+    });
+    if (error) throw error;
 
-    // 清除本地所有族谱数据
+    // 清除本地所有族谱数据（避免注销后本地残留再被推回云端）
     Object.keys(localStorage)
-      .filter(k => k.startsWith('zu_pu_') || k === 'tree-list')
-      .forEach(k => localStorage.removeItem(k))
+      .filter((k) => k.startsWith("zu_pu_") || k === "tree-list")
+      .forEach((k) => localStorage.removeItem(k));
 
-    await supabase.auth.signOut()
-    user.value = null
+    await supabase.auth.signOut();
+    user.value = null;
   }
 
   return {
@@ -131,7 +154,9 @@ export const useAuthStore = defineStore("auth", () => {
     signUp,
     signOut,
     updateNickname,
+    reauthenticate,
     updatePassword,
+    requestPasswordReset,
     deleteAccount,
   };
 });

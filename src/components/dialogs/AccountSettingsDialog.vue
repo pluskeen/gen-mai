@@ -25,17 +25,57 @@
 
     <!-- 修改密码 -->
     <el-form v-else-if="settingsTab === 'password'" style="margin-top:16px">
+      <el-form-item label="当前密码">
+        <el-input
+          v-model="settingsForm.currentPassword"
+          type="password"
+          placeholder="验证身份"
+          show-password
+          autocomplete="current-password"
+        />
+      </el-form-item>
       <el-form-item label="新密码">
-        <el-input v-model="settingsForm.newPassword" type="password" placeholder="至少 6 位" show-password />
+        <el-input
+          v-model="settingsForm.newPassword"
+          type="password"
+          placeholder="至少 6 位"
+          show-password
+          autocomplete="new-password"
+        />
       </el-form-item>
       <el-form-item label="确认密码">
-        <el-input v-model="settingsForm.confirmPassword" type="password" placeholder="再次输入" show-password />
+        <el-input
+          v-model="settingsForm.confirmPassword"
+          type="password"
+          placeholder="再次输入"
+          show-password
+          autocomplete="new-password"
+        />
       </el-form-item>
     </el-form>
 
     <!-- 注销账号 -->
     <div v-else class="delete-account-panel">
-      <p class="delete-warning">⚠️ 此操作将永久删除你的账号以及云端所有族谱数据，不可恢复。</p>
+      <p class="delete-warning">此操作将永久删除你的账号以及云端与本机所有族谱数据，不可恢复。</p>
+      <el-form label-position="top">
+        <el-form-item label="当前密码">
+          <el-input
+            v-model="settingsForm.deletePassword"
+            type="password"
+            placeholder="输入当前密码以确认"
+            show-password
+            autocomplete="current-password"
+          />
+        </el-form-item>
+        <el-form-item :label="`输入邮箱 ${authStore.userEmail} 以确认`">
+          <el-input
+            v-model="settingsForm.deleteEmailConfirm"
+            type="email"
+            placeholder="输入完整邮箱"
+            autocomplete="off"
+          />
+        </el-form-item>
+      </el-form>
       <button class="delete-confirm-btn" :disabled="settingsSubmitting" @click="handleDeleteAccount">
         {{ settingsSubmitting ? '删除中…' : '确认注销账号' }}
       </button>
@@ -59,24 +99,38 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { reactive, ref, watch } from 'vue'
 import { useAuthStore } from '../../stores/authStore'
+import { useTreeListStore } from '../../stores/treeListStore'
+import { useTreeStore } from '../../stores/treeStore'
 
 defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])
 
 const authStore = useAuthStore()
+const treeListStore = useTreeListStore()
+const treeStore = useTreeStore()
 
 const settingsTab        = ref('nickname')
 const settingsSubmitting = ref(false)
 const settingsError      = ref('')
-const settingsForm = reactive({ nickname: '', newPassword: '', confirmPassword: '' })
+const settingsForm = reactive({
+  nickname: '',
+  currentPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+  deletePassword: '',
+  deleteEmailConfirm: '',
+})
 
 function resetSettings() {
   settingsTab.value        = 'nickname'
   settingsError.value      = ''
   settingsSubmitting.value = false
-  settingsForm.nickname        = authStore.nickname
-  settingsForm.newPassword     = ''
-  settingsForm.confirmPassword = ''
+  settingsForm.nickname           = authStore.nickname
+  settingsForm.currentPassword    = ''
+  settingsForm.newPassword        = ''
+  settingsForm.confirmPassword    = ''
+  settingsForm.deletePassword     = ''
+  settingsForm.deleteEmailConfirm = ''
 }
 
 watch(() => authStore.nickname, (v) => { settingsForm.nickname = v }, { immediate: true })
@@ -90,14 +144,19 @@ async function handleSettingsSave() {
       ElMessage.success('昵称已更新')
       emit('update:modelValue', false)
     } else {
+      if (!settingsForm.currentPassword) {
+        settingsError.value = '请输入当前密码'
+        return
+      }
       if (settingsForm.newPassword.length < 6) {
-        settingsError.value = '密码至少 6 位'
+        settingsError.value = '新密码至少 6 位'
         return
       }
       if (settingsForm.newPassword !== settingsForm.confirmPassword) {
-        settingsError.value = '两次密码不一致'
+        settingsError.value = '两次新密码不一致'
         return
       }
+      await authStore.reauthenticate(settingsForm.currentPassword)
       await authStore.updatePassword(settingsForm.newPassword)
       ElMessage.success('密码已修改')
       emit('update:modelValue', false)
@@ -110,9 +169,18 @@ async function handleSettingsSave() {
 }
 
 async function handleDeleteAccount() {
+  settingsError.value = ''
+  if (!settingsForm.deletePassword) {
+    settingsError.value = '请输入当前密码'
+    return
+  }
+  if (settingsForm.deleteEmailConfirm.trim().toLowerCase() !== authStore.userEmail.toLowerCase()) {
+    settingsError.value = '邮箱确认不正确'
+    return
+  }
   try {
     await ElMessageBox.confirm(
-      '此操作将永久删除你的账号和云端所有族谱数据，且不可恢复。确认继续？',
+      '确认后将永久删除账号与全部族谱数据（云端 + 本机），且不可恢复。',
       '注销账号',
       {
         confirmButtonText: '确认注销',
@@ -122,9 +190,16 @@ async function handleDeleteAccount() {
       }
     )
     settingsSubmitting.value = true
+    await authStore.reauthenticate(settingsForm.deletePassword)
     await authStore.deleteAccount()
+    treeListStore.resetAll()
+    treeStore.members.splice(0)
+    treeStore.relationships.splice(0)
+    treeStore.currentMember = null
+    const id = treeListStore.createTree('默认家谱')
+    treeListStore.switchTree(id)
     emit('update:modelValue', false)
-    ElMessage.success('账号已注销，数据已全部删除')
+    ElMessage.success('账号已注销，云端与本机数据已全部删除')
   } catch (e) {
     if (e !== 'cancel') {
       settingsError.value = e.message ?? '注销失败'
