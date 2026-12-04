@@ -81,6 +81,22 @@ export function applyAdoptedChildNormalize(
   return { results: [normalized], fix: "adopted-child-normalized" };
 }
 
+/**
+ * 外来配偶视角下，配偶名下未认领的直接子女显示为继子/继女。
+ */
+export function applyStepChildOverride(isStepChild, rawResults) {
+  if (!isStepChild || !rawResults?.length) return { results: rawResults, fix: null };
+  const mapped = rawResults.map((r) => {
+    if (r === "儿子") return "继子";
+    if (r === "女儿") return "继女";
+    return r;
+  });
+  if (mapped.every((r, i) => r === rawResults[i])) {
+    return { results: rawResults, fix: null };
+  }
+  return { results: mapped, fix: "step-child-override" };
+}
+
 // ─────────────────────────────────────────────
 // 年龄收窄
 // ─────────────────────────────────────────────
@@ -240,6 +256,7 @@ export function applyCorrections(
     relationshipText,
     upCount,
     _isAdopted,
+    _isStepChild,
     _subjectBirthDate,
     _refBirthDate,
     _altRelationshipText,
@@ -293,6 +310,15 @@ export function applyCorrections(
     }
   }
 
+  // 3b. 继子/继女（外来配偶未认领的配偶子女）
+  if (_isStepChild) {
+    const stepResult = applyStepChildOverride(true, current);
+    if (stepResult.fix) {
+      current = stepResult.results;
+      fixes.push(stepResult.fix);
+    }
+  }
+
   // 4. 仍有多候选：标记完整保留
   if (
     current.length > 1 &&
@@ -317,6 +343,9 @@ export function applyCorrections(
 export function buildFinalTitle(finalResults, pathType) {
   if (pathType === "self") return "本人";
   if (!finalResults || finalResults.length === 0) return null;
-  if (finalResults.length === 1) return finalResults[0];
-  return finalResults.join(" / ");
+  // 姐姐/妹妹等双路有时映射到同一称呼，去重后再展示
+  const unique = [...new Set(finalResults.filter(Boolean))];
+  if (unique.length === 0) return null;
+  if (unique.length === 1) return unique[0];
+  return unique.join(" / ");
 }

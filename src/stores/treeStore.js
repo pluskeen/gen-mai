@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { Gender, PARENT_FIRST_TYPES, SPOUSE_TYPES } from '../config/relationTypes'
+import { Gender, PARENT_FIRST_TYPES, SIBLING_TYPES, SPOUSE_TYPES } from '../config/relationTypes'
 import { memberName, relationSentence, relationTypeLabel } from '../utils/relationLabels'
 import { coerceRelationTypeByGender } from '../utils/relationGenderSync'
+import { listParentIds, repairAllSiblingTreeLinks, syncSiblingOntoParents } from '../utils/siblingTreeLink'
 
 // members/relationships 的 id 在 Supabase 中是 bigint，需保持数字类型（不能用 crypto.randomUUID()）。
 // 用单调递增序列代替裸 Date.now()，避免同一毫秒内批量创建（如循环建立多条兄弟关系）产生重复 id。
@@ -177,7 +178,18 @@ export const useTreeStore = defineStore('tree', () => {
     lastActionDesc.value = `清空回收站（${count}项）`
   }
 
-  /** 新增一条成员间关系 */
+  /** 静默写入亲子边（供同辈挂树复用，避免递归触发 sibling 同步） */
+  function pushParentChildLink(parentId, childId, relationType) {
+    relationships.value.push({
+      id: nextId(),
+      memberId: parentId,
+      relatedId: childId,
+      relationType,
+      createdAt: new Date().toISOString(),
+    })
+  }
+
+  /** 新增一条成员间关系；直接同辈边会自动挂到已有父母下，保证进入族谱树 */
   function addRelationship(relationData) {
     const next = {
       id: nextId(),
@@ -186,6 +198,23 @@ export const useTreeStore = defineStore('tree', () => {
     }
     relationships.value.push(next)
     lastActionDesc.value = `新增关系：${relationSentence(memberMap.value, next)}`
+
+    if (SIBLING_TYPES.has(next.relationType)) {
+      syncSiblingOntoParents(next.memberId, next.relatedId, {
+        relationships: relationships.value,
+        memberMap: memberMap.value,
+        addParentChild: pushParentChildLink,
+      })
+    }
+  }
+
+  /** 修复已有同辈边未挂父母的历史数据 */
+  function repairSiblingTreeLinks() {
+    return repairAllSiblingTreeLinks(
+      relationships.value,
+      memberMap.value,
+      pushParentChildLink,
+    )
   }
 
   /** 删除一条关系 */
@@ -256,6 +285,7 @@ export const useTreeStore = defineStore('tree', () => {
     lastActionDesc.value = desc ?? `批量导入：${newMembers.length}位成员，${newRelationships.length}条关系`
     members.value = [...members.value, ...newMembers]
     relationships.value = [...relationships.value, ...newRelationships]
+    repairSiblingTreeLinks()
   }
 
   // ── 多族谱支持 ──────────────────────────────────────────────
@@ -269,6 +299,7 @@ export const useTreeStore = defineStore('tree', () => {
         relationships.value = data.relationships ?? []
         recycleBin.value    = data.recycleBin    ?? []
         kinshipMode.value   = data.kinshipMode   ?? 'default'
+        repairSiblingTreeLinks()
       } catch {
         members.value = []; relationships.value = []; recycleBin.value = []
         kinshipMode.value = 'default'
@@ -316,5 +347,7 @@ export const useTreeStore = defineStore('tree', () => {
     loadTree,
     saveTree,
     consumeActionDesc,
+    repairSiblingTreeLinks,
+    listParentIdsFor: (memberId) => listParentIds(memberId, relationships.value, memberMap.value),
   }
 })

@@ -97,6 +97,49 @@ const samples = [
     ],
   },
   {
+    // 母亲在场时不可把母亲算进姐妹排行；唯一年幼姨妈 → '妈妈的大妹' → '大姨'
+    // （与唯一年幼舅舅排成「大叔」同理；若路径用「妹妹」则是「小姨」）
+    name: "大姨（妈妈的唯一妹妹，母亲在场）",
+    fromId: "me",
+    toId: "aunt",
+    expected: "大姨",
+    members: [
+      m("me", "我", "male", "1995-01-01"),
+      m("f", "父", "male", "1970-01-01"),
+      m("mo", "母", "female", "1972-01-01"),
+      m("mgf", "外公", "male", "1948-01-01"),
+      m("aunt", "姨", "female", "1976-01-01"),
+    ],
+    relationships: [
+      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
+      { id: "r2", memberId: "me", relatedId: "mo", relationType: "mother" },
+      { id: "r3", memberId: "mo", relatedId: "mgf", relationType: "father" },
+      { id: "r4", memberId: "aunt", relatedId: "mgf", relationType: "father" },
+    ],
+  },
+  {
+    // 两名年幼姨妈：年幼子集内排行 → 大妹/二妹 → 大姨/二姨（母亲本人不得挤占序号）
+    name: "二姨（妈妈的第二妹妹，母亲在场）",
+    fromId: "me",
+    toId: "aunt2",
+    expected: "二姨",
+    members: [
+      m("me", "我", "male", "1995-01-01"),
+      m("f", "父", "male", "1970-01-01"),
+      m("mo", "母", "female", "1970-01-01"),
+      m("mgf", "外公", "male", "1948-01-01"),
+      m("aunt1", "大姨", "female", "1972-01-01"),
+      m("aunt2", "二姨", "female", "1975-01-01"),
+    ],
+    relationships: [
+      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
+      { id: "r2", memberId: "me", relatedId: "mo", relationType: "mother" },
+      { id: "r3", memberId: "mo", relatedId: "mgf", relationType: "father" },
+      { id: "r4", memberId: "aunt1", relatedId: "mgf", relationType: "father" },
+      { id: "r5", memberId: "aunt2", relatedId: "mgf", relationType: "father" },
+    ],
+  },
+  {
     name: "大舅妈（妈妈的哥哥的老婆）",
     fromId: "me",
     toId: "auntlaw",

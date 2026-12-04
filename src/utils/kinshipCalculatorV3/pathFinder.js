@@ -11,6 +11,7 @@
  *
  * PathObject 格式（供 resultCorrector 消费）：
  * {
+ *   _isStepChild:         boolean,       // 外来配偶视角下未认领的配偶直接子女
  *   pathType:             string,        // 'self'|'spouse'|'child'|'descendant'|'parent'|'ancestor'|
  *                                        //   'sibling'|'peer-of-anchor'|'descendant-of-anchor'|
  *                                        //   'in-law'|'ex-in-law'
@@ -478,12 +479,13 @@ function _findSiblingRefId(baseId, grandparentId, parentsByChildId) {
  *   '爸爸的大姐' → relationship.js → '大姑' ✓
  *   '爸爸的大姑' → relationship.js → '姑奶奶' ✗（被错误解析为向上的链式路径）
  *
- * 男性兄弟：
- *   有生日 → 按与参照人（父/母）的年龄关系确定长幼，有排行则用 '大哥'/'二哥'
- *   无生日 → 两候选 '哥哥'/'弟弟'
- * 女性姐妹：
- *   有所有姐妹生日 → 按出生顺序排行 '大姐'/'二姐'…
- *   无法全部排行  → '姐姐'（年长）/'妹妹'（年幼）/ 两候选
+ * 男女旁系统一规则：
+ *   有生日 → 先与参照人（父/母）比长幼，再在同组内排行
+ *   无生日 → 两候选（哥哥/弟弟 或 姐姐/妹妹）
+ *
+ * 排行只在"年长子集"或"年幼子集"内计算，通过生日严格大于/小于参照人，
+ * 自然排除参照人本人（尤其母系：母亲本人是女性，不可算进姐妹排行）。
+ * 仅在一级旁系（parentRelText 不含'的'）时排行；更远旁系不用排行。
  *
  * 返回 { relTextForChild, altText }
  */
@@ -491,59 +493,55 @@ function _parentPeerText(child, parentRelText, refBirthDate, grandparentId, chil
   const gender = child.gender
   const targetBD = child.birthDate ?? null
   const parentPrefix = parentRelText ? `${parentRelText}的` : ''
+  const isFemale = gender === 'female'
+  const elderWord = isFemale ? '姐姐' : '哥哥'
+  const youngerWord = isFemale ? '妹妹' : '弟弟'
+  const siblings = childrenByParentId.get(grandparentId) ?? []
+  const sameSex = siblings.filter(c => c.gender === gender)
+  const allHaveBirth = sameSex.length > 0 && sameSex.every(c => c.birthDate)
 
-  if (gender === 'female') {
-    const siblings = childrenByParentId.get(grandparentId) ?? []
-    const sameSex = siblings.filter(c => c.gender === 'female')
-    const allHaveBirth = sameSex.length > 0 && sameSex.every(c => c.birthDate)
-    if (allHaveBirth) {
+  // 无参照人生日：无法相对长幼。女性若同辈均有生日，退回绝对出生序（深旁系常见：
+  // 配偶侧祖先链上找不到参照父母），避免姐姐/妹妹双路得出同义重复称呼。
+  if (!targetBD || !refBirthDate) {
+    if (isFemale && targetBD && allHaveBirth) {
       const sorted = [...sameSex].sort((a, b) => a.birthDate < b.birthDate ? -1 : 1)
       const rank = sorted.findIndex(c => c.memberId === child.memberId) + 1
-      const label = rank === 1 ? '大姐' : `${ordinal(rank)}姐`
-      return { relTextForChild: `${parentPrefix}${label}`, altText: null }
+      if (rank > 0) {
+        const label = rank === 1 ? '大姐' : `${ordinal(rank)}姐`
+        return { relTextForChild: `${parentPrefix}${label}`, altText: null }
+      }
     }
-    // 有生日但无法全部排行：与参照人比较长幼
-    if (targetBD && refBirthDate) {
-      const isElder = targetBD < refBirthDate
-      return { relTextForChild: `${parentPrefix}${isElder ? '姐姐' : '妹妹'}`, altText: null }
-    }
-    // 无生日：两候选
-    return { relTextForChild: `${parentPrefix}姐姐`, altText: `${parentPrefix}妹妹` }
-  }
-
-  // 男性：伯/叔，依据与参照人（父/母）的年龄
-  if (!targetBD || !refBirthDate) {
     return {
-      relTextForChild: `${parentPrefix}哥哥`,
-      altText:         `${parentPrefix}弟弟`,
+      relTextForChild: `${parentPrefix}${elderWord}`,
+      altText:         `${parentPrefix}${youngerWord}`,
     }
   }
 
-  // 有排行时用 '大哥'/'二哥' 等，让 relationship.js 输出带排行的称呼（大伯/二伯/大叔等）
-  // 排行只在"哥哥子集（比参照人年长的男性）"或"弟弟子集（比参照人年幼的男性）"内计算，
-  // 不含参照人本身（父/母），避免父亲把叔叔的排名挤到第二位。
-  // 仅在一级旁系（parentRelText 不含'的'，即 '爸爸'/'妈妈' 直接父母）时排行；
-  // 祖辈及更远旁系（parentRelText 含'的'，如 '爸爸的爸爸'）不使用排行，避免产生"大伯公"等非标准称呼。
   const isElder = targetBD < refBirthDate
   const canRank = !parentRelText.includes('的')
-  const siblings = childrenByParentId.get(grandparentId) ?? []
-  const sameSex = siblings.filter(c => c.gender === 'male')
-  const allHaveBirth = sameSex.length > 0 && sameSex.every(c => c.birthDate)
+
+  // 有排行时用 '大哥'/'二哥'/'大姐'/'大妹' 等，让 relationship.js 输出带排行的称呼
   if (canRank && allHaveBirth && sameSex.length > 1) {
-    // 只取与 child 同组（都比 refBirthDate 大/小）的男性
     const subgroup = isElder
       ? [...sameSex].filter(c => c.birthDate < refBirthDate).sort((a, b) => a.birthDate < b.birthDate ? -1 : 1)
       : [...sameSex].filter(c => c.birthDate > refBirthDate).sort((a, b) => a.birthDate < b.birthDate ? -1 : 1)
     const rank = subgroup.findIndex(c => c.memberId === child.memberId) + 1
     if (rank > 0) {
-      const label = isElder
-        ? (rank === 1 ? '大哥' : `${ordinal(rank)}哥`)
-        : (rank === 1 ? '大弟' : `${ordinal(rank)}弟`)
+      let label
+      if (isFemale) {
+        label = isElder
+          ? (rank === 1 ? '大姐' : `${ordinal(rank)}姐`)
+          : (rank === 1 ? '大妹' : `${ordinal(rank)}妹`)
+      } else {
+        label = isElder
+          ? (rank === 1 ? '大哥' : `${ordinal(rank)}哥`)
+          : (rank === 1 ? '大弟' : `${ordinal(rank)}弟`)
+      }
       return { relTextForChild: `${parentPrefix}${label}`, altText: null }
     }
   }
 
-  return { relTextForChild: `${parentPrefix}${isElder ? '哥哥' : '弟弟'}`, altText: null }
+  return { relTextForChild: `${parentPrefix}${isElder ? elderWord : youngerWord}`, altText: null }
 }
 
 // ─────────────────────────────────────────────
@@ -654,6 +652,19 @@ export function findPaths(baseId, indexes) {
       const paths = bloodBFS(primarySpouseId, baseId, prefix, indexes, true)
       for (const [id, path] of paths) {
         if (!result.has(id)) result.set(id, path)
+      }
+      // 显式认领名单非空时：配偶名下未被认领的直接子女标为继子女
+      const claimed = baseMemberObj?.biologicalChildIds
+      if (Array.isArray(claimed) && claimed.length > 0) {
+        const claimedSet = new Set(claimed)
+        for (const [id, path] of result) {
+          if (
+            !claimedSet.has(id) &&
+            /^(老公|老婆)的(儿子|女儿)$/.test(path.relationshipText ?? '')
+          ) {
+            path._isStepChild = true
+          }
+        }
       }
     } else {
       // 无存续配偶：只走自己的子女及后代

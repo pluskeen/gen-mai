@@ -44,8 +44,7 @@ const samples = [
     ],
   },
   {
-    // 姑妈：父之姐。爷爷唯一女儿 → rank=1 → pathText='大姑'
-    // relationship.js('大姑', 1) → ['大姑']
+    // 姑妈：父之姐。相对父亲年长 → pathText='爸爸的姐姐' → '大姑'
     name: "父辈旁系-大姑（父之姐，有生日）",
     fromId: "me",
     toId: "aunt",
@@ -54,6 +53,24 @@ const samples = [
       m("me", "我", "female", "1995-01-01"),
       m("f", "父", "male", "1970-01-01"),
       m("aunt", "姑", "female", "1968-01-01"),
+      m("gf", "爷", "male", "1945-01-01"),
+    ],
+    relationships: [
+      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
+      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
+      { id: "r3", memberId: "aunt", relatedId: "gf", relationType: "father" },
+    ],
+  },
+  {
+    // 小姑：父之妹。相对父亲年幼且同辈仅一人 → pathText='爸爸的妹妹' → '小姑'
+    name: "父辈旁系-小姑（父之妹，有生日）",
+    fromId: "me",
+    toId: "aunt",
+    expected: "小姑",
+    members: [
+      m("me", "我", "female", "1995-01-01"),
+      m("f", "父", "male", "1970-01-01"),
+      m("aunt", "姑", "female", "1973-01-01"),
       m("gf", "爷", "male", "1945-01-01"),
     ],
     relationships: [

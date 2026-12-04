@@ -180,15 +180,26 @@ export function validateFamilyData(members, relationships) {
   }
 
   // ── E2/E3：同一人有两条或以上父亲/母亲关系 ──────────────
+  // 同时统计 child→parent（father/mother）与 parent→child（son/daughter/adopted_*）两种落库方向
   const fatherCount = new Map() // childId -> count
   const motherCount = new Map()
 
   for (const r of relationships) {
     if (r.relationType === RelationType.FATHER) {
       fatherCount.set(r.memberId, (fatherCount.get(r.memberId) ?? 0) + 1)
+      continue
     }
     if (r.relationType === RelationType.MOTHER) {
       motherCount.set(r.memberId, (motherCount.get(r.memberId) ?? 0) + 1)
+      continue
+    }
+    if (PARENT_FIRST_TYPES.has(r.relationType)) {
+      const parent = memberMap.get(r.memberId)
+      if (parent?.gender === 'male') {
+        fatherCount.set(r.relatedId, (fatherCount.get(r.relatedId) ?? 0) + 1)
+      } else if (parent?.gender === 'female') {
+        motherCount.set(r.relatedId, (motherCount.get(r.relatedId) ?? 0) + 1)
+      }
     }
   }
 

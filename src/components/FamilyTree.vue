@@ -66,7 +66,9 @@
       :x="ctx.x"
       :y="ctx.y"
       :member="ctx.member"
+      :can-manage-children="ctxCanManageChildren"
       @edit="doEdit"
+      @manage-relation="doManageRelation"
       @spouse-member="doSpouseMember"
       @quick-add="doQuickAdd"
       @delete="doDelete"
@@ -80,6 +82,7 @@ import { useKinshipTitles } from "../composables/useKinshipTitles";
 import { useViewportPanZoom } from "../composables/useViewportPanZoom";
 import { DEFAULT_EDGE_STYLE } from "../config/edgeStyles";
 import { DEFAULT_LAYOUT_MODE } from "../config/layoutModes";
+import { PARENT_FIRST_TYPES } from "../config/relationTypes";
 import { buildFamilyLayout } from "../diagram";
 import { buildFamilyEdges, findHighlightedPath } from "../diagram/edges";
 import FamilyTreeCard from "./FamilyTreeCard.vue";
@@ -138,6 +141,7 @@ const {
   onPanStart,
   onPanMove,
   onPanEnd,
+  bindTouchListeners,
   zoomIn,
   zoomOut,
   resetView,
@@ -243,11 +247,24 @@ const svgEdges = computed(() => {
 });
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-//  右键菜单
+//  右键 / 长按菜单
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const ctx = reactive({ visible: false, x: 0, y: 0, member: null });
+
+function memberCanManageChildren(member) {
+  if (!member) return false;
+  if (member.isSpouseMember) return true;
+  if ((member.biologicalChildIds?.length ?? 0) > 0) return true;
+  return props.relationships.some(
+    (r) => PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === member.id,
+  );
+}
+
+const ctxCanManageChildren = computed(() => memberCanManageChildren(ctx.member));
+
 function onCardCtx(e, card) {
   if (props.readonly || props.selectMode) return;
+  onPanEnd();
   ctx.member = card.rawMember;
   ctx.x = e.clientX + 4;
   ctx.y = e.clientY + 4;
@@ -260,13 +277,17 @@ function doEdit() {
   closeCtx();
   emit("edit-member", ctx.member);
 }
+function doManageRelation() {
+  closeCtx();
+  emit("manage-relation", ctx.member);
+}
 function doSpouseMember() {
   closeCtx();
   emit("spouse-member-manage", ctx.member);
 }
-function doQuickAdd() {
+function doQuickAdd(mode = "child") {
   closeCtx();
-  emit("quick-add", ctx.member);
+  emit("quick-add", { member: ctx.member, mode });
 }
 function doDelete() {
   closeCtx();
@@ -282,7 +303,10 @@ function onCardClick(card) {
   emit("member-click", card.rawMember);
 }
 
-onMounted(() => document.addEventListener("click", closeCtx, true));
+onMounted(() => {
+  document.addEventListener("click", closeCtx, true);
+  bindTouchListeners();
+});
 onBeforeUnmount(() => document.removeEventListener("click", closeCtx, true));
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

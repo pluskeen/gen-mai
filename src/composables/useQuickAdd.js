@@ -7,18 +7,22 @@ export function useQuickAdd(treeStore) {
   const quickAddAnchorMember = ref(null);
 
   function openQuickAddDialog(member, mode = "child") {
+    if (!member) return;
     quickAddAnchorMember.value = member;
-    quickAddMode.value = mode;
+    quickAddMode.value = mode || "child";
     quickAddDialogVisible.value = true;
   }
 
-  function handleFamilyTreeQuickAdd(member) {
-    openQuickAddDialog(member, "child");
+  /** @param {object|{member:object, mode?:string}} payload 成员对象，或带 mode 的载荷 */
+  function handleFamilyTreeQuickAdd(payload) {
+    const member = payload?.member ?? payload;
+    const mode = payload?.mode ?? "child";
+    openQuickAddDialog(member, mode);
   }
 
-  function handleSideQuickAdd() {
-    if (treeStore.currentMember && !treeStore.currentMember.isSpouseMember) {
-      openQuickAddDialog(treeStore.currentMember, "child");
+  function handleSideQuickAdd(mode = "child") {
+    if (treeStore.currentMember) {
+      openQuickAddDialog(treeStore.currentMember, mode);
     }
   }
 

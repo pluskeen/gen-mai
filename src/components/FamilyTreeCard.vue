@@ -16,34 +16,42 @@
       '--avatar-fill': card.avatarFill,
       '--name-fill': card.nameFill,
     }"
-    @click.stop="$emit('click', card)"
-    @contextmenu.prevent="$emit('contextmenu', $event, card)"
-    @mouseenter="$emit('hover', card.id)"
-    @mouseleave="$emit('hover-end')"
+    @click.stop="onClick"
+    @contextmenu.prevent="emit('contextmenu', $event, card)"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerUp"
+    @pointerleave="onPointerUp"
+    @mouseenter="emit('hover', card.id)"
+    @mouseleave="emit('hover-end')"
   >
     <div
       v-if="selectMode"
       class="ft-select-check"
       :class="{ 'is-checked': selected }"
-      @click.stop="$emit('toggle-select', card.id)"
+      @click.stop="emit('toggle-select', card.id)"
     />
     <div class="ft-avatar">
       <img v-if="card.avatar" :src="card.avatar" class="ft-avatar-img" :alt="card.name" />
       <span v-else class="ft-avatar-text">{{ card.name?.charAt(0) }}</span>
     </div>
     <div class="ft-card-name">{{ card.name }}</div>
-    <div v-if="card.isCurrent || kinshipEntry?.title" class="ft-card-kinship">
-      <template v-if="card.isCurrent">本人</template>
-      <template v-else>
-        <div v-for="(t, i) in (kinshipEntry?.title ?? '').split(' / ')" :key="i">{{ t }}</div>
-      </template>
+    <div v-if="card.isCurrent" class="ft-card-kinship">本人</div>
+    <div v-else-if="kinshipEntry?.title" class="ft-card-kinship">
+      <div v-for="(t, i) in kinshipEntry.title.split(' / ')" :key="i">{{ t }}</div>
     </div>
     <div
-      v-else-if="isKinshipLoading && !card.isCurrent && kinshipEntry == null"
+      v-else-if="isKinshipLoading && kinshipEntry == null"
       class="ft-card-kinship ft-card-kinship--loading"
     >
       <span class="ft-kinship-dot" /><span class="ft-kinship-dot" /><span class="ft-kinship-dot" />
     </div>
+    <div
+      v-else-if="kinshipEntry"
+      class="ft-card-kinship ft-card-kinship--unknown"
+      :title="kinshipHint(kinshipEntry)"
+    >—</div>
     <!-- 角标 -->
     <div v-if="card.spouseBadge" class="ft-badge ft-badge-marriage">{{ card.spouseBadge }}</div>
     <div v-if="card.isAdopted" class="ft-badge ft-badge-adopted">领</div>
@@ -54,7 +62,9 @@
 </template>
 
 <script setup>
-defineProps({
+import { onBeforeUnmount } from "vue";
+
+const props = defineProps({
   card: { type: Object, required: true },
   selectMode: { type: Boolean, default: false },
   selected: { type: Boolean, default: false },
@@ -62,7 +72,71 @@ defineProps({
   kinshipEntry: { type: Object, default: null },
   isKinshipLoading: { type: Boolean, default: false },
 });
-defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
+const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
+
+const LONG_PRESS_MS = 480;
+const MOVE_CANCEL_PX = 8;
+
+let pressTimer = null;
+let pressOrigin = null;
+let longPressFired = false;
+
+function clearPress() {
+  if (pressTimer) {
+    clearTimeout(pressTimer);
+    pressTimer = null;
+  }
+  pressOrigin = null;
+}
+
+function onPointerDown(e) {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  // 仅触控/笔触发长按；鼠标继续用右键
+  if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+  longPressFired = false;
+  pressOrigin = { x: e.clientX, y: e.clientY };
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => {
+    pressTimer = null;
+    longPressFired = true;
+    emit(
+      "contextmenu",
+      { clientX: e.clientX, clientY: e.clientY, preventDefault() {} },
+      props.card,
+    );
+  }, LONG_PRESS_MS);
+}
+
+function onPointerMove(e) {
+  if (!pressOrigin) return;
+  if (
+    Math.abs(e.clientX - pressOrigin.x) > MOVE_CANCEL_PX ||
+    Math.abs(e.clientY - pressOrigin.y) > MOVE_CANCEL_PX
+  ) {
+    clearPress();
+  }
+}
+
+function onPointerUp() {
+  clearPress();
+}
+
+function onClick(e) {
+  if (longPressFired) {
+    longPressFired = false;
+    e.preventDefault?.();
+    return;
+  }
+  emit("click", props.card);
+}
+
+function kinshipHint(entry) {
+  if (entry?.unreachableReason) return entry.unreachableReason;
+  if (entry?.fixSummary && entry.fixSummary !== "无") return entry.formSummary;
+  return "暂无可用称呼（可能无关系路径、缺生日或超出词库）";
+}
+
+onBeforeUnmount(clearPress);
 </script>
 
 <style scoped>

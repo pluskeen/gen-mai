@@ -578,6 +578,43 @@ const samples = [
       rel("r3", "w", "wf", "father"),
     ],
   },
+
+  {
+    // 显式认领名单非空：未认领的配偶子女 → 继子
+    name: "继子女-未认领显示继子",
+    fromId: "w",
+    toId: "step",
+    expected: "继子",
+    members: [
+      { ...m("w", "妻子", "female", "1993-01-01"), isSpouseMember: true, biologicalChildIds: ["own"] },
+      m("h", "丈夫", "male", "1990-01-01"),
+      m("own", "亲生子", "male", "2015-01-01"),
+      m("step", "继子", "male", "2012-01-01"),
+    ],
+    relationships: [
+      rel("r1", "w", "h", "spouse"),
+      rel("r2", "h", "own", "son"),
+      rel("r3", "h", "step", "son"),
+    ],
+  },
+  {
+    // 同上场景，已认领子女仍显示儿子
+    name: "继子女-已认领仍显示儿子",
+    fromId: "w",
+    toId: "own",
+    expected: "儿子",
+    members: [
+      { ...m("w", "妻子", "female", "1993-01-01"), isSpouseMember: true, biologicalChildIds: ["own"] },
+      m("h", "丈夫", "male", "1990-01-01"),
+      m("own", "亲生子", "male", "2015-01-01"),
+      m("step", "继子", "male", "2012-01-01"),
+    ],
+    relationships: [
+      rel("r1", "w", "h", "spouse"),
+      rel("r2", "h", "own", "son"),
+      rel("r3", "h", "step", "son"),
+    ],
+  },
 ];
 
 describe("kinshipCalculatorV3 回归-姻亲", () => {

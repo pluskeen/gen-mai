@@ -15,14 +15,18 @@
       <span>添加示例</span>
     </div>
 
-    <!-- 选中卡片后的操作：子女归属 / 快速添加 -->
-    <div v-if="currentMember && currentHasChildren" class="side-btn side-btn--action" @click="emit('spouse-member-manage')">
-      <el-icon><UserFilled /></el-icon>
-      <span>子女归属</span>
-    </div>
-    <div v-if="currentMember && !currentMember.isSpouseMember" class="side-btn side-btn--action" @click="emit('quick-add')">
+    <!-- 选中成员时的快捷入口：就地操作用右键/长按；侧栏仅保留高频扩树与称呼 -->
+    <div v-if="currentMember" class="side-btn side-btn--action" @click="emit('quick-add')">
       <el-icon><CirclePlus /></el-icon>
       <span>快速添加</span>
+    </div>
+    <div
+      v-if="currentMember && (currentHasChildren || currentMember.isSpouseMember)"
+      class="side-btn side-btn--action"
+      @click="emit('spouse-member-manage')"
+    >
+      <el-icon><UserFilled /></el-icon>
+      <span>子女归属</span>
     </div>
 
     <!-- 称呼查询：选中成员时显示 -->
@@ -63,9 +67,9 @@
 </template>
 
 <script setup>
-import { CirclePlus, Clock, Close, DataAnalysis, Delete, MagicStick, Plus, UserFilled } from '@element-plus/icons-vue';
+import { CirclePlus, Clock, Close, DataAnalysis, Delete, MagicStick, Plus, UserFilled } from '@element-plus/icons-vue'
 
-const props = defineProps({
+defineProps({
   isEmpty:          { type: Boolean, default: false },
   currentMember:    { type: Object,  default: null },
   currentHasChildren: { type: Boolean, default: false },

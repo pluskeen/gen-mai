@@ -18,6 +18,7 @@
       @edit-member="openEditDialog"
       @delete-member="handleDeleteMember"
       @quick-add="handleFamilyTreeQuickAdd"
+      @manage-relation="openRelationManager"
       @toggle-select="toggleSelectId"
       @spouse-member-manage="openSpouseMemberDialog"
     />
@@ -44,7 +45,7 @@
       :members="treeStore.members"
       :relationships="treeStore.relationships"
       :base-member="treeStore.currentMember"
-      @found="m => treeStore.setCurrentMember(m)"
+      @found="handleSearchFound"
       @clear="treeStore.setCurrentMember(null)"
     />
 
@@ -93,6 +94,9 @@
     <!-- 子女归属弹框 -->
     <SpouseMemberDialog v-model="spouseMemberDialogVisible" :member="spouseMember" />
 
+    <!-- 调整关系弹框 -->
+    <RelationshipManager v-model="relationManagerVisible" :member="relationMember" />
+
     <!-- 称呼查询抽屉 -->
     <KinshipReview v-model="showKinshipReview" />
 
@@ -119,7 +123,7 @@
 
 <script setup>
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import LogoSvg from '../assets/logo.svg?component'
 import AuthPanel from '../components/AuthPanel.vue'
 import KinshipModeSelector from '../components/controls/KinshipModeSelector.vue'
@@ -132,6 +136,7 @@ import MemberEditDialog from '../components/dialogs/MemberEditDialog.vue'
 import QuickAddDialog from '../components/dialogs/QuickAddDialog.vue'
 import SampleDialog from '../components/dialogs/SampleDialog.vue'
 import SpouseMemberDialog from '../components/dialogs/SpouseMemberDialog.vue'
+import RelationshipManager from '../components/RelationshipManager.vue'
 import FamilyTree from '../components/FamilyTree.vue'
 import BottomActions from '../components/panels/BottomActions.vue'
 import CornerPanel from '../components/panels/CornerPanel.vue'
@@ -209,6 +214,12 @@ onMounted(async () => {
 
   // fitView 居中
   if (treeStore.members.length > 0) focusFamilyTree()
+
+  window.addEventListener('keydown', onGlobalKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
 })
 
 // ── 首个成员添加后自动居中 ────────────────────────────────
@@ -220,7 +231,22 @@ watch(
 )
 
 function handleTreeSwitch(id) {
+  // useCloudSync 已在 activeTreeId 变化时 loadTree + fitView；这里补校验即可
   void id
+  runFullValidation()
+}
+
+function handleSearchFound(member) {
+  treeStore.setCurrentMember(member)
+  nextTick(() => {
+    setTimeout(() => familyTreeRef.value?.focusMember?.(member.id), 40)
+  })
+}
+
+function onGlobalKeydown(e) {
+  if (e.key === 'Escape' && selectMode.value) {
+    exitSelectMode()
+  }
 }
 
 const POSTER_SCALE_MAP = { '1x': 1, '2x': 2, '3x': 3 }
@@ -261,10 +287,12 @@ function handleHistoryRestored() {
 const addMemberDialogVisible = ref(false)
 const editDialogVisible      = ref(false)
 const spouseMemberDialogVisible = ref(false)
+const relationManagerVisible = ref(false)
 const showKinshipReview      = ref(false)
 const sampleDialogVisible    = ref(false)
 const editingMember          = ref(null)
 const spouseMember           = ref(null)
+const relationMember         = ref(null)
 
 // 快速添加弹框状态
 const {
@@ -281,6 +309,11 @@ function showAddMemberDialog() {
 
 function handleSideSpouseMemberManage() {
   if (treeStore.currentMember) openSpouseMemberDialog(treeStore.currentMember)
+}
+
+function openRelationManager(member) {
+  relationMember.value = member
+  relationManagerVisible.value = true
 }
 
 async function handleSampleGenerated({ members, rels }) {

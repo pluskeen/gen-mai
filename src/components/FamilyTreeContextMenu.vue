@@ -2,8 +2,27 @@
   <Teleport to="body">
     <div v-if="visible" class="ft-ctx" :style="{ left: x + 'px', top: y + 'px' }">
       <div class="ft-ctx-item" @click="$emit('edit')">编辑信息</div>
-      <div v-if="member?.isSpouseMember" class="ft-ctx-item" @click="$emit('spouse-member')">子女归属</div>
-      <div v-else class="ft-ctx-item" @click="$emit('quick-add')">快速添加</div>
+      <div class="ft-ctx-item" @click="$emit('manage-relation')">调整关系</div>
+      <div
+        v-if="canManageChildren"
+        class="ft-ctx-item"
+        @click="$emit('spouse-member')"
+      >子女归属</div>
+      <div class="ft-ctx-sep" />
+      <div class="ft-ctx-item" @click="$emit('quick-add', 'child')">添加子女</div>
+      <div
+        v-if="!member?.isSpouseMember"
+        class="ft-ctx-item"
+        @click="$emit('quick-add', 'parent')"
+      >添加父母</div>
+      <div
+        v-if="!member?.isSpouseMember"
+        class="ft-ctx-item"
+        @click="$emit('quick-add', 'sibling')"
+      >添加兄弟姐妹</div>
+      <div class="ft-ctx-item" @click="$emit('quick-add', 'spouse')">
+        {{ member?.isSpouseMember ? '编辑配偶' : '添加配偶' }}
+      </div>
       <div class="ft-ctx-sep" />
       <div class="ft-ctx-item danger" @click="$emit('delete')">删除成员</div>
     </div>
@@ -16,8 +35,9 @@ defineProps({
   x: { type: Number, default: 0 },
   y: { type: Number, default: 0 },
   member: { type: Object, default: null },
+  canManageChildren: { type: Boolean, default: false },
 });
-defineEmits(["edit", "spouse-member", "quick-add", "delete"]);
+defineEmits(["edit", "manage-relation", "spouse-member", "quick-add", "delete"]);
 </script>
 
 <style>
@@ -30,7 +50,7 @@ defineEmits(["edit", "spouse-member", "quick-add", "delete"]);
   border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
   padding: 4px 0;
-  min-width: 130px;
+  min-width: 140px;
   backdrop-filter: blur(8px);
 }
 .ft-ctx-item {

@@ -1,352 +1,526 @@
 <template>
-  <div class="landing">
-    <!-- 顶部导航 -->
-    <header class="nav">
-      <span class="nav-brand">
+  <div ref="landingRef" class="landing" @scroll="onLandingScroll">
+    <header class="nav" :class="{ 'nav--solid': pastHero }">
+      <a class="nav-brand" href="/" @click.prevent="scrollToTop">
         <LogoIcon class="nav-logo" aria-hidden="true" />
-        根脉
-      </span>
+        <span>根脉</span>
+      </a>
       <a class="nav-enter" href="/app">进入应用</a>
     </header>
 
-    <!-- Hero -->
-    <section class="hero">
-      <div class="container hero-inner">
-        <div class="hero-text">
-          <div class="hero-brand">
-            <LogoIcon class="hero-logo" aria-hidden="true" />
-            <span class="hero-brand-name">根脉</span>
-          </div>
-          <h1 class="hero-title">记录家族传承<br>连接血脉情缘</h1>
-          <p class="hero-desc">
-            在线家族族谱管理工具，支持可视化展示、关系称呼自动推导、云端同步与只读分享。
-          </p>
-          <a class="btn-cta" href="/app">立即开始</a>
+    <!-- 首屏：全幅族谱 + 品牌锚点 -->
+    <section id="hero" class="hero">
+      <div class="hero-stage" aria-hidden="true">
+        <div class="hero-photo" />
+        <div class="hero-veil" />
+      </div>
+
+      <div class="hero-copy">
+        <div class="hero-brand">
+          <LogoIcon class="hero-logo" aria-hidden="true" />
+          <h1 class="hero-name">根脉</h1>
         </div>
-        <div class="hero-screenshot">
-          <img src="/screenshot.png" alt="根脉应用截图" />
+        <p class="hero-line">把家族关系，画成一眼能懂的树。</p>
+        <p class="hero-desc">可视化族谱 · 称呼自动推导 · 云同步与只读分享</p>
+        <a class="btn-cta" href="/app">立即开始</a>
+      </div>
+
+      <button class="hero-scroll" type="button" @click="scrollToShowcase">
+        <span>继续了解</span>
+        <i />
+      </button>
+    </section>
+
+    <!-- 第二屏：产品能力用真实族谱图说话 -->
+    <section id="showcase" class="showcase">
+      <div class="showcase-inner">
+        <div class="showcase-head">
+          <h2 class="showcase-title">族谱不只是名单，是可推导的亲缘</h2>
+          <button type="button" class="back-top-inline" @click="scrollToTop">
+            ↑ 回到首页
+          </button>
         </div>
+        <p class="showcase-lead">
+          以唐太宗近支为例：四辈人、兄弟姻亲与堂亲同屏可见。滚入后自动演示，也可点「重播」。
+        </p>
+
+        <FeatureDemo
+          title="称呼自动推导"
+          desc="从未选中的全树开始，点选李显为本人后，树上即时出现曾祖父、爷爷、爸爸等称呼，再放大到本人附近。"
+          alt="以李显为本人的四代族谱称呼示意"
+          base-src="/screenshot.png"
+          result-src="/screenshot-kinship.png"
+          :focus-x="58"
+          :focus-y="82"
+          :zoom="1.9"
+          reveal-label="1. 点选李显，称呼出现"
+          focus-label="2. 放大聚焦本人"
+        />
+
+        <FeatureDemo
+          title="旁系与姻亲"
+          desc="同样从未选中全树开始，改以李承宗为本人，旁系姻亲称呼随之重算，再放大到其分支。"
+          alt="以李承宗为本人的旁系姻亲示意"
+          base-src="/screenshot.png"
+          result-src="/screenshot-branch.png"
+          :focus-x="18"
+          :focus-y="56"
+          :zoom="1.85"
+          reveal-label="1. 点选李承宗，称呼重算"
+          focus-label="2. 放大旁系分支"
+          rtl
+        />
+
+        <p class="showcase-note">
+          示意图取材唐太宗家族一支，并非完整帝系；人物头像为公有领域历史画像或示意画像，仅供演示。
+        </p>
       </div>
     </section>
 
-    <!-- 功能亮点 -->
-    <section class="features">
-      <div class="container">
-        <div class="feature-grid">
-          <div class="feature-card" v-for="f in features" :key="f.title">
-            <div class="feature-icon" v-html="f.svg"></div>
-            <h3>{{ f.title }}</h3>
-            <p>{{ f.desc }}</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Footer -->
     <footer class="footer">
-      <div class="container footer-inner">
+      <div class="footer-inner">
         <span>Copyright © {{ year }} · Carson · 根脉</span>
-        <span class="beian">
-          <!-- ICP 备案号申请后填入 -->
-          <!-- <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
-            ICP 备案申请中
-          </a> -->
-          <!-- 公安备案申请后解除注释并填入真实号码
-          <a href="http://www.beian.gov.cn/" target="_blank" rel="noopener noreferrer">
-            <img src="/police-beian.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:4px">
-            沪公网安备 XXXXXXXXXX 号
-          </a>
-          -->
-        </span>
+        <span class="beian" />
       </div>
     </footer>
+
+    <button
+      v-show="pastHero"
+      type="button"
+      class="fab-top"
+      @click="scrollToTop"
+    >
+      ↑ 回顶
+    </button>
   </div>
 </template>
 
 <script setup>
-import LogoIcon from '@/assets/logo.svg?component';
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import FeatureDemo from '../components/landing/FeatureDemo.vue'
+import LogoIcon from '@/assets/logo.svg?component'
 
 const year = new Date().getFullYear()
+const landingRef = ref(null)
+const pastHero = ref(false)
 
-const features = [
-  {
-    title: '族谱可视化',
-    desc: '树形布局直观展示成员与关系层级，支持缩放、拖拽与聚焦定位。',
-    svg: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="4" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/>
-      <line x1="12" y1="6" x2="12" y2="11"/>
-      <line x1="12" y1="11" x2="5" y2="17"/>
-      <line x1="12" y1="11" x2="19" y2="17"/>
-    </svg>`,
-  },
-  {
-    title: '称呼自动推导',
-    desc: '基于关系路径自动计算中文称呼，覆盖继亲、堂表、姻亲等复杂场景。',
-    svg: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-    </svg>`,
-  },
-  {
-    title: '云同步与分享',
-    desc: '数据云端实时同步，支持生成只读分享链接，让家人随时查阅。',
-    svg: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
-      <path d="M9 18H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>
-    </svg>`,
-  },
-]
+function scrollToShowcase() {
+  const root = landingRef.value
+  const target = root?.querySelector('#showcase')
+  target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function scrollToTop() {
+  landingRef.value?.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+function onLandingScroll() {
+  const top = landingRef.value?.scrollTop ?? 0
+  pastHero.value = top > window.innerHeight * 0.55
+}
+
+onMounted(() => {
+  onLandingScroll()
+  // 路由再次进入首页时确保从顶部开始
+  landingRef.value?.scrollTo({ top: 0 })
+})
+
+onBeforeUnmount(() => {
+  pastHero.value = false
+})
 </script>
 
 <style scoped>
-/* ───────── 门户页专用颜色（与 Logo 同色系，不影响应用内配色） ───────── */
 .landing {
-  --lp-green:        #53825c;
-  --lp-green-dark:   #3f6647;
-  --lp-green-deeper: #2d4c34;
-  --lp-green-light:  #659e6f;
-}
+  --ink: #1a2e22;
+  --ink-soft: #2d4a38;
+  --moss: #3f6b4d;
+  --paper: #e8efe9;
 
-/* ───────── 基础容器 ───────── */
-.landing {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--gm-canvas);
-  color: var(--gm-text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    'Noto Sans', sans-serif;
-  overflow-y: auto;
+  height: 100%;
   overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
 }
 
-.container {
-  max-width: 1100px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 0 32px;
-}
-
-/* ───────── 导航 ───────── */
+/* ── Nav ── */
 .nav {
-  position: sticky;
-  top: 0;
-  z-index: 100;
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 40px;
-  height: 60px;
-  background: rgba(244, 240, 232, 0.9);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--gm-border);
+  padding: 18px 36px;
+  background: linear-gradient(to bottom, rgba(14, 28, 20, 0.55), transparent);
+  pointer-events: none;
+  transition: background 0.25s ease, backdrop-filter 0.25s ease;
+}
+.nav--solid {
+  background: rgba(12, 24, 18, 0.88);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(232, 239, 233, 0.08);
+}
+.nav > * {
+  pointer-events: auto;
 }
 
 .nav-brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 20px;
+  color: rgba(255, 255, 255, 0.92);
+  text-decoration: none;
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 18px;
   font-weight: 700;
-  color: var(--lp-green);
-  letter-spacing: 2px;
+  letter-spacing: 0.28em;
+  cursor: pointer;
 }
-
 .nav-logo {
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  color: var(--lp-green);
+  width: 22px;
+  height: 22px;
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .nav-enter {
-  padding: 7px 20px;
-  background: var(--lp-green);
+  padding: 8px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
   color: #fff;
-  border-radius: 6px;
   text-decoration: none;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
-  transition: background 0.2s;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(8px);
+  background: rgba(255, 255, 255, 0.08);
+  transition: background 0.2s, border-color 0.2s;
 }
 .nav-enter:hover {
-  background: var(--lp-green-dark);
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.55);
 }
 
-/* ───────── Hero ───────── */
+/* ── Hero ── */
 .hero {
-  background: linear-gradient(135deg, var(--lp-green-deeper) 0%, var(--lp-green-dark) 50%, var(--lp-green) 100%);
-  padding: 72px 0 64px;
-  flex-shrink: 0;
-}
-
-.hero-inner {
+  position: relative;
+  min-height: 100%;
+  min-height: 100dvh;
   display: flex;
-  align-items: center;
-  gap: 56px;
+  align-items: flex-end;
+  padding: 0 36px 72px;
+  overflow: hidden;
 }
 
-.hero-text {
-  flex: 0 0 420px;
+.hero-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.hero-photo {
+  position: absolute;
+  inset: -3%;
+  background-image: url('/screenshot.png');
+  background-position: 58% 40%;
+  background-size: cover;
+  background-repeat: no-repeat;
+  filter: saturate(0.92) contrast(1.02);
+  animation: hero-drift 28s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.hero-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(105deg, rgba(10, 20, 15, 0.9) 0%, rgba(10, 20, 15, 0.62) 28%, rgba(10, 20, 15, 0.18) 52%, rgba(10, 20, 15, 0.08) 72%, rgba(10, 20, 15, 0.28) 100%),
+    linear-gradient(0deg, rgba(10, 20, 15, 0.72) 0%, rgba(10, 20, 15, 0.12) 38%, rgba(10, 20, 15, 0.2) 100%);
+}
+
+.hero-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 560px;
+  animation: hero-rise 0.9s ease-out both;
 }
 
 .hero-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
+  gap: 14px;
+  margin-bottom: 22px;
 }
 
 .hero-logo {
-  width: 52px;
-  height: 52px;
-  flex-shrink: 0;
-  color: rgba(255, 255, 255, 0.92);
+  width: 56px;
+  height: 56px;
+  color: #f3f7f4;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.35));
+  animation: logo-breathe 4.8s ease-in-out infinite;
 }
 
-.hero-brand-name {
-  font-size: 36px;
-  font-weight: 800;
-  color: #fff;
-  letter-spacing: 4px;
-}
-
-.hero-title {
-  font-size: 40px;
+.hero-name {
+  margin: 0;
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: clamp(52px, 8vw, 84px);
   font-weight: 700;
+  letter-spacing: 0.22em;
+  line-height: 1;
   color: #fff;
-  line-height: 1.3;
-  margin-bottom: 20px;
-  letter-spacing: 1px;
+  text-indent: 0.08em;
+}
+
+.hero-line {
+  margin: 0 0 14px;
+  font-size: clamp(20px, 2.6vw, 28px);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.94);
 }
 
 .hero-desc {
-  font-size: 16px;
-  color: rgba(255, 255, 255, 0.82);
-  line-height: 1.8;
-  margin-bottom: 32px;
+  margin: 0 0 34px;
+  font-size: 15px;
+  line-height: 1.7;
+  letter-spacing: 0.08em;
+  color: rgba(232, 239, 233, 0.72);
 }
 
 .btn-cta {
-  display: inline-block;
-  padding: 12px 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 148px;
+  padding: 14px 34px;
+  border-radius: 999px;
   background: #fff;
-  color: var(--lp-green);
-  border-radius: 8px;
-  font-size: 16px;
-  font-weight: 600;
+  color: var(--ink-soft);
   text-decoration: none;
-  transition: box-shadow 0.2s, transform 0.15s;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 .btn-cta:hover {
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34);
+  background: #f7fbf8;
 }
 
-.hero-screenshot {
-  flex: 1;
-  min-width: 0;
-}
-.hero-screenshot img {
-  width: 100%;
-  border-radius: 10px;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.35);
-  transform: rotate(1.5deg);
-  display: block;
-}
-
-/* ───────── 功能亮点 ───────── */
-.features {
-  padding: 72px 0;
-  background: var(--gm-card);
-  flex: 1;
-}
-
-.feature-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 28px;
-}
-
-.feature-card {
-  background: var(--gm-canvas);
-  border: 1px solid var(--gm-border);
-  border-radius: 12px;
-  padding: 32px 28px;
-  text-align: center;
-  transition: box-shadow 0.2s;
-}
-.feature-card:hover {
-  box-shadow: var(--gm-shadow-md);
-}
-
-.feature-icon {
-  color: var(--lp-green);
-  margin-bottom: 16px;
+.hero-scroll {
+  position: absolute;
+  right: 36px;
+  bottom: 28px;
+  z-index: 1;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  cursor: pointer;
+  animation: hero-rise 1.1s 0.25s ease-out both;
+}
+.hero-scroll:hover {
+  color: rgba(255, 255, 255, 0.88);
+}
+.hero-scroll i {
+  width: 1px;
+  height: 28px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.55), transparent);
+  animation: scroll-pulse 1.8s ease-in-out infinite;
 }
 
-.feature-card h3 {
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--gm-text-primary);
-  margin-bottom: 10px;
+/* ── Showcase ── */
+.showcase {
+  position: relative;
+  background:
+    radial-gradient(ellipse 70% 50% at 80% 0%, rgba(90, 143, 104, 0.16), transparent 55%),
+    linear-gradient(180deg, #13261c 0%, #0f1c15 100%);
+  padding: 96px 36px 108px;
 }
 
-.feature-card p {
-  font-size: 14px;
-  color: var(--gm-text-muted);
-  line-height: 1.75;
+.showcase-inner {
+  max-width: 1040px;
+  margin: 0 auto;
 }
 
-/* ───────── Footer ───────── */
-.footer {
-  background: #2a3240;
-  padding: 20px 0;
+.showcase-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.showcase-title {
+  margin: 0;
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: clamp(26px, 3.4vw, 36px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #f2f7f3;
+}
+
+.back-top-inline {
   flex-shrink: 0;
+  margin-top: 6px;
+  border: 1px solid rgba(232, 239, 233, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(232, 239, 233, 0.78);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+.back-top-inline:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(232, 239, 233, 0.4);
+  color: #fff;
+}
+
+.showcase-lead {
+  margin: 0 0 56px;
+  max-width: 36em;
+  font-size: 16px;
+  line-height: 1.8;
+  color: rgba(232, 239, 233, 0.68);
+}
+
+.showcase-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgba(232, 239, 233, 0.38);
+}
+
+/* ── Footer ── */
+.footer {
+  background: #0b1510;
+  padding: 22px 36px;
+  border-top: 1px solid rgba(232, 239, 233, 0.08);
 }
 
 .footer-inner {
+  max-width: 1040px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: rgba(232, 239, 233, 0.42);
+}
+
+.fab-top {
+  position: fixed;
+  right: 22px;
+  bottom: 24px;
+  z-index: 30;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(18, 34, 26, 0.88);
+  color: #fff;
+  border-radius: 999px;
+  padding: 10px 16px;
+  font: inherit;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  transition: background 0.2s, transform 0.2s;
+}
+.fab-top:hover {
+  background: rgba(28, 52, 38, 0.95);
+  transform: translateY(-1px);
 }
 
-.beian a {
-  color: rgba(255, 255, 255, 0.5);
-  text-decoration: none;
-  margin-left: 16px;
-  transition: color 0.15s;
-}
-.beian a:hover {
-  color: rgba(255, 255, 255, 0.8);
+/* ── Motion ── */
+@keyframes hero-drift {
+  from { transform: scale(1.04) translate3d(0, 0, 0); }
+  to { transform: scale(1.1) translate3d(-1.4%, -0.8%, 0); }
 }
 
-/* ───────── 响应式 ───────── */
-@media (max-width: 768px) {
-  .hero-inner {
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes logo-breathe {
+  0%, 100% { transform: translateY(0); opacity: 0.96; }
+  50% { transform: translateY(-2px); opacity: 1; }
+}
+
+@keyframes scroll-pulse {
+  0%, 100% { opacity: 0.35; transform: scaleY(0.85); transform-origin: top; }
+  50% { opacity: 0.9; transform: scaleY(1); transform-origin: top; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-photo,
+  .hero-logo,
+  .hero-scroll i,
+  .hero-copy,
+  .hero-scroll {
+    animation: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .nav {
+    padding: 14px 20px;
+  }
+  .hero {
+    padding: 0 20px 64px;
+  }
+  .hero-veil {
+    background:
+      linear-gradient(180deg, rgba(10, 20, 15, 0.28) 0%, rgba(10, 20, 15, 0.45) 40%, rgba(10, 20, 15, 0.9) 100%),
+      linear-gradient(90deg, rgba(10, 20, 15, 0.35), rgba(10, 20, 15, 0.08));
+  }
+  .hero-photo {
+    background-position: center 36%;
+  }
+  .hero-name {
+    letter-spacing: 0.16em;
+  }
+  .hero-scroll {
+    display: none;
+  }
+  .showcase {
+    padding: 72px 20px 88px;
+  }
+  .showcase-head {
     flex-direction: column;
-    gap: 36px;
+    align-items: flex-start;
   }
-  .hero-text {
-    flex: none;
-  }
-  .hero-title {
-    font-size: 28px;
-  }
-  .feature-grid {
-    grid-template-columns: 1fr;
+  .footer {
+    padding: 20px;
   }
   .footer-inner {
     flex-direction: column;
-    gap: 8px;
     text-align: center;
-  }
-  .beian a {
-    margin: 0 8px;
   }
 }
 </style>

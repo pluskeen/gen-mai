@@ -86,6 +86,12 @@
               <el-option label="养子" :value="RelationType.ADOPTED_SON" />
               <el-option label="养女" :value="RelationType.ADOPTED_DAUGHTER" />
             </el-option-group>
+            <el-option-group v-if="!isSpouseMember" label="同辈（无共同父母时）">
+              <el-option label="哥哥" :value="RelationType.ELDER_BROTHER" />
+              <el-option label="弟弟" :value="RelationType.YOUNGER_BROTHER" />
+              <el-option label="姐姐" :value="RelationType.ELDER_SISTER" />
+              <el-option label="妹妹" :value="RelationType.YOUNGER_SISTER" />
+            </el-option-group>
             <el-option-group v-if="!isSpouseMember" label="配偶">
               <el-option label="配偶" :value="RelationType.SPOUSE" />
               <el-option label="前配偶" :value="RelationType.DIVORCED" />
@@ -130,9 +136,10 @@
 </template>
 
 <script setup>
+import { Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { computed, ref } from 'vue'
-import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, Gender, RelationType, SPOUSE_TYPES } from '../config/relationTypes'
+import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, Gender, RELATION_TYPE_LABEL, RelationType, SIBLING_TYPES, SPOUSE_TYPES } from '../config/relationTypes'
 import { useTreeStore } from '../stores/treeStore'
 import { isSpousePerspective } from '../utils/kinshipCalculatorV3/perspectiveResolver.js'
 
@@ -226,22 +233,7 @@ function getRelatedMember(relation) {
 }
 
 function getRelationTypeText(type) {
-  const typeMap = {
-    [RelationType.FATHER]:          '爸爸',
-    [RelationType.MOTHER]:          '妈妈',
-    [RelationType.SON]:             '儿子',
-    [RelationType.DAUGHTER]:        '女儿',
-    [RelationType.ADOPTED_SON]:     '养子',
-    [RelationType.ADOPTED_DAUGHTER]:'养女',
-    [RelationType.ELDER_BROTHER]:   '哥哥',
-    [RelationType.YOUNGER_BROTHER]: '弟弟',
-    [RelationType.ELDER_SISTER]:    '姐姐',
-    [RelationType.YOUNGER_SISTER]:  '妹妹',
-    [RelationType.SPOUSE]:          '配偶',
-    [RelationType.DIVORCED]:        '前配偶',
-    [RelationType.REMARRIED]:       '再婚配偶',
-  }
-  return typeMap[type] || type
+  return RELATION_TYPE_LABEL[type] || type
 }
 
 function inverseRelationType(type, otherMember) {
@@ -314,6 +306,44 @@ async function addRelation() {
   if (newRelation.value.relationType === RelationType.FATHER && hasDirectParentRelation(props.member.id, RelationType.FATHER)) {
     ElMessage.warning('该成员已存在爸爸关系，请先删除后再调整')
     return
+  }
+
+  if (ACTIVE_SPOUSE_TYPES.has(newRelation.value.relationType)) {
+    const selfHasActive = spouseRelations.value.some(r => ACTIVE_SPOUSE_TYPES.has(r.relationType))
+    if (selfHasActive) {
+      ElMessage.error('已有存续婚姻，请先将现有婚姻标为离婚后再添加')
+      return
+    }
+    const otherId = newRelation.value.relatedId
+    const otherHasActive = treeStore.relationships.some(
+      r => ACTIVE_SPOUSE_TYPES.has(r.relationType) &&
+           (r.memberId === otherId || r.relatedId === otherId)
+    )
+    if (otherHasActive) {
+      const otherName = treeStore.memberMap.get(otherId)?.name ?? '对方'
+      ElMessage.error(`「${otherName}」已有存续婚姻，不允许再添加存续婚姻`)
+      return
+    }
+  }
+
+  if (SIBLING_TYPES.has(newRelation.value.relationType)) {
+    const other = treeStore.memberMap.get(newRelation.value.relatedId)
+    const expectMale = newRelation.value.relationType === RelationType.ELDER_BROTHER
+      || newRelation.value.relationType === RelationType.YOUNGER_BROTHER
+    if (expectMale && other?.gender !== Gender.MALE) {
+      ElMessage.warning('哥哥/弟弟只能关联男性成员')
+      return
+    }
+    if (!expectMale && other?.gender !== Gender.FEMALE) {
+      ElMessage.warning('姐姐/妹妹只能关联女性成员')
+      return
+    }
+    const selfParents = treeStore.listParentIdsFor(props.member.id)
+    const otherParents = treeStore.listParentIdsFor(newRelation.value.relatedId)
+    if (selfParents.length === 0 && otherParents.length === 0) {
+      ElMessage.error('双方都没有父母记录，无法放入族谱树。请先添加父母。')
+      return
+    }
   }
 
   // 检查是否已存在相同关系

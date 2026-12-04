@@ -39,9 +39,8 @@
               </span>
               <div class="item-actions">
                 <button
-                  v-if="authStore.isLoggedIn"
                   class="act-btn"
-                  title="分享只读链接"
+                  :title="authStore.isLoggedIn ? '分享只读链接' : '登录后可分享只读链接'"
                   @click.stop="openShareDialog(tree.id, tree.name)"
                 >
                   <el-icon><Share /></el-icon>
@@ -258,6 +257,10 @@ const sharingTreeId = ref(null);
 const sharingTreeName = ref("");
 
 function openShareDialog(treeId, treeName) {
+  if (!authStore.isLoggedIn) {
+    ElMessage.info("登录后可分享只读链接");
+    return;
+  }
   // 空族谱无需分享
   try {
     const raw = localStorage.getItem(`zu_pu_tree_${treeId}`);
@@ -461,11 +464,8 @@ async function handleImport(e) {
 .item-actions {
   display: flex;
   gap: 2px;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.tree-item:hover .item-actions {
   opacity: 1;
+  flex-shrink: 0;
 }
 
 .act-btn {
