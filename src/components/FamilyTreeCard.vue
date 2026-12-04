@@ -38,24 +38,27 @@
       <span v-else class="ft-avatar-text">{{ card.name?.charAt(0) }}</span>
     </div>
     <div class="ft-card-name">{{ card.name }}</div>
-    <div v-if="card.isCurrent" class="ft-card-kinship">本人</div>
-    <div v-else-if="kinshipEntry?.title" class="ft-card-kinship">
-      <div v-for="(t, i) in kinshipEntry.title.split(' / ')" :key="i">{{ t }}</div>
-    </div>
-    <div
-      v-else-if="isKinshipLoading && kinshipEntry == null"
-      class="ft-card-kinship ft-card-kinship--loading"
-    >
-      <span class="ft-kinship-dot" /><span class="ft-kinship-dot" /><span class="ft-kinship-dot" />
-    </div>
-    <div
-      v-else-if="kinshipEntry"
-      class="ft-card-kinship ft-card-kinship--unknown"
-      :title="kinshipHint(kinshipEntry)"
-    >—</div>
-    <!-- 角标 -->
+    <template v-if="chrome !== 'minimal'">
+      <div v-if="card.isCurrent" class="ft-card-kinship">本人</div>
+      <div v-else-if="kinshipEntry?.title" class="ft-card-kinship">
+        <div v-for="(t, i) in kinshipEntry.title.split(' / ')" :key="i">{{ t }}</div>
+      </div>
+      <div
+        v-else-if="isKinshipLoading && kinshipEntry == null"
+        class="ft-card-kinship ft-card-kinship--loading"
+      >
+        <span class="ft-kinship-dot" /><span class="ft-kinship-dot" /><span class="ft-kinship-dot" />
+      </div>
+      <div
+        v-else-if="kinshipEntry"
+        class="ft-card-kinship ft-card-kinship--unknown"
+        :title="kinshipHint(kinshipEntry)"
+      >—</div>
+    </template>
+    <div v-else-if="card.isCurrent" class="ft-card-kinship">本人</div>
+    <!-- 角标：精简模式隐藏婚次，保留本人印 / 领 / 故 -->
     <div v-if="card.isCurrent" class="ft-seal" title="本人">本</div>
-    <div v-if="card.spouseBadge" class="ft-badge ft-badge-marriage">{{ card.spouseBadge }}</div>
+    <div v-if="card.spouseBadge && chrome !== 'minimal'" class="ft-badge ft-badge-marriage">{{ card.spouseBadge }}</div>
     <div v-if="card.isAdopted" class="ft-badge ft-badge-adopted">领</div>
     <div
       v-if="card.isDeceased"
@@ -75,6 +78,7 @@ const props = defineProps({
   isPathNode: { type: Boolean, default: false },
   kinshipEntry: { type: Object, default: null },
   isKinshipLoading: { type: Boolean, default: false },
+  chrome: { type: String, default: "full" },
 });
 const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
 
@@ -147,8 +151,8 @@ onBeforeUnmount(clearPress);
 /* ── 成员卡片（宣纸底 + 左侧性别色条） ── */
 .ft-card {
   position: relative;
-  width: 88px;
-  height: 120px;
+  width: var(--card-w, 88px);
+  height: var(--card-h, 120px);
   border-radius: 8px;
   background: var(--card-fill, var(--gm-paper, #f3eee4));
   /* 性别色直接作为左边框，避免 ::before 色条与边框在缩放时错位 */

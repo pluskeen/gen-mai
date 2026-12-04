@@ -7,6 +7,9 @@
     align-center
   >
     <div class="poster-dialog-body">
+      <p class="poster-hint">
+        当前画布样式将原样导出，海报效果建议先切到「海报族谱」。
+      </p>
       <div class="poster-config-row">
         <span class="poster-cfg-label">分辨率</span>
         <el-radio-group v-model="resolution" size="small">
@@ -60,6 +63,16 @@ function handleConfirm() {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.poster-hint {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(200, 196, 188, 0.7);
+  background: rgba(249, 244, 234, 0.9);
+  color: var(--gm-text-secondary, #5c574f);
+  font-size: 12px;
+  line-height: 1.55;
 }
 .poster-config-row {
   display: flex;

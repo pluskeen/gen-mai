@@ -1,4 +1,4 @@
-import { CHILD_TYPES, PARENT_FIRST_TYPES } from "../../config/relationTypes";
+import { ADOPTED_TYPES, CHILD_TYPES, PARENT_FIRST_TYPES } from "../../config/relationTypes";
 
 export function collectUnitLinks(layoutUnits, relationships) {
   const unitMap = new Map(layoutUnits.map((u) => [u.id, u]));
@@ -29,7 +29,14 @@ export function collectUnitLinks(layoutUnits, relationships) {
     if (!sourceId || !targetId || sourceId === targetId) continue;
 
     const key = `${sourceId}->${targetId}`;
-    if (dedup.has(key)) continue;
+    if (dedup.has(key)) {
+      // 同单元对若另有收养关系，升级为收养（供关系着色）
+      const existing = links.find((l) => l.key === key);
+      if (existing && ADOPTED_TYPES.has(r.relationType)) {
+        existing.relationType = r.relationType;
+      }
+      continue;
+    }
     dedup.add(key);
 
     links.push({

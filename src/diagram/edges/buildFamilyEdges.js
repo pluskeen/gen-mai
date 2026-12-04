@@ -1,5 +1,6 @@
 import { EdgeStyle } from "../../config/edgeStyles";
 import { ADOPTED_TYPES } from "../../config/relationTypes";
+import { EdgeTheme } from "../../config/viewSchemes";
 import { collectUnitLinks } from "./unitAdjacency";
 import { routeCurve } from "./routers/curve";
 import { computeBusCoord, routeElbow } from "./routers/elbow";
@@ -44,11 +45,42 @@ function buildBusCoordsBySource(links, unitMap, layoutMode, edgeStyle) {
   return busBySource;
 }
 
+function paintEdge(isAdopted, edgeTheme) {
+  if (isAdopted) {
+    return {
+      stroke: "var(--gm-relation, #5f7d72)",
+      softStroke: "rgba(95, 125, 114, 0.28)",
+      markerId: "arr-adopted",
+      dash: "5 3",
+    };
+  }
+
+  if (edgeTheme === EdgeTheme.RELATION) {
+    // 血亲：偏墨赭，与收养青绿、婚姻短线青灰拉开
+    return {
+      stroke: "var(--gm-path, #9a6b3f)",
+      softStroke: "var(--gm-path-soft, rgba(154, 107, 63, 0.2))",
+      markerId: "arr-blood",
+      dash: undefined,
+    };
+  }
+
+  return {
+    stroke: "var(--gm-ink-line, #8a939c)",
+    softStroke: "var(--gm-ink-line-soft, #a8b0b8)",
+    markerId: "arr",
+    dash: undefined,
+  };
+}
+
 export function buildFamilyEdges({
   layoutUnits,
   relationships,
   layoutMode,
   edgeStyle = EdgeStyle.AUTO,
+  edgeTheme = EdgeTheme.INK,
+  edgeWidth = 1.2,
+  softWidth = 3.2,
   highlightedEdgeKeys = null,
 }) {
   if (!layoutUnits?.length) return [];
@@ -65,20 +97,19 @@ export function buildFamilyEdges({
       const isAdopted = ADOPTED_TYPES.has(link.relationType);
       const isHighlighted = highlightedEdgeKeys ? highlightedEdgeKeys.has(link.key) : false;
       const busCoord = busBySource.get(link.sourceId) ?? null;
+      const paint = paintEdge(isAdopted, edgeTheme);
 
       return {
         id: link.id,
         key: link.key,
         d: routePath(source, target, layoutMode, edgeStyle, busCoord),
-        stroke: isAdopted ? "var(--gm-relation, #5f7d72)" : "var(--gm-ink-line, #8a939c)",
-        softStroke: isAdopted
-          ? "rgba(95, 125, 114, 0.28)"
-          : "var(--gm-ink-line-soft, #a8b0b8)",
-        width: 1.2,
-        softWidth: 3.2,
-        dash: isAdopted ? "5 3" : undefined,
+        stroke: paint.stroke,
+        softStroke: paint.softStroke,
+        width: edgeWidth,
+        softWidth,
+        dash: paint.dash,
         arrow: true,
-        markerId: isAdopted ? "arr-adopted" : "arr",
+        markerId: paint.markerId,
         isHighlighted,
       };
     })

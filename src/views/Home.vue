@@ -11,8 +11,11 @@
       :current-member="treeStore.currentMember"
       :select-mode="selectMode && !focusMode"
       :selected-ids="selectedIds"
-      :layout-mode="layoutStore.layoutMode"
-      :edge-style="edgeStore.edgeStyle"
+      :layout-mode="viewSchemeStore.currentScheme.layoutMode"
+      :edge-style="viewSchemeStore.currentScheme.edgeStyle"
+      :density="viewSchemeStore.currentScheme.density"
+      :edge-theme="viewSchemeStore.currentScheme.edgeTheme"
+      :chrome="viewSchemeStore.currentScheme.chrome"
       :kinship-mode="treeStore.kinshipMode"
       @member-click="handleMemberClick"
       @edit-member="openEditDialog"
@@ -140,16 +143,14 @@ import { useSelectMode } from '../composables/useSelectMode'
 import { exportPosterPng } from '../services/exportRenderService'
 import { migrateLegacyFamilyData } from '../services/legacyMigration'
 import { useAuthStore } from '../stores/authStore'
-import { useEdgeStore } from '../stores/edgeStore'
-import { useLayoutStore } from '../stores/layoutStore'
 import { useTreeListStore } from '../stores/treeListStore'
 import { useTreeStore } from '../stores/treeStore'
+import { useViewSchemeStore } from '../stores/viewSchemeStore'
 
 const treeStore    = useTreeStore()
 const treeListStore  = useTreeListStore()
 const authStore      = useAuthStore()
-const layoutStore    = useLayoutStore()
-const edgeStore      = useEdgeStore()
+const viewSchemeStore = useViewSchemeStore()
 const familyTreeRef  = ref(null)
 const showHistory    = ref(false)
 /** 专注看图：隐藏浮动控件，只留画布与右下角退出按钮 */

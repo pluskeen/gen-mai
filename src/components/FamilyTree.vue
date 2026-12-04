@@ -2,7 +2,16 @@
   <div
     ref="containerRef"
     class="ft-wrap"
-    :class="`layout-${props.layoutMode}`"
+    :class="[
+      `layout-${props.layoutMode}`,
+      `density-${props.density}`,
+      `theme-${props.edgeTheme}`,
+      `chrome-${props.chrome}`,
+    ]"
+    :style="{
+      '--card-w': metrics.cardW + 'px',
+      '--card-h': metrics.cardH + 'px',
+    }"
     @wheel.prevent="onWheel"
     @mousedown="onPanStart"
     @mousemove="onPanMove"
@@ -24,10 +33,13 @@
             top: u.y + 'px',
             width: u.w + 'px',
             height: u.h + 'px',
+            padding: `${metrics.padY}px ${metrics.padX}px`,
+            '--spouse-gap': metrics.spouseGap + 'px',
+            '--marriage-y': marriageOffsetY + 'px',
           }"
         >
           <!-- 父母来源芯片（左上角） -->
-          <div v-if="u.parentChips?.length" class="ft-parent-chips">
+          <div v-if="u.parentChips?.length && props.chrome !== 'minimal'" class="ft-parent-chips">
             <div
               v-for="chip in u.parentChips"
               :key="chip.id"
@@ -60,6 +72,7 @@
               :is-path-node="!!(hoveredPathInfo && hoveredPathInfo.pathMemberIds.has(card.id) && !card.isCurrent)"
               :kinship-entry="kinshipTitles.get(card.id) ?? null"
               :is-kinship-loading="isKinshipLoading"
+              :chrome="props.chrome"
               @click="onCardClick"
               @contextmenu="onCardCtx"
               @hover="onCardHover"
@@ -93,25 +106,17 @@ import { useViewportPanZoom } from "../composables/useViewportPanZoom";
 import { DEFAULT_EDGE_STYLE } from "../config/edgeStyles";
 import { DEFAULT_LAYOUT_MODE } from "../config/layoutModes";
 import { PARENT_FIRST_TYPES } from "../config/relationTypes";
+import {
+  ChromeMode,
+  Density,
+  EdgeTheme,
+  getDensityMetrics,
+} from "../config/viewSchemes";
 import { buildFamilyLayout } from "../diagram";
 import { buildFamilyEdges, findHighlightedPath } from "../diagram/edges";
 import FamilyTreeCard from "./FamilyTreeCard.vue";
 import FamilyTreeContextMenu from "./FamilyTreeContextMenu.vue";
 import FamilyTreeEdges from "./FamilyTreeEdges.vue";
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-//  常量
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-const CARD_W = 88;
-const CARD_H = 120;
-const PAD_X = 6; // 单元左右内边距（框与卡片更贴）
-const PAD_Y = 6; // 单元上下内边距
-const H_GAP = 40; // 同层单元水平间距
-const V_GAP = 72; // 层间垂直间距
-/** 夫妻卡片横向间距（容纳婚姻短线） */
-const SPOUSE_GAP = 12;
-const UNIT_H = CARD_H + PAD_Y * 2;
-const CARD_METRICS = { cardW: CARD_W, cardH: CARD_H, padX: PAD_X, padY: PAD_Y, spouseGap: SPOUSE_GAP };
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  Props / Emits
@@ -125,8 +130,21 @@ const props = defineProps({
   selectedIds: { type: Set, default: () => new Set() },
   layoutMode: { type: String, default: DEFAULT_LAYOUT_MODE },
   edgeStyle: { type: String, default: DEFAULT_EDGE_STYLE },
+  density: { type: String, default: Density.DEFAULT },
+  edgeTheme: { type: String, default: EdgeTheme.INK },
+  chrome: { type: String, default: ChromeMode.FULL },
   kinshipMode: { type: String, default: "default" },
 });
+
+const metrics = computed(() => getDensityMetrics(props.density));
+const marriageOffsetY = computed(() => Math.round(metrics.value.cardH * (58 / 120)));
+const cardMetrics = computed(() => ({
+  cardW: metrics.value.cardW,
+  cardH: metrics.value.cardH,
+  padX: metrics.value.padX,
+  padY: metrics.value.padY,
+  spouseGap: metrics.value.spouseGap,
+}));
 const emit = defineEmits([
   "member-click",
   "edit-member",
@@ -183,9 +201,9 @@ watch(
   { immediate: true, deep: true },
 );
 
-// 切换纵/横布局后自动适应画布
+// 切换布局 / 疏密后自动适应画布
 watch(
-  () => props.layoutMode,
+  () => [props.layoutMode, props.density],
   () => {
     nextTick(() => {
       setTimeout(() => fitView(canvas.value), 50);
@@ -196,24 +214,25 @@ watch(
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  构建家庭单元 + 树结构 + 布局
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-const layoutUnits = computed(() =>
-  buildFamilyLayout({
+const layoutUnits = computed(() => {
+  const m = metrics.value;
+  return buildFamilyLayout({
     mode: props.layoutMode,
     members: props.members,
     relationships: props.relationships,
     currentMemberId: props.currentMember?.id ?? null,
     options: {
-      cardW: CARD_W,
-      cardH: CARD_H,
-      padX: PAD_X,
-      padY: PAD_Y,
-      siblingGap: H_GAP,
-      generationGap: V_GAP,
-      spouseGap: SPOUSE_GAP,
-      unitH: UNIT_H,
+      cardW: m.cardW,
+      cardH: m.cardH,
+      padX: m.padX,
+      padY: m.padY,
+      siblingGap: m.siblingGap,
+      generationGap: m.generationGap,
+      spouseGap: m.spouseGap,
+      unitH: m.cardH + m.padY * 2,
     },
-  }),
-);
+  });
+});
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  SVG 连线
@@ -265,11 +284,15 @@ function isMarriageLinkOnPath(prevCard, card) {
 }
 
 const svgEdges = computed(() => {
+  const m = metrics.value;
   return buildFamilyEdges({
     layoutUnits: layoutUnits.value,
     relationships: props.relationships,
     layoutMode: props.layoutMode,
     edgeStyle: props.edgeStyle,
+    edgeTheme: props.edgeTheme,
+    edgeWidth: m.edgeWidth,
+    softWidth: m.softWidth,
     highlightedEdgeKeys: hoveredPathInfo.value?.edgeKeys ?? null,
   });
 });
@@ -344,7 +367,7 @@ function fitViewWrapped() {
   fitView(canvas.value);
 }
 function focusMemberWrapped(memberId) {
-  focusMember(memberId, layoutUnits.value, canvas.value, CARD_METRICS);
+  focusMember(memberId, layoutUnits.value, canvas.value, cardMetrics.value);
 }
 
 function getExportTarget() {
@@ -399,7 +422,6 @@ defineExpose({
   align-items: flex-start;
   justify-content: center;
   gap: 0;
-  padding: 6px;
   box-sizing: border-box;
   border: 1px solid rgba(90, 80, 60, 0.18);
   border-radius: 10px;
@@ -407,11 +429,11 @@ defineExpose({
   overflow: visible;
 }
 
-/* 单元内配偶婚姻短线（宽度计入 SPOUSE_GAP） */
+/* 单元内配偶婚姻短线（宽度计入 spouseGap） */
 .ft-marriage-link {
-  width: 12px;
+  width: var(--spouse-gap, 12px);
   height: 2px;
-  margin-top: 58px; /* 约头像垂直中线 */
+  margin-top: var(--marriage-y, 58px);
   flex-shrink: 0;
   background: var(--gm-marriage-line, #5f7a86);
   border-radius: 1px;
@@ -421,6 +443,23 @@ defineExpose({
     background 0.15s,
     height 0.15s,
     box-shadow 0.15s;
+}
+
+.ft-wrap.theme-relation .ft-marriage-link {
+  height: 3px;
+  opacity: 1;
+  background: #3d6a78;
+  box-shadow: 0 0 0 1px rgba(61, 106, 120, 0.25);
+}
+.ft-wrap.theme-relation .ft-marriage-link.is-divorced {
+  background: transparent;
+  border-top-color: #3d6a78;
+  box-shadow: none;
+}
+.ft-wrap.chrome-minimal .ft-marriage-link {
+  opacity: 0.45;
+  height: 1.5px;
+  box-shadow: none;
 }
 .ft-marriage-link.is-divorced {
   background: transparent;

@@ -65,8 +65,11 @@
         :relationships="relationships"
         :current-member="currentMember"
         :readonly="true"
-        :layout-mode="layoutStore.layoutMode"
-        :edge-style="edgeStore.edgeStyle"
+        :layout-mode="viewSchemeStore.currentScheme.layoutMode"
+        :edge-style="viewSchemeStore.currentScheme.edgeStyle"
+        :density="viewSchemeStore.currentScheme.density"
+        :edge-theme="viewSchemeStore.currentScheme.edgeTheme"
+        :chrome="viewSchemeStore.currentScheme.chrome"
         :kinship-mode="treeStore.kinshipMode"
         @member-click="m => currentMember = m"
       />
@@ -92,14 +95,12 @@ import FamilyTree from '../components/FamilyTree.vue'
 import StatsPanel from '../components/panels/StatsPanel.vue'
 import ZoomControls from '../components/controls/ZoomControls.vue'
 import { getTreeByShareToken } from '../services/syncService'
-import { useEdgeStore } from '../stores/edgeStore'
 import { useTreeStore } from '../stores/treeStore'
-import { useLayoutStore } from '../stores/layoutStore'
+import { useViewSchemeStore } from '../stores/viewSchemeStore'
 
 const route = useRoute()
 const treeStore = useTreeStore()
-const layoutStore = useLayoutStore()
-const edgeStore = useEdgeStore()
+const viewSchemeStore = useViewSchemeStore()
 
 const state         = ref('loading')   // 'loading' | 'ready' | 'error' | 'expired' | 'password' | 'blocked'
 const treeName      = ref('')
