@@ -37,7 +37,17 @@ export function findHighlightedPath({
 
   if (fromUnitId === toUnitId) {
     if (hoveredMemberId === currentMemberId) return null;
-    return { edgeKeys: new Set(), pathMemberIds: new Set([hoveredMemberId]), pathNames: [] };
+    // 同单元（夫妻）：两端都入路径，便于婚姻短线高亮
+    const memberMap = new Map((members ?? []).map((m) => [m.id, m]));
+    const names = [
+      memberMap.get(currentMemberId)?.name,
+      memberMap.get(hoveredMemberId)?.name,
+    ].filter(Boolean);
+    return {
+      edgeKeys: new Set(),
+      pathMemberIds: new Set([currentMemberId, hoveredMemberId]),
+      pathNames: names,
+    };
   }
 
   const path = findUnitPath(fromUnitId, toUnitId, adj);
@@ -57,10 +67,10 @@ export function findHighlightedPath({
   const hoveredMember = memberMap.get(hoveredMemberId);
   if (hoveredMember) pathNames[pathNames.length - 1] = hoveredMember.name;
 
-  // 路径节点高亮：中间节点只亮主线成员（unitId === mainId），
-  // 目标节点单独加入（hover 的可能是配偶卡片）
+  // 路径节点：中间亮主线；首尾始终加入实际成员（含配偶），供婚姻短线判断
   const pathMemberIds = new Set();
   for (const unitId of path) pathMemberIds.add(unitId); // unitId === mainId
+  pathMemberIds.add(currentMemberId);
   pathMemberIds.add(hoveredMemberId);
 
   return { edgeKeys, pathMemberIds, pathNames };

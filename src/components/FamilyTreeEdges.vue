@@ -1,14 +1,15 @@
 <template>
   <svg class="ft-svg" :width="canvas.w" :height="canvas.h" :viewBox="`0 0 ${canvas.w} ${canvas.h}`">
     <defs>
-      <marker id="arr" markerWidth="10" markerHeight="8" refX="7" refY="4" markerUnits="userSpaceOnUse" orient="auto">
-        <circle cx="4" cy="4" r="2.5" fill="#8a939c" />
+      <!-- refX = cx：圆心对准线终点，避免线头冒出圆外；下移靠路由 END_INSET -->
+      <marker id="arr" markerWidth="10" markerHeight="8" refX="4" refY="4" markerUnits="userSpaceOnUse" orient="auto">
+        <circle cx="4" cy="4" r="2.75" fill="#8a939c" />
       </marker>
-      <marker id="arr-adopted" markerWidth="10" markerHeight="8" refX="7" refY="4" markerUnits="userSpaceOnUse" orient="auto">
-        <circle cx="4" cy="4" r="2.5" fill="#6a7d76" />
+      <marker id="arr-adopted" markerWidth="10" markerHeight="8" refX="4" refY="4" markerUnits="userSpaceOnUse" orient="auto">
+        <circle cx="4" cy="4" r="2.75" fill="#6a7d76" />
       </marker>
-      <marker id="arr-hl" markerWidth="10" markerHeight="8" refX="7" refY="4" markerUnits="userSpaceOnUse" orient="auto">
-        <circle cx="4" cy="4" r="2.5" fill="#9a6b3f" />
+      <marker id="arr-hl" markerWidth="10" markerHeight="8" refX="4" refY="4" markerUnits="userSpaceOnUse" orient="auto">
+        <circle cx="4" cy="4" r="2.75" fill="#9a6b3f" />
       </marker>
     </defs>
     <path
@@ -21,7 +22,7 @@
       :marker-end="e.arrow ? `url(#${e.isHighlighted ? 'arr-hl' : e.markerId || 'arr'})` : 'none'"
       :style="{ opacity: dimmed && !e.isHighlighted ? 0.22 : 1 }"
       fill="none"
-      stroke-linecap="round"
+      stroke-linecap="butt"
       stroke-linejoin="round"
     />
   </svg>

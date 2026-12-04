@@ -13,12 +13,13 @@ export function buildFamilyTreeLayout({
 
   const CARD_W = options.cardW ?? 88;
   const CARD_H = options.cardH ?? 120;
-  const PAD_X = options.padX ?? 10;
-  const PAD_Y = options.padY ?? 10;
-  const SPOUSE_GAP = options.spouseGap ?? 3;
+  const PAD_X = options.padX ?? 6;
+  const PAD_Y = options.padY ?? 6;
+  // 配偶间距需容纳单元内婚姻短线
+  const SPOUSE_GAP = options.spouseGap ?? 12;
   const UNIT_H = options.unitH ?? CARD_H + PAD_Y * 2;
-  const SIBLING_GAP = options.siblingGap ?? 50;
-  const GENERATION_GAP = options.generationGap ?? 90;
+  const SIBLING_GAP = options.siblingGap ?? 40;
+  const GENERATION_GAP = options.generationGap ?? 72;
 
   const isVertical = direction !== "horizontal";
 
@@ -71,6 +72,11 @@ export function buildFamilyTreeLayout({
     const bandStart = levelOffset.get(l);
     const centerOffset = (maxCrossByLevel.get(l) - crossSize(idx)) / 2;
     const spread = spreadPos.get(idx);
+    const cardCount = 1 + u.allSpouseEntries.length;
+    const coupleSpan = CARD_W * cardCount + SPOUSE_GAP * Math.max(0, cardCount - 1);
+    // 亲子线锚在整组卡片中心（夫妻中缝），避免多配偶时误从主成员单点出线
+    const coupleCX = PAD_X + coupleSpan / 2;
+    const coupleCY = PAD_Y + CARD_H / 2;
 
     return {
       id: u.mainId,
@@ -82,6 +88,8 @@ export function buildFamilyTreeLayout({
       parentChips: parentChipsByUnit[idx],
       mainCX: PAD_X + CARD_W / 2,
       mainCY: PAD_Y + CARD_H / 2,
+      coupleCX,
+      coupleCY,
     };
   });
 }

@@ -41,22 +41,32 @@
               <span class="ft-chip-name">{{ chip.name }}</span>
             </div>
           </div>
-          <!-- 成员卡片 -->
-          <FamilyTreeCard
-            v-for="card in u.cards"
-            :key="card.id"
-            :card="card"
-            :select-mode="selectMode"
-            :selected="selectedIds.has(card.id)"
-            :is-path-node="!!(hoveredPathInfo && hoveredPathInfo.pathMemberIds.has(card.id) && !card.isCurrent)"
-            :kinship-entry="kinshipTitles.get(card.id) ?? null"
-            :is-kinship-loading="isKinshipLoading"
-            @click="onCardClick"
-            @contextmenu="onCardCtx"
-            @hover="onCardHover"
-            @hover-end="onCardHoverEnd"
-            @toggle-select="(id) => emit('toggle-select', id)"
-          />
+          <!-- 成员卡片 + 配偶间婚姻短线 -->
+          <template v-for="(card, cardIdx) in u.cards" :key="card.id">
+            <div
+              v-if="cardIdx > 0"
+              class="ft-marriage-link"
+              :class="{
+                'is-divorced': card.isDivorced,
+                'is-path': isMarriageLinkOnPath(u.cards[cardIdx - 1], card),
+                'is-dimmed': !!hoveredPathInfo && !isMarriageLinkOnPath(u.cards[cardIdx - 1], card),
+              }"
+              :title="card.isDivorced ? '离异' : '配偶'"
+            />
+            <FamilyTreeCard
+              :card="card"
+              :select-mode="selectMode"
+              :selected="selectedIds.has(card.id)"
+              :is-path-node="!!(hoveredPathInfo && hoveredPathInfo.pathMemberIds.has(card.id) && !card.isCurrent)"
+              :kinship-entry="kinshipTitles.get(card.id) ?? null"
+              :is-kinship-loading="isKinshipLoading"
+              @click="onCardClick"
+              @contextmenu="onCardCtx"
+              @hover="onCardHover"
+              @hover-end="onCardHoverEnd"
+              @toggle-select="(id) => emit('toggle-select', id)"
+            />
+          </template>
         </div>
       </div>
     </div>
@@ -77,7 +87,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useKinshipTitles } from "../composables/useKinshipTitles";
 import { useViewportPanZoom } from "../composables/useViewportPanZoom";
 import { DEFAULT_EDGE_STYLE } from "../config/edgeStyles";
@@ -94,11 +104,12 @@ import FamilyTreeEdges from "./FamilyTreeEdges.vue";
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const CARD_W = 88;
 const CARD_H = 120;
-const PAD_X = 10; // 单元左右内边距
-const PAD_Y = 10; // 单元上下内边距
-const H_GAP = 50; // 同层单元水平间距
-const V_GAP = 90; // 层间垂直间距
-const SPOUSE_GAP = 3; // 夫妻卡片横向间距
+const PAD_X = 6; // 单元左右内边距（框与卡片更贴）
+const PAD_Y = 6; // 单元上下内边距
+const H_GAP = 40; // 同层单元水平间距
+const V_GAP = 72; // 层间垂直间距
+/** 夫妻卡片横向间距（容纳婚姻短线） */
+const SPOUSE_GAP = 12;
 const UNIT_H = CARD_H + PAD_Y * 2;
 const CARD_METRICS = { cardW: CARD_W, cardH: CARD_H, padX: PAD_X, padY: PAD_Y, spouseGap: SPOUSE_GAP };
 
@@ -172,6 +183,16 @@ watch(
   { immediate: true, deep: true },
 );
 
+// 切换纵/横布局后自动适应画布
+watch(
+  () => props.layoutMode,
+  () => {
+    nextTick(() => {
+      setTimeout(() => fitView(canvas.value), 50);
+    });
+  },
+);
+
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  构建家庭单元 + 树结构 + 布局
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -234,6 +255,13 @@ function onCardHoverEnd() {
   _hoverTimer = setTimeout(() => {
     hoveredMemberId.value = null;
   }, 60);
+}
+
+/** 婚姻短线两端都在路径上时高亮（含同单元夫妻） */
+function isMarriageLinkOnPath(prevCard, card) {
+  const info = hoveredPathInfo.value;
+  if (!info || !prevCard || !card) return false;
+  return info.pathMemberIds.has(prevCard.id) && info.pathMemberIds.has(card.id);
 }
 
 const svgEdges = computed(() => {
@@ -370,13 +398,50 @@ defineExpose({
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: 3px;
-  padding: 10px;
+  gap: 0;
+  padding: 6px;
   box-sizing: border-box;
   border: 1px solid rgba(90, 80, 60, 0.18);
   border-radius: 10px;
   background: rgba(243, 238, 228, 0.55);
   overflow: visible;
+}
+
+/* 单元内配偶婚姻短线（宽度计入 SPOUSE_GAP） */
+.ft-marriage-link {
+  width: 12px;
+  height: 2px;
+  margin-top: 58px; /* 约头像垂直中线 */
+  flex-shrink: 0;
+  background: var(--gm-marriage-line, #5f7a86);
+  border-radius: 1px;
+  opacity: 0.85;
+  transition:
+    opacity 0.15s,
+    background 0.15s,
+    height 0.15s,
+    box-shadow 0.15s;
+}
+.ft-marriage-link.is-divorced {
+  background: transparent;
+  border-top: 1.5px dashed var(--gm-marriage-line, #5f7a86);
+  height: 0;
+  opacity: 0.7;
+}
+.ft-marriage-link.is-path {
+  background: var(--gm-path, #9a6b3f);
+  height: 2.5px;
+  opacity: 1;
+  box-shadow: 0 0 0 1px var(--gm-path-soft, rgba(154, 107, 63, 0.25));
+}
+.ft-marriage-link.is-divorced.is-path {
+  background: transparent;
+  border-top-color: var(--gm-path, #9a6b3f);
+  border-top-width: 2px;
+  box-shadow: none;
+}
+.ft-marriage-link.is-dimmed {
+  opacity: 0.22;
 }
 
 /* ── 父母来源芯片 ── */

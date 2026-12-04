@@ -75,6 +75,7 @@ function makeCard(member, cardIndex, adoptedIds, currentMemberId, relType, marri
     avatar: member.avatar || "",
     isCurrent,
     isDeceased,
+    isDivorced: isEx,
     isAdopted: adoptedIds.has(member.id),
     spouseBadge: spouseBadge(relType, marriageNum, totalMarriages),
     fill: scheme.fill,

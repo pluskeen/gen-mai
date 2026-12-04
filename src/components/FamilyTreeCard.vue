@@ -151,7 +151,10 @@ onBeforeUnmount(clearPress);
   height: 120px;
   border-radius: 8px;
   background: var(--card-fill, var(--gm-paper, #f3eee4));
+  /* 性别色直接作为左边框，避免 ::before 色条与边框在缩放时错位 */
   border: 1px solid var(--card-stroke, var(--gm-border, #c4b9a8));
+  border-left: 3px solid var(--card-accent, var(--gm-male-accent, #4a6a7c));
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -164,22 +167,13 @@ onBeforeUnmount(clearPress);
     box-shadow 0.15s,
     border-color 0.15s;
 }
-.ft-card::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--card-accent, var(--gm-male-accent, #4a6a7c));
-  border-radius: 8px 0 0 8px;
-}
 .ft-card:hover {
   box-shadow: var(--gm-shadow-md, 0 3px 14px rgba(50, 42, 30, 0.11));
 }
 .ft-card.is-current {
   border-color: var(--gm-cinnabar, #a63d32);
-  border-width: 1.5px;
+  border-left-color: var(--gm-cinnabar, #a63d32);
+  border-left-width: 3px;
   box-shadow: 0 0 0 1px var(--gm-cinnabar-soft, rgba(166, 61, 50, 0.12));
 }
 .ft-card.is-deceased {
