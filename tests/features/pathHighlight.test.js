@@ -20,7 +20,7 @@ describe('findHighlightedPath', () => {
     unit('stranger', ['stranger']), // 孤立单元，未与任何人建立关系
   ]
 
-  it('同一单元内 hover 配偶：不产生连线高亮，只高亮该成员', () => {
+  it('同一单元内 hover 配偶：无跨代连线，双方入路径供婚姻短线高亮', () => {
     const result = findHighlightedPath({
       layoutUnits,
       relationships,
@@ -29,7 +29,9 @@ describe('findHighlightedPath', () => {
       hoveredMemberId: 'spouse',
     })
     expect(result.edgeKeys.size).toBe(0)
-    expect(result.pathMemberIds).toEqual(new Set(['spouse']))
+    // 含本人+配偶：婚姻短线 is-path 依赖双方都在 pathMemberIds；
+    // 卡片高亮由 UI 侧 !isCurrent 过滤，只强调配偶卡
+    expect(result.pathMemberIds).toEqual(new Set(['me', 'spouse']))
   })
 
   it('hover 自己：返回 null', () => {

@@ -1,7 +1,7 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { watch } from 'vue'
 import { pushSnapshot } from '../services/historyService'
-import { fetchCloudTrees, getCloudUpdatedAt, getLocalCloudTs, pullTree, pushTree, setLocalCloudTs, SyncConflictError } from '../services/syncService'
+import { fetchCloudTrees, getCloudUpdatedAt, getLocalCloudTs, pullTree, pushTree, setLocalCloudTs, SyncConflictError, updateTreeMeta } from '../services/syncService'
 import { useAuthStore } from '../stores/authStore'
 import { useTreeListStore } from '../stores/treeListStore'
 import { useTreeStore } from '../stores/treeStore'
@@ -16,6 +16,36 @@ export function useCloudSync({ onTreeChanged } = {}) {
   const treeStore = useTreeStore()
   const treeListStore = useTreeListStore()
   const authStore = useAuthStore()
+
+  function dateCalendarOf(treeId) {
+    const tree = treeListStore.trees.find(t => t.id === treeId)
+    return tree?.dateCalendar === 'lunar' ? 'lunar' : 'solar'
+  }
+
+  /** 从 localStorage 读出族谱 payload，并补上 trees 表需要的 dateCalendar */
+  function readFamilyData(treeId) {
+    const raw = localStorage.getItem(`zu_pu_tree_${treeId}`)
+    const fd = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
+    return {
+      members:       fd.members ?? [],
+      relationships: fd.relationships ?? [],
+      kinshipMode:   fd.kinshipMode ?? 'default',
+      dateCalendar:  dateCalendarOf(treeId),
+    }
+  }
+
+  function persistPulledTree(treeId, data) {
+    localStorage.setItem(`zu_pu_tree_${treeId}`, JSON.stringify({
+      members:       data.members,
+      relationships: data.relationships,
+      kinshipMode:   data.kinshipMode ?? 'default',
+    }))
+    treeListStore.updateTreeSettings(treeId, {
+      name: data.name,
+      dateCalendar: data.dateCalendar === 'lunar' ? 'lunar' : 'solar',
+    })
+    setLocalCloudTs(treeId, data.updatedAt)
+  }
 
   // ── 云同步核心函数 ─────────────────────────────────────────
   async function syncToCloud(treeId, force = false) {
@@ -32,6 +62,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
         members:       treeStore.members,
         relationships: treeStore.relationships,
         kinshipMode:   treeStore.kinshipMode,
+        dateCalendar:  dateCalendarOf(treeId),
       }, force ? null : localTs)
       setLocalCloudTs(treeId, updatedAt)
       authStore.setSyncSuccess()
@@ -46,12 +77,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
   }
 
   async function applyCloudData(treeId, data, { toast = true } = {}) {
-    localStorage.setItem(`zu_pu_tree_${treeId}`, JSON.stringify({
-      members:       data.members,
-      relationships: data.relationships,
-      kinshipMode:   data.kinshipMode ?? 'default',
-    }))
-    setLocalCloudTs(treeId, data.updatedAt)
+    persistPulledTree(treeId, data)
     if (treeId === treeListStore.activeTreeId) {
       treeStore.loadTree(treeId)
       onTreeChanged?.()
@@ -141,8 +167,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
           await applyCloudData(newId, data)
         } else if (choice === 'push' && !localTs) {
           // 从未同步：保留本地 → 推到云端
-          const raw = localStorage.getItem(`zu_pu_tree_${newId}`)
-          const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
+          const fd = readFamilyData(newId)
           const { updatedAt } = await pushTree(newId, authStore.userId, treeName, fd)
           setLocalCloudTs(newId, updatedAt)
           ElMessage.success('已保留本地并推送到云端')
@@ -183,8 +208,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
             )
             for (const t of localOnly) {
               try {
-                const raw = localStorage.getItem(`zu_pu_tree_${t.id}`)
-                const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
+                const fd = readFamilyData(t.id)
                 const { updatedAt } = await pushTree(t.id, authStore.userId, t.name, fd)
                 setLocalCloudTs(t.id, updatedAt)
               } catch (e) { console.warn('[login sync] push local-only tree', t.id, e) }
@@ -197,13 +221,12 @@ export function useCloudSync({ onTreeChanged } = {}) {
         // B. 云端独有 → pull 到本地
         for (const ct of cloudTrees) {
           if (localIds.has(ct.id)) continue
-          treeListStore.addTreeIfAbsent(ct.id, ct.name, ct.created_at)
+          treeListStore.addTreeIfAbsent(ct.id, ct.name, ct.created_at, {
+            dateCalendar: ct.date_calendar === 'lunar' ? 'lunar' : 'solar',
+          })
           try {
             const data = await pullTree(ct.id)
-            localStorage.setItem(`zu_pu_tree_${ct.id}`, JSON.stringify({
-              members: data.members, relationships: data.relationships, kinshipMode: data.kinshipMode ?? 'default',
-            }))
-            setLocalCloudTs(ct.id, data.updatedAt)
+            persistPulledTree(ct.id, data)
           } catch (e) { console.warn('[login sync] pull cloud-only tree', ct.id, e) }
         }
 
@@ -213,6 +236,24 @@ export function useCloudSync({ onTreeChanged } = {}) {
           const localTs = getLocalCloudTs(ct.id)
           const treeName = treeListStore.trees.find(t => t.id === ct.id)?.name ?? ct.name
 
+          // 时间戳已对齐：若本地日期偏好与云端不同，只补推元数据（迁移后云端默认 solar）
+          if (localTs && !(new Date(ct.updated_at) > new Date(localTs))) {
+            const localCal = dateCalendarOf(ct.id)
+            const cloudCal = ct.date_calendar === 'lunar' ? 'lunar' : 'solar'
+            if (localCal !== cloudCal) {
+              try {
+                const { updatedAt } = await updateTreeMeta(ct.id, {
+                  name: treeName,
+                  dateCalendar: localCal,
+                })
+                setLocalCloudTs(ct.id, updatedAt)
+              } catch (e) {
+                console.warn('[login sync] align date_calendar', ct.id, e)
+              }
+            }
+            continue
+          }
+
           if (!localTs) {
             const choice = await askSyncConflict({
               message: `「${treeName}」在本地和云端都有数据，且从未同步过，请选择保留哪份数据。`,
@@ -221,15 +262,11 @@ export function useCloudSync({ onTreeChanged } = {}) {
             })
             if (choice === 'pull') {
               const data = await pullTree(ct.id)
-              localStorage.setItem(`zu_pu_tree_${ct.id}`, JSON.stringify({
-                members: data.members, relationships: data.relationships, kinshipMode: data.kinshipMode ?? 'default',
-              }))
-              setLocalCloudTs(ct.id, data.updatedAt)
+              persistPulledTree(ct.id, data)
               if (ct.id === treeListStore.activeTreeId) activeNeedsReload = true
             } else if (choice === 'push') {
               try {
-                const raw = localStorage.getItem(`zu_pu_tree_${ct.id}`)
-                const fd  = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
+                const fd = readFamilyData(ct.id)
                 const { updatedAt } = await pushTree(ct.id, authStore.userId, ct.name, fd)
                 setLocalCloudTs(ct.id, updatedAt)
               } catch (e) { console.warn('[login sync] force push on conflict', ct.id, e) }
@@ -243,10 +280,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
             if (choice === 'pull') {
               try {
                 const data = await pullTree(ct.id)
-                localStorage.setItem(`zu_pu_tree_${ct.id}`, JSON.stringify({
-                  members: data.members, relationships: data.relationships, kinshipMode: data.kinshipMode ?? 'default',
-                }))
-                setLocalCloudTs(ct.id, data.updatedAt)
+                persistPulledTree(ct.id, data)
                 if (ct.id === treeListStore.activeTreeId) activeNeedsReload = true
               } catch (e) { console.warn('[login sync] pull updated tree', ct.id, e) }
             }

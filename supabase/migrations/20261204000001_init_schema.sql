@@ -23,6 +23,8 @@ CREATE TABLE public.trees (
   user_id                 uuid        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name                    text        NOT NULL,
   kinship_mode            text        NOT NULL DEFAULT 'default',
+  date_calendar           text        NOT NULL DEFAULT 'solar'
+                          CHECK (date_calendar IN ('solar', 'lunar')),
   -- 只读分享（由 Edge Function share-tree 消费；前端经 RLS 仅所有者可改）
   share_token             text        UNIQUE,
   share_expires_at        timestamptz,
@@ -37,6 +39,7 @@ CREATE TABLE public.trees (
 );
 
 COMMENT ON COLUMN public.trees.kinship_mode IS '称呼显示模式';
+COMMENT ON COLUMN public.trees.date_calendar IS '族谱日期显示/输入偏好：solar=公历，lunar=农历';
 COMMENT ON COLUMN public.trees.share_token IS '只读分享 token；NULL 表示未开启分享';
 COMMENT ON COLUMN public.trees.share_expires_at IS '分享过期时间；NULL 表示永久';
 COMMENT ON COLUMN public.trees.hidden_fields IS '分享时隐藏字段，如 phones/birthDate/notes';
@@ -62,6 +65,8 @@ CREATE TABLE public.members (
   gender                text,
   birth_date            text,
   death_date            text,
+  birth_date_lunar      text,   -- 农历出生原文兜底
+  death_date_lunar      text,   -- 农历去世原文兜底
   is_deceased           boolean     NOT NULL DEFAULT false,
   avatar                text,
   phones                jsonb       NOT NULL DEFAULT '[]',

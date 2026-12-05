@@ -19,8 +19,12 @@ function findUnitPath(fromUnitId, toUnitId, adj) {
   return [];
 }
 
-// 计算 currentMemberId → hoveredMemberId 之间的高亮路径信息
-// 返回 null 表示无可高亮路径；同一单元（夫妻）hover 时只高亮被 hover 的那张卡片
+/**
+ * 计算 currentMemberId → hoveredMemberId 之间的高亮路径信息。
+ * 返回 null 表示无可高亮路径。
+ * 同单元（夫妻）hover：无跨代连线；pathMemberIds 含双方，供婚姻短线高亮；
+ * 卡片层再用 !isCurrent 过滤，视觉上只强调被 hover 的配偶卡。
+ */
 export function findHighlightedPath({
   layoutUnits,
   relationships,
@@ -37,7 +41,7 @@ export function findHighlightedPath({
 
   if (fromUnitId === toUnitId) {
     if (hoveredMemberId === currentMemberId) return null;
-    // 同单元（夫妻）：两端都入路径，便于婚姻短线高亮
+    // 同单元（夫妻）：两端入 pathMemberIds，婚姻短线才能判定为在路径上
     const memberMap = new Map((members ?? []).map((m) => [m.id, m]));
     const names = [
       memberMap.get(currentMemberId)?.name,

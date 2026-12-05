@@ -91,6 +91,8 @@ function toShareMember(row: any, hiddenFields: string[], birthRankMap: Map<strin
     gender: row.gender ?? "",
     birthDate: hideBirth ? (birthRankMap.get(row.id) ?? null) : (row.birth_date ?? null),
     deathDate: hideDeath ? "" : (row.death_date ?? null),
+    birthDateLunar: hideBirth ? null : (row.birth_date_lunar ?? null),
+    deathDateLunar: hideDeath ? null : (row.death_date_lunar ?? null),
     isDeceased: row.is_deceased ?? false,
     avatar: hideAvatar ? "" : (row.avatar ?? ""),
     phones: hidePhones ? [] : (row.phones ?? [""]),
@@ -136,7 +138,7 @@ Deno.serve(async (req) => {
 
     const { data: tree, error: treeErr } = await supabaseAdmin
       .from("trees")
-      .select("id, name, kinship_mode, share_expires_at, hidden_fields, share_password_hash, share_failed_attempts, share_blocked_until, share_access_count")
+      .select("id, name, kinship_mode, date_calendar, share_expires_at, hidden_fields, share_password_hash, share_failed_attempts, share_blocked_until, share_access_count")
       .eq("share_token", token)
       .maybeSingle();
 
@@ -200,7 +202,7 @@ Deno.serve(async (req) => {
     const [membersRes, relationshipsRes] = await Promise.all([
       supabaseAdmin
         .from("members")
-        .select("id, name, gender, birth_date, death_date, is_deceased, avatar, phones, notes, is_spouse_member, biological_child_ids, created_at, updated_at")
+        .select("id, name, gender, birth_date, death_date, birth_date_lunar, death_date_lunar, is_deceased, avatar, phones, notes, is_spouse_member, biological_child_ids, created_at, updated_at")
         .eq("tree_id", tree.id),
       supabaseAdmin
         .from("relationships")
@@ -219,6 +221,7 @@ Deno.serve(async (req) => {
     return jsonResponse({
       name: tree.name,
       kinshipMode: tree.kinship_mode ?? "default",
+      dateCalendar: tree.date_calendar === "lunar" ? "lunar" : "solar",
       hiddenFields,
       members: memberRows.map((row) => toShareMember(row, hiddenFields, birthRankMap)),
       relationships: (relationshipsRes.data ?? []).map(toShareRelationship),

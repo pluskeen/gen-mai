@@ -28,6 +28,8 @@ function memberToRow(m, treeId, userId) {
     gender:      m.gender      ?? null,
     birth_date:  m.birthDate   ?? null,
     death_date:  m.deathDate   ?? null,
+    birth_date_lunar:     m.birthDateLunar     ?? null,
+    death_date_lunar:     m.deathDateLunar     ?? null,
     is_deceased:           m.isDeceased         ?? false,
     avatar:               m.avatar             ?? null,
     phones:               m.phones             ?? [],
@@ -46,6 +48,8 @@ function rowToMember(row) {
     gender:      row.gender      ?? '',
     birthDate:   row.birth_date  ?? null,
     deathDate:   row.death_date  ?? null,
+    birthDateLunar:      row.birth_date_lunar      ?? null,
+    deathDateLunar:      row.death_date_lunar      ?? null,
     isDeceased:          row.is_deceased           ?? false,
     avatar:              row.avatar                ?? '',
     phones:              row.phones                ?? [''],
@@ -55,6 +59,10 @@ function rowToMember(row) {
     createdAt:           row.created_at,
     updatedAt:           row.updated_at,
   }
+}
+
+function normalizeDateCalendar(value) {
+  return value === 'lunar' ? 'lunar' : 'solar'
 }
 
 function relToRow(r, treeId, userId) {
@@ -94,13 +102,14 @@ export class SyncConflictError extends Error {
  * @param {string} treeId - 族谱 ID（与本地 treeListStore 一致）
  * @param {string} userId - auth.uid()
  * @param {string} treeName - 族谱名称
- * @param {{ members: any[], relationships: any[], kinshipMode: string }} familyData
+ * @param {{ members: any[], relationships: any[], kinshipMode: string, dateCalendar?: string }} familyData
  * @param {string|null} expectedCloudTs - 乐观锁基准：仅当云端 trees.updated_at 仍等于此值才允许推送；
  *   传 null 表示跳过检测（强制推送，或本地从未同步过此族谱）。
  * @returns {{ updatedAt: string }} 本次写入云端的 updated_at，供调用方记录为新的本地基准时间戳
  */
 export async function pushTree(treeId, userId, treeName, familyData, expectedCloudTs = null) {
   const { members, relationships } = familyData
+  const dateCalendar = normalizeDateCalendar(familyData.dateCalendar)
   const updatedAt = new Date().toISOString()
 
   // 1. 更新/创建 tree 元数据。expectedCloudTs 存在时用条件更新做原子乐观锁校验，
@@ -111,10 +120,11 @@ export async function pushTree(treeId, userId, treeName, familyData, expectedClo
   if (expectedCloudTs) {
     const { data, error } = await supabase.from('trees')
       .update({
-        user_id:      userId,
-        name:         treeName,
-        kinship_mode: familyData.kinshipMode ?? 'default',
-        updated_at:   updatedAt,
+        user_id:       userId,
+        name:          treeName,
+        kinship_mode:  familyData.kinshipMode ?? 'default',
+        date_calendar: dateCalendar,
+        updated_at:    updatedAt,
       })
       .eq('id', treeId)
       .eq('updated_at', expectedCloudTs)
@@ -124,11 +134,12 @@ export async function pushTree(treeId, userId, treeName, familyData, expectedClo
     savedUpdatedAt = data[0].updated_at ?? updatedAt
   } else {
     const { data, error: treeErr } = await supabase.from('trees').upsert({
-      id:           treeId,
-      user_id:      userId,
-      name:         treeName,
-      kinship_mode: familyData.kinshipMode ?? 'default',
-      updated_at:   updatedAt,
+      id:            treeId,
+      user_id:       userId,
+      name:          treeName,
+      kinship_mode:  familyData.kinshipMode ?? 'default',
+      date_calendar: dateCalendar,
+      updated_at:    updatedAt,
     }).select('id, updated_at')
     if (treeErr) throw treeErr
     if (data?.[0]?.updated_at) savedUpdatedAt = data[0].updated_at
@@ -183,7 +194,7 @@ export async function pushTree(treeId, userId, treeName, familyData, expectedClo
 
 /**
  * 从 Supabase 拉取族谱数据，返回本地格式。
- * @returns {{ name: string, members: any[], relationships: any[] }}
+ * @returns {{ name: string, kinshipMode: string, dateCalendar: string, members: any[], relationships: any[], updatedAt: string }}
  */
 export async function pullTree(treeId) {
   const [treeRes, membersRes, relsRes] = await Promise.all([
@@ -197,6 +208,7 @@ export async function pullTree(treeId) {
   return {
     name:          treeRes.data.name,
     kinshipMode:   treeRes.data.kinship_mode ?? 'default',
+    dateCalendar:  normalizeDateCalendar(treeRes.data.date_calendar),
     updatedAt:     treeRes.data.updated_at,
     members:       (membersRes.data ?? []).map(rowToMember),
     relationships: (relsRes.data  ?? []).map(rowToRel),
@@ -206,16 +218,40 @@ export async function pullTree(treeId) {
 // ── 获取用户所有云端族谱列表 ──────────────────────────────────
 
 /**
- * @returns {{ id, name, created_at, updated_at }[]}
+ * @returns {{ id, name, created_at, updated_at, date_calendar }[]}
  */
 export async function fetchCloudTrees(userId) {
   const { data, error } = await supabase
     .from('trees')
-    .select('id, name, created_at, updated_at')
+    .select('id, name, created_at, updated_at, date_calendar')
     .eq('user_id', userId)
     .order('created_at')
   if (error) throw error
   return data ?? []
+}
+
+/**
+ * 仅更新族谱元数据（名称 / 日期偏好），不触碰 members / relationships。
+ * 用于设置弹框保存，避免用可能不完整的本地成员数据整树覆盖云端。
+ * @returns {{ updatedAt: string }}
+ */
+export async function updateTreeMeta(treeId, { name, dateCalendar }) {
+  const updatedAt = new Date().toISOString()
+  const patch = { updated_at: updatedAt }
+  if (typeof name === 'string' && name.trim()) patch.name = name.trim()
+  if (dateCalendar === 'lunar' || dateCalendar === 'solar') {
+    patch.date_calendar = dateCalendar
+  }
+  const { data, error } = await supabase
+    .from('trees')
+    .update(patch)
+    .eq('id', treeId)
+    .select('id, updated_at')
+  if (error) throw error
+  if (!data?.length) {
+    throw new Error('族谱尚未同步到云端，请先同步后再改设置')
+  }
+  return { updatedAt: data[0].updated_at ?? updatedAt }
 }
 
 // ── 删除云端族谱 ─────────────────────────────────────────────
@@ -371,6 +407,7 @@ export async function getTreeByShareToken(token, password = '') {
   return {
     name:          payload.name,
     kinshipMode:   payload.kinshipMode ?? 'default',
+    dateCalendar:  normalizeDateCalendar(payload.dateCalendar),
     hiddenFields:  payload.hiddenFields ?? [],
     members:       payload.members,
     relationships: payload.relationships,

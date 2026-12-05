@@ -104,10 +104,11 @@
   </div>
 
   <!-- 导出对话框（数据备份 / 海报） -->
-  <PosterExportDialog
+  <TreeExportDialog
     v-model="exportDialogVisible"
     :tree-name="exportingTreeName"
-    :can-export-poster="exportingTreeId === activeTreeId"
+    :is-empty="exportingIsEmpty"
+    :can-export-poster="!exportingIsEmpty && exportingTreeId === activeTreeId"
     @confirm="handleExportConfirm"
   />
   <!-- 只读分享对话框 -->
@@ -135,7 +136,7 @@ import {
 } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import PosterExportDialog from "../dialogs/PosterExportDialog.vue";
+import TreeExportDialog from "../dialogs/TreeExportDialog.vue";
 import ShareDialog from "../dialogs/ShareDialog.vue";
 import TreeSettingsDialog from "../dialogs/TreeSettingsDialog.vue";
 import {
@@ -143,11 +144,17 @@ import {
   exportTrees,
   parseImportFile,
 } from "../../services/treeDataExportService";
-import { deleteCloudTree } from "../../services/syncService";
+import {
+  deleteCloudTree,
+  setLocalCloudTs,
+  updateTreeMeta,
+} from "../../services/syncService";
 import { useAuthStore } from "../../stores/authStore";
 import { useTreeListStore } from "../../stores/treeListStore";
+import { useTreeStore } from "../../stores/treeStore";
 
 const treeListStore = useTreeListStore();
+const treeStore = useTreeStore();
 const authStore = useAuthStore();
 
 const trees = computed(() => treeListStore.trees);
@@ -208,9 +215,23 @@ function openSettingsDialog(tree) {
   panelOpen.value = false;
 }
 
-function handleSettingsSave({ treeId, name, dateCalendar }) {
+async function handleSettingsSave({ treeId, name, dateCalendar }) {
   treeListStore.updateTreeSettings(treeId, { name, dateCalendar });
-  ElMessage.success("族谱设置已保存");
+  if (!authStore.isLoggedIn) {
+    ElMessage.success("族谱设置已保存");
+    return;
+  }
+  try {
+    // 只更新 trees 元数据，绝不整树 push（避免本地缺成员时清空云端）
+    const { updatedAt } = await updateTreeMeta(treeId, { name, dateCalendar });
+    setLocalCloudTs(treeId, updatedAt);
+    ElMessage.success("族谱设置已保存并同步");
+  } catch (e) {
+    console.warn("[settings sync]", e);
+    ElMessage.warning(
+      "本地已保存；云端同步失败：" + (e?.message ?? "请稍后手动同步"),
+    );
+  }
 }
 
 async function handleDelete(id, name) {
@@ -282,22 +303,44 @@ function openShareDialog(treeId, treeName) {
 const exportDialogVisible = ref(false);
 const exportingTreeId = ref(null);
 const exportingTreeName = ref("");
+const exportingIsEmpty = ref(false);
+
+function countTreeMembers(treeId) {
+  if (!treeId) return 0;
+  if (treeId === treeListStore.activeTreeId) {
+    return treeStore.members.length;
+  }
+  try {
+    const raw = localStorage.getItem(`zu_pu_tree_${treeId}`);
+    const fd = raw ? JSON.parse(raw) : null;
+    return Array.isArray(fd?.members) ? fd.members.length : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function openExportDialog(treeId, treeName) {
   exportingTreeId.value = treeId;
   exportingTreeName.value = treeName;
+  exportingIsEmpty.value = countTreeMembers(treeId) === 0;
   exportDialogVisible.value = true;
   panelOpen.value = false;
 }
 
 function handleExportConfirm(payload) {
   if (payload?.type === "json") {
-    if (!exportingTreeId.value) {
+    if (!exportingTreeId.value || exportingIsEmpty.value) {
+      if (exportingIsEmpty.value) ElMessage.warning("族谱为空，无法导出");
       payload.done?.();
       return;
     }
     exportTrees([exportingTreeId.value], treeListStore);
     ElMessage.success("已导出数据备份");
+    payload.done?.();
+    return;
+  }
+  if (exportingIsEmpty.value) {
+    ElMessage.warning("族谱为空，无法导出海报");
     payload.done?.();
     return;
   }

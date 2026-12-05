@@ -226,6 +226,11 @@ async function handleBatchDelete() {
 const POSTER_SCALE_MAP = { "1x": 1, "2x": 2, "3x": 3 };
 
 async function handleExportPoster({ resolution, hideAvatars, done }) {
+  if (!treeStore.members.length) {
+    ElMessage.warning("族谱为空，无法导出海报");
+    done?.();
+    return;
+  }
   const target = familyTreeRef.value?.getExportTarget?.();
   if (!target?.el) {
     ElMessage.error("导出失败：未找到族谱画布");
