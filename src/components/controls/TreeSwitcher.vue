@@ -2,7 +2,30 @@
   <div class="tree-switcher" ref="wrapRef">
     <!-- 触发按钮 -->
     <button class="switcher-trigger" @click="togglePanel">
-      <span class="tree-icon">🌳</span>
+      <span class="tree-icon" aria-hidden="true">
+        <!-- 线装家谱封面：宣纸封皮 + 左侧线装订 + 竖题「谱」 -->
+        <svg
+          class="tree-icon-svg"
+          viewBox="0 0 18 20"
+          width="15"
+          height="17"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect x="2.2" y="1.2" width="13.6" height="17.6" rx="1.1" fill="#e8dcc8" stroke="#8a6a45" stroke-width="1" />
+          <rect x="4.6" y="2.6" width="9" height="14.8" rx="0.6" fill="#f4ebe0" stroke="#b08958" stroke-width="0.7" />
+          <path d="M2.2 3.2h2.2M2.2 6.4h2.2M2.2 9.6h2.2M2.2 12.8h2.2M2.2 16h2.2" stroke="#7a5530" stroke-width="0.9" stroke-linecap="round" />
+          <text
+            x="9.1"
+            y="12.2"
+            text-anchor="middle"
+            font-family="Noto Serif SC, Songti SC, serif"
+            font-size="7.2"
+            font-weight="700"
+            fill="#a63d32"
+          >谱</text>
+        </svg>
+      </span>
       <span class="tree-name">{{ activeTreeName }}</span>
       <span class="arrow" :class="{ open: panelOpen }">▾</span>
     </button>
@@ -40,6 +63,7 @@
               <div class="item-actions">
                 <button
                   class="act-btn"
+                  :disabled="!authStore.isLoggedIn"
                   :title="authStore.isLoggedIn ? '分享只读链接' : '登录后可分享只读链接'"
                   @click.stop="openShareDialog(tree.id, tree.name)"
                 >
@@ -47,22 +71,10 @@
                 </button>
                 <button
                   class="act-btn"
-                  title="导出族谱"
-                  @click.stop="handleExportTree(tree.id)"
+                  title="导出（数据备份 / 海报）"
+                  @click.stop="openExportDialog(tree.id, tree.name)"
                 >
                   <el-icon><Download /></el-icon>
-                </button>
-                <button
-                  class="act-btn"
-                  :title="
-                    tree.id === activeTreeId
-                      ? '导出海报'
-                      : '请先切换到该族谱后再导出海报'
-                  "
-                  :disabled="tree.id !== activeTreeId"
-                  @click.stop="handlePosterTree(tree.id)"
-                >
-                  <el-icon><Picture /></el-icon>
                 </button>
                 <button
                   class="act-btn"
@@ -104,10 +116,12 @@
     </Transition>
   </div>
 
-  <!-- 导出海报对话框 -->
+  <!-- 导出对话框（数据备份 / 海报） -->
   <PosterExportDialog
-    v-model="posterDialogVisible"
-    @confirm="(payload) => emit('export-poster', payload)"
+    v-model="exportDialogVisible"
+    :tree-name="exportingTreeName"
+    :can-export-poster="exportingTreeId === activeTreeId"
+    @confirm="handleExportConfirm"
   />
   <!-- 只读分享对话框 -->
   <ShareDialog
@@ -122,7 +136,6 @@ import {
   Delete,
   Download,
   EditPen,
-  Picture,
   Share,
 } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -257,10 +270,7 @@ const sharingTreeId = ref(null);
 const sharingTreeName = ref("");
 
 function openShareDialog(treeId, treeName) {
-  if (!authStore.isLoggedIn) {
-    ElMessage.info("登录后可分享只读链接");
-    return;
-  }
+  if (!authStore.isLoggedIn) return;
   // 空族谱无需分享
   try {
     const raw = localStorage.getItem(`zu_pu_tree_${treeId}`);
@@ -278,23 +288,30 @@ function openShareDialog(treeId, treeName) {
   panelOpen.value = false;
 }
 
-// ── 导出/导入 ───────────────────────────────────────────
-function handleExportTree(id) {
-  exportTrees([id], treeListStore);
-  ElMessage.success("已导出");
-}
+// ── 导出（数据备份 / 海报）────────────────────────────────
+const exportDialogVisible = ref(false);
+const exportingTreeId = ref(null);
+const exportingTreeName = ref("");
 
-// ── 导出海报 ─────────────────────────────────────────────
-const posterDialogVisible = ref(false);
-
-function openPosterDialog() {
-  posterDialogVisible.value = true;
+function openExportDialog(treeId, treeName) {
+  exportingTreeId.value = treeId;
+  exportingTreeName.value = treeName;
+  exportDialogVisible.value = true;
   panelOpen.value = false;
 }
 
-function handlePosterTree(id) {
-  if (id !== activeTreeId.value) return;
-  openPosterDialog();
+function handleExportConfirm(payload) {
+  if (payload?.type === "json") {
+    if (!exportingTreeId.value) {
+      payload.done?.();
+      return;
+    }
+    exportTrees([exportingTreeId.value], treeListStore);
+    ElMessage.success("已导出数据备份");
+    payload.done?.();
+    return;
+  }
+  emit("export-poster", payload);
 }
 
 async function handleImport(e) {
@@ -376,8 +393,17 @@ async function handleImport(e) {
 }
 
 .tree-icon {
-  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 18px;
   line-height: 1;
+}
+.tree-icon-svg {
+  display: block;
+  overflow: visible;
 }
 
 .tree-name {
