@@ -8,6 +8,7 @@
         'is-deceased': card.isDeceased,
         'is-selected': selectMode && selected,
         'is-path-node': isPathNode,
+        'has-kinship': showKinship,
       },
     ]"
     :style="{
@@ -69,7 +70,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount } from "vue";
+import { computed, onBeforeUnmount } from "vue";
 
 const props = defineProps({
   card: { type: Object, required: true },
@@ -81,6 +82,16 @@ const props = defineProps({
   chrome: { type: String, default: "full" },
 });
 const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
+
+/** 是否展示称谓行：无称谓时头像+名字居中，有称谓时上移腾位 */
+const showKinship = computed(() => {
+  if (props.card.isCurrent) return true;
+  if (props.chrome === "minimal") return false;
+  if (props.kinshipEntry?.title) return true;
+  if (props.isKinshipLoading && props.kinshipEntry == null) return true;
+  if (props.kinshipEntry) return true;
+  return false;
+});
 
 const LONG_PRESS_MS = 480;
 const MOVE_CANCEL_PX = 8;
@@ -163,13 +174,28 @@ onBeforeUnmount(clearPress);
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding-top: 12px;
+  /* 无称谓：放大头像+名字并垂直居中；有称谓：缩回并上移腾位 */
+  --ft-avatar-size: 52px;
+  --ft-name-size: 14px;
+  --ft-avatar-glyph: 19px;
+  --ft-body-h: 80px; /* avatar 52 + name mt 8 + name ~20 */
+  --ft-card-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ft-card-dur: 0.36s;
+  padding-top: max(12px, calc((var(--card-h, 120px) - 2px - var(--ft-body-h)) / 2));
   cursor: pointer;
   box-shadow: var(--gm-shadow-sm, 0 1px 6px rgba(50, 42, 30, 0.07));
   overflow: visible;
   transition:
     box-shadow 0.15s,
-    border-color 0.15s;
+    border-color 0.15s,
+    padding-top var(--ft-card-dur) var(--ft-card-ease);
+}
+.ft-card.has-kinship {
+  --ft-avatar-size: 44px;
+  --ft-name-size: 12px;
+  --ft-avatar-glyph: 16px;
+  --ft-body-h: 69px;
+  padding-top: 12px;
 }
 .ft-card:hover {
   box-shadow: var(--gm-shadow-md, 0 3px 14px rgba(50, 42, 30, 0.11));
@@ -222,8 +248,8 @@ onBeforeUnmount(clearPress);
 
 /* ── 头像 ── */
 .ft-avatar {
-  width: 44px;
-  height: 44px;
+  width: var(--ft-avatar-size);
+  height: var(--ft-avatar-size);
   border-radius: 50%;
   background: var(--avatar-fill);
   display: flex;
@@ -232,6 +258,9 @@ onBeforeUnmount(clearPress);
   overflow: hidden;
   flex-shrink: 0;
   border: 1px solid rgba(90, 80, 60, 0.12);
+  transition:
+    width var(--ft-card-dur) var(--ft-card-ease),
+    height var(--ft-card-dur) var(--ft-card-ease);
 }
 .ft-avatar-img {
   width: 100%;
@@ -240,25 +269,27 @@ onBeforeUnmount(clearPress);
 }
 .ft-avatar-text {
   font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 16px;
+  font-size: var(--ft-avatar-glyph);
   font-weight: 700;
   color: var(--card-accent, var(--card-stroke));
   line-height: 1;
+  transition: font-size var(--ft-card-dur) var(--ft-card-ease);
 }
 
 /* ── 名字 ── */
 .ft-card-name {
   margin-top: 8px;
   font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 12px;
+  font-size: var(--ft-name-size);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--name-fill);
   text-align: center;
-  max-width: 76px;
+  max-width: calc(var(--card-w, 88px) - 12px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: font-size var(--ft-card-dur) var(--ft-card-ease);
 }
 .ft-card-kinship {
   margin-top: 2px;
@@ -268,8 +299,9 @@ onBeforeUnmount(clearPress);
   color: var(--gm-text-muted, #7a756c);
   opacity: 0.9;
   text-align: center;
-  max-width: 76px;
+  max-width: calc(var(--card-w, 88px) - 12px);
   line-height: 1.3;
+  animation: ft-kinship-in 0.34s var(--ft-card-ease);
 }
 .ft-card-kinship--unknown {
   opacity: 0.45;
@@ -405,5 +437,28 @@ onBeforeUnmount(clearPress);
     0 0 0 2px var(--gm-path, #9a6b3f),
     0 3px 12px var(--gm-path-soft, rgba(154, 107, 63, 0.2));
   border-color: var(--gm-path, #9a6b3f);
+}
+
+@keyframes ft-kinship-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ft-card {
+    transition:
+      box-shadow 0.15s,
+      border-color 0.15s;
+  }
+  .ft-avatar,
+  .ft-avatar-text,
+  .ft-card-name {
+    transition: none;
+  }
+  .ft-card-kinship {
+    animation: none;
+  }
 }
 </style>
