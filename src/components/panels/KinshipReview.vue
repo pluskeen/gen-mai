@@ -42,7 +42,7 @@
         </el-table-column>
         <el-table-column label="出生日期" min-width="168">
           <template #default="{ row }">
-            <span class="kr-path">{{ row.birthDate ? formatDateWithLunar(row.birthDate, { compact: true }) : '—' }}</span>
+            <span class="kr-path">{{ row.birthDate || row.birthDateLunar ? formatDateWithLunar(row.birthDate, { compact: true, lunarText: row.birthDateLunar }) : '—' }}</span>
           </template>
         </el-table-column>
         <el-table-column label="称呼" prop="title" width="80">
@@ -87,7 +87,7 @@
           </el-table-column>
           <el-table-column label="出生日期" min-width="168">
             <template #default="{ row }">
-              <span class="kr-path">{{ row.birthDate ? formatDateWithLunar(row.birthDate, { compact: true }) : '—' }}</span>
+              <span class="kr-path">{{ row.birthDate || row.birthDateLunar ? formatDateWithLunar(row.birthDate, { compact: true, lunarText: row.birthDateLunar }) : '—' }}</span>
             </template>
           </el-table-column>
           <el-table-column label="原因" prop="unreachableReason" min-width="180">

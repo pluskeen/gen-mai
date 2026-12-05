@@ -36,7 +36,12 @@
       <el-row :gutter="16">
         <el-col :span="24">
           <el-form-item label="出生日期">
-            <CalendarDateField v-model="formData.birthDate" placeholder="选择出生日期" />
+            <CalendarDateField
+              v-model="formData.birthDate"
+              v-model:lunar-text="formData.birthDateLunar"
+              :default-calendar="dateCalendar"
+              placeholder="选择出生日期"
+            />
           </el-form-item>
         </el-col>
       </el-row>
@@ -62,6 +67,8 @@
               />
               <CalendarDateField
                 v-model="formData.deathDate"
+                v-model:lunar-text="formData.deathDateLunar"
+                :default-calendar="dateCalendar"
                 placeholder="选择去世日期"
                 :disabled="deathUnknown"
               />
@@ -128,8 +135,9 @@
 
 <script setup>
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Gender } from "../../config/relationTypes";
+import { useTreeListStore } from "../../stores/treeListStore";
 import { useTreeStore } from "../../stores/treeStore";
 import CalendarDateField from "../forms/CalendarDateField.vue";
 
@@ -141,13 +149,18 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue", "saved"]);
 
 const treeStore = useTreeStore();
+const treeListStore = useTreeListStore();
+const dateCalendar = computed(() => treeListStore.activeDateCalendar);
 const formRef = ref(null);
 const formData = ref(null);
 const phones = ref([""]);
 const deathUnknown = ref(false);
 
 watch(deathUnknown, (val) => {
-  if (val && formData.value) formData.value.deathDate = "";
+  if (val && formData.value) {
+    formData.value.deathDate = "";
+    formData.value.deathDateLunar = "";
+  }
 });
 
 const rules = {
@@ -158,7 +171,11 @@ watch(
   () => [props.member, props.modelValue],
   ([val, visible]) => {
     if (visible && val) {
-      formData.value = { ...val };
+      formData.value = {
+        ...val,
+        birthDateLunar: val.birthDateLunar ?? "",
+        deathDateLunar: val.deathDateLunar ?? "",
+      };
       phones.value = (val.phones?.length ? val.phones : [""]).map(
         (p) => p ?? "",
       );
@@ -187,8 +204,15 @@ async function handleSave() {
     formData.value.phones = phones.value.filter((p) => p.trim());
     if (!formData.value.phones.length) formData.value.phones = [];
     // 未去世时清空去世日期；未知日期也清空
-    if (!formData.value.isDeceased) formData.value.deathDate = "";
-    if (deathUnknown.value) formData.value.deathDate = "";
+    if (!formData.value.isDeceased) {
+      formData.value.deathDate = "";
+      formData.value.deathDateLunar = "";
+    }
+    if (deathUnknown.value) {
+      formData.value.deathDate = "";
+      formData.value.deathDateLunar = "";
+    }
+    if (!formData.value.birthDate) formData.value.birthDateLunar = "";
     await treeStore.updateMember(formData.value.id, formData.value);
     emit("saved");
     emit("update:modelValue", false);

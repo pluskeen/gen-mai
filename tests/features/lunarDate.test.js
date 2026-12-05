@@ -30,6 +30,13 @@ describe("lunarDate", () => {
     expect(text).toContain("初一");
   });
 
+  it("formatDateWithLunar 优先使用农历原文兜底", () => {
+    const text = formatDateWithLunar("2023-04-20", { lunarText: "癸卯年闰二月初一" });
+    expect(text).toContain("2023-04-20");
+    expect(text).toContain("癸卯年闰二月初一");
+    expect(formatDateWithLunar("", { lunarText: "腊月十六" })).toBe("农历腊月十六");
+  });
+
   it("闰年月份选项包含闰月", () => {
     const months = getLunarMonthOptions(2023);
     expect(months.some((m) => m.value === -2)).toBe(true);

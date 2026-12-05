@@ -85,6 +85,7 @@ function makeCard(member, cardIndex, adoptedIds, currentMemberId, relType, marri
     nameFill: scheme.name,
     cardIndex,
     deathDate: member.deathDate || null,
+    deathDateLunar: member.deathDateLunar || "",
     rawMember: member,
   };
 }

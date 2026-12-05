@@ -35,8 +35,10 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     parentType: RelationType.FATHER,
     siblingType: RelationType.YOUNGER_BROTHER,
     gender: Gender.FEMALE,
-    birthDate: null,
-    deathDate: null,
+    birthDate: "",
+    deathDate: "",
+    birthDateLunar: "",
+    deathDateLunar: "",
     marriageStatus: "active",
     otherParentId: null,
   });
@@ -212,8 +214,10 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   function initFormForMode(mode) {
     const anchor = getAnchorMember();
     form.name = "";
-    form.birthDate = null;
-    form.deathDate = null;
+    form.birthDate = "";
+    form.deathDate = "";
+    form.birthDateLunar = "";
+    form.deathDateLunar = "";
     form.childType = RelationType.SON;
     form.siblingType = RelationType.YOUNGER_BROTHER;
     form.gender = anchor?.gender === Gender.MALE ? Gender.FEMALE : Gender.MALE;
@@ -299,22 +303,25 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       const isDeceased = !!form.deathDate;
       const birthDate = form.birthDate || null;
       const deathDate = form.deathDate || null;
+      const birthDateLunar = birthDate ? (form.birthDateLunar || "") : "";
+      const deathDateLunar = deathDate ? (form.deathDateLunar || "") : "";
+      const datePayload = { birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased };
 
       if (selectedMode.value === "child") {
-        await submitChild({ anchor, anchorId, birthDate, deathDate, isDeceased });
+        await submitChild({ anchor, anchorId, ...datePayload });
       } else if (selectedMode.value === "parent") {
-        await submitParent({ anchorId, birthDate, deathDate, isDeceased });
+        await submitParent({ anchorId, ...datePayload });
       } else if (selectedMode.value === "sibling") {
-        await submitSibling({ anchorId, birthDate, deathDate, isDeceased });
+        await submitSibling({ anchorId, ...datePayload });
       } else if (selectedMode.value === "spouse") {
-        await submitSpouse({ anchor, anchorId, birthDate, deathDate, isDeceased });
+        await submitSpouse({ anchor, anchorId, ...datePayload });
       }
     } catch (err) {
       if (err !== "cancel") ElMessage.error("添加失败");
     }
   }
 
-  async function submitChild({ anchor, anchorId, birthDate, deathDate, isDeceased }) {
+  async function submitChild({ anchor, anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
     const childGender =
       form.childType === RelationType.SON || form.childType === RelationType.ADOPTED_SON
         ? Gender.MALE
@@ -324,6 +331,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       gender: childGender,
       birthDate,
       deathDate,
+      birthDateLunar,
+      deathDateLunar,
       isDeceased,
     });
     const isExternalAnchor = !!anchor.isSpouseMember;
@@ -393,7 +402,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     close(false);
   }
 
-  async function submitParent({ anchorId, birthDate, deathDate, isDeceased }) {
+  async function submitParent({ anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
     if (!form.parentType) {
       ElMessage.warning("请选择称谓");
       return;
@@ -413,6 +422,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       gender: parentGender,
       birthDate,
       deathDate,
+      birthDateLunar,
+      deathDateLunar,
       isDeceased,
     });
     treeStore.addRelationship({
@@ -466,7 +477,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     close(false);
   }
 
-  async function submitSibling({ anchorId, birthDate, deathDate, isDeceased }) {
+  async function submitSibling({ anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
     if (!form.siblingType) {
       ElMessage.warning("请选择称谓");
       return;
@@ -483,6 +494,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       gender: isMaleSibling ? Gender.MALE : Gender.FEMALE,
       birthDate,
       deathDate,
+      birthDateLunar,
+      deathDateLunar,
       isDeceased,
     });
     treeStore.addRelationship({
@@ -500,7 +513,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     close(false);
   }
 
-  async function submitSpouse({ anchor, anchorId, birthDate, deathDate, isDeceased }) {
+  async function submitSpouse({ anchor, anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
     if (form.marriageStatus === "active" && hasActiveMarriage.value) {
       ElMessage.error(
         `「${anchor.name}」已有存续婚姻（${activeSpouseNames.value}），只允许一段存续婚姻。请先在「调整关系」中将现有婚姻标为离婚。`,
@@ -512,6 +525,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       gender: form.gender,
       birthDate,
       deathDate,
+      birthDateLunar,
+      deathDateLunar,
       isDeceased,
       isSpouseMember: true,
     });

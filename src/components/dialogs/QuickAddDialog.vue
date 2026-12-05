@@ -14,7 +14,7 @@
       </el-avatar>
       <span class="qa-anchor-name">{{ anchorMember.name }}</span>
       <span class="qa-anchor-gender">（{{ anchorMember.gender === Gender.MALE ? '男' : '女' }}）</span>
-      <span v-if="anchorMember.birthDate" class="qa-anchor-birth">{{ formatDateWithLunar(anchorMember.birthDate, { compact: true }) }}</span>
+      <span v-if="anchorMember.birthDate || anchorMember.birthDateLunar" class="qa-anchor-birth">{{ formatDateWithLunar(anchorMember.birthDate, { compact: true, lunarText: anchorMember.birthDateLunar }) }}</span>
     </div>
 
     <!-- 模式选项卡 -->
@@ -59,10 +59,10 @@
         </el-radio-group>
       </el-form-item>
       <el-form-item label="出生日期">
-        <CalendarDateField v-model="form.birthDate" placeholder="选择出生日期" />
+        <CalendarDateField v-model="form.birthDate" v-model:lunar-text="form.birthDateLunar" :default-calendar="dateCalendar" placeholder="选择出生日期" />
       </el-form-item>
       <el-form-item label="死亡日期">
-        <CalendarDateField v-model="form.deathDate" placeholder="选择死亡日期" />
+        <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
       </el-form-item>
       <!-- 多段婚姻时，必须选择另一方父/母 -->
       <el-form-item
@@ -113,10 +113,10 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item label="出生日期">
-          <CalendarDateField v-model="form.birthDate" placeholder="选择出生日期" />
+          <CalendarDateField v-model="form.birthDate" v-model:lunar-text="form.birthDateLunar" :default-calendar="dateCalendar" placeholder="选择出生日期" />
         </el-form-item>
         <el-form-item label="死亡日期">
-          <CalendarDateField v-model="form.deathDate" placeholder="选择死亡日期" />
+          <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
         </el-form-item>
       </el-form>
     </template>
@@ -149,10 +149,10 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item label="出生日期">
-          <CalendarDateField v-model="form.birthDate" placeholder="选择出生日期" />
+          <CalendarDateField v-model="form.birthDate" v-model:lunar-text="form.birthDateLunar" :default-calendar="dateCalendar" placeholder="选择出生日期" />
         </el-form-item>
         <el-form-item label="死亡日期">
-          <CalendarDateField v-model="form.deathDate" placeholder="选择死亡日期" />
+          <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
         </el-form-item>
         <div class="qa-block-tip" style="margin-top:0">
           <el-icon><InfoFilled /></el-icon>
@@ -204,10 +204,10 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item label="出生日期">
-          <CalendarDateField v-model="form.birthDate" placeholder="选择出生日期" />
+          <CalendarDateField v-model="form.birthDate" v-model:lunar-text="form.birthDateLunar" :default-calendar="dateCalendar" placeholder="选择出生日期" />
         </el-form-item>
         <el-form-item label="死亡日期">
-          <CalendarDateField v-model="form.deathDate" placeholder="选择死亡日期" />
+          <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
         </el-form-item>
         <el-form-item label="婚姻状态" prop="marriageStatus">
           <el-radio-group v-model="form.marriageStatus">
@@ -235,9 +235,10 @@
 </template>
 <script setup>
 import { InfoFilled, Sort, WarningFilled } from '@element-plus/icons-vue'
-import { toRef } from 'vue'
+import { computed, toRef } from 'vue'
 import CalendarDateField from '../forms/CalendarDateField.vue'
 import { formatDateWithLunar } from '../../utils/lunarDate'
+import { useTreeListStore } from '../../stores/treeListStore'
 import { Gender, RelationType } from '../../config/relationTypes'
 import { useQuickAddDialog } from '../../composables/useQuickAddDialog'
 
@@ -247,6 +248,8 @@ const props = defineProps({
   initialMode: { type: String,  default: 'child' },
 })
 const emit = defineEmits(['update:modelValue'])
+const treeListStore = useTreeListStore()
+const dateCalendar = computed(() => treeListStore.activeDateCalendar)
 
 const {
   formRef,

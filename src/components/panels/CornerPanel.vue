@@ -72,7 +72,9 @@ function getParent(memberId) {
 
 function memberLabel(m) {
   const gender = m.gender === Gender.MALE ? '男' : '女'
-  const birth = m.birthDate ? '·' + formatDateWithLunar(m.birthDate, { compact: true }) : ''
+  const birth = (m.birthDate || m.birthDateLunar)
+    ? '·' + formatDateWithLunar(m.birthDate, { compact: true, lunarText: m.birthDateLunar })
+    : ''
   const parent = getParent(m.id)
   const parentStr = parent ? ` ${parent.role}:${parent.name}` : ''
   return `${m.name} (${gender}${birth}${parentStr})`

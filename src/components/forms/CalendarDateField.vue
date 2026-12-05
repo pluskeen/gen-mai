@@ -11,7 +11,7 @@
         <el-radio-button value="lunar">农历</el-radio-button>
       </el-radio-group>
       <el-button
-        v-if="clearable && modelValue && !disabled"
+        v-if="clearable && (modelValue || lunarText) && !disabled"
         link
         type="info"
         size="small"
@@ -88,17 +88,22 @@ import {
   LUNAR_YEAR_MIN,
   lunarPartsToSolarYmd,
   solarToLunarParts,
+  solarToLunarText,
 } from "../../utils/lunarDate";
 
 const props = defineProps({
   modelValue: { type: String, default: "" },
+  /** 农历原文兜底，如「丁巳年腊月十六」 */
+  lunarText: { type: String, default: "" },
+  /** 打开时默认历法：solar | lunar */
+  defaultCalendar: { type: String, default: "solar" },
   disabled: { type: Boolean, default: false },
   clearable: { type: Boolean, default: true },
   placeholder: { type: String, default: "选择日期" },
 });
-const emit = defineEmits(["update:modelValue"]);
+const emit = defineEmits(["update:modelValue", "update:lunarText"]);
 
-const calendar = ref("solar");
+const calendar = ref(props.defaultCalendar === "lunar" ? "lunar" : "solar");
 const lunarYear = ref(null);
 const lunarMonth = ref(null);
 const lunarDay = ref(null);
@@ -113,9 +118,11 @@ const dayOptions = computed(() =>
 );
 
 const hintText = computed(() => {
-  if (!props.modelValue) return "";
+  if (!props.modelValue) {
+    return props.lunarText ? `农历原文：${props.lunarText}` : "";
+  }
   const parts = solarToLunarParts(props.modelValue);
-  if (!parts) return "";
+  if (!parts) return props.lunarText ? `农历原文：${props.lunarText}` : "";
   if (calendar.value === "solar") return `农历：${parts.text}`;
   return `公历：${props.modelValue}`;
 });
@@ -126,20 +133,33 @@ function syncLunarFromSolar(solarYmd) {
     lunarYear.value = null;
     lunarMonth.value = null;
     lunarDay.value = null;
-    return;
+    return null;
   }
   lunarYear.value = parts.year;
   lunarMonth.value = parts.month;
   lunarDay.value = parts.day;
+  return parts;
 }
+
+function emitLunarText(text) {
+  emit("update:lunarText", text || "");
+}
+
+watch(
+  () => props.defaultCalendar,
+  (v) => {
+    calendar.value = v === "lunar" ? "lunar" : "solar";
+  },
+);
 
 watch(
   () => props.modelValue,
   (v) => {
-    if (v) syncLunarFromSolar(v);
-    else if (calendar.value === "lunar" && !lunarYear.value) {
-      /* keep partial lunar picks while empty */
-    } else if (!v) {
+    if (v) {
+      const parts = syncLunarFromSolar(v);
+      // 无原文时用换算结果兜底写入，便于展示与导出
+      if (parts && !props.lunarText) emitLunarText(parts.text);
+    } else if (!(calendar.value === "lunar" && lunarYear.value)) {
       lunarYear.value = null;
       lunarMonth.value = null;
       lunarDay.value = null;
@@ -153,7 +173,9 @@ function emitSolar(ymd) {
 }
 
 function onSolarPick(v) {
-  emitSolar(v || "");
+  const ymd = v || "";
+  emitSolar(ymd);
+  emitLunarText(ymd ? solarToLunarText(ymd) : "");
 }
 
 function onCalendarChange() {
@@ -167,7 +189,9 @@ function commitLunar() {
   const maxDay = dayOptions.value.length;
   if (lunarDay.value > maxDay) lunarDay.value = maxDay;
   const ymd = lunarPartsToSolarYmd(lunarYear.value, lunarMonth.value, lunarDay.value);
+  const parts = ymd ? solarToLunarParts(ymd) : null;
   if (ymd) emitSolar(ymd);
+  emitLunarText(parts?.text || "");
 }
 
 function onLunarYear(y) {
@@ -180,9 +204,7 @@ function onLunarYear(y) {
   if (!months.some((m) => m.value === lunarMonth.value)) {
     lunarMonth.value = months[0]?.value ?? null;
   }
-  if (lunarDay.value == null && monthOptions.value.length) {
-    lunarDay.value = 1;
-  }
+  if (lunarDay.value == null) lunarDay.value = 1;
   commitLunar();
 }
 
@@ -205,6 +227,7 @@ function clear() {
   lunarMonth.value = null;
   lunarDay.value = null;
   emitSolar("");
+  emitLunarText("");
 }
 </script>
 

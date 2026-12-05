@@ -41,58 +41,45 @@
             class="tree-item"
             :class="{ active: tree.id === activeTreeId }"
           >
-            <!-- 重命名输入 -->
-            <template v-if="renamingId === tree.id">
-              <input
-                ref="renameInputRef"
-                class="rename-input"
-                v-model="renameValue"
-                @keydown.enter="confirmRename(tree.id)"
-                @keydown.esc="cancelRename"
-                @blur="confirmRename(tree.id)"
-              />
-            </template>
-            <template v-else>
-              <span
-                class="item-name"
-                @click="handleSwitch(tree.id)"
-                :title="tree.name"
+            <span
+              class="item-name"
+              @click="handleSwitch(tree.id)"
+              :title="tree.name"
+            >
+              {{ tree.name }}
+            </span>
+            <div class="item-actions">
+              <button
+                class="act-btn"
+                :disabled="!authStore.isLoggedIn"
+                :title="authStore.isLoggedIn ? '分享只读链接' : '登录后可分享只读链接'"
+                @click.stop="openShareDialog(tree.id, tree.name)"
               >
-                {{ tree.name }}
-              </span>
-              <div class="item-actions">
-                <button
-                  class="act-btn"
-                  :disabled="!authStore.isLoggedIn"
-                  :title="authStore.isLoggedIn ? '分享只读链接' : '登录后可分享只读链接'"
-                  @click.stop="openShareDialog(tree.id, tree.name)"
-                >
-                  <el-icon><Share /></el-icon>
-                </button>
-                <button
-                  class="act-btn"
-                  title="导出（数据备份 / 海报）"
-                  @click.stop="openExportDialog(tree.id, tree.name)"
-                >
-                  <el-icon><Download /></el-icon>
-                </button>
-                <button
-                  class="act-btn"
-                  title="重命名"
-                  @click.stop="startRename(tree.id, tree.name)"
-                >
-                  <el-icon><EditPen /></el-icon>
-                </button>
-                <button
-                  class="act-btn del-btn"
-                  title="删除"
-                  @click.stop="handleDelete(tree.id, tree.name)"
-                  :disabled="trees.length <= 1"
-                >
-                  <el-icon><Delete /></el-icon>
-                </button>
-              </div>
-            </template>
+                <el-icon><Share /></el-icon>
+              </button>
+              <button
+                class="act-btn"
+                title="导出（数据备份 / 海报）"
+                @click.stop="openExportDialog(tree.id, tree.name)"
+              >
+                <el-icon><Download /></el-icon>
+              </button>
+              <button
+                class="act-btn"
+                title="编辑族谱"
+                @click.stop="openSettingsDialog(tree)"
+              >
+                <el-icon><EditPen /></el-icon>
+              </button>
+              <button
+                class="act-btn del-btn"
+                title="删除"
+                @click.stop="handleDelete(tree.id, tree.name)"
+                :disabled="trees.length <= 1"
+              >
+                <el-icon><Delete /></el-icon>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -129,6 +116,14 @@
     :tree-id="sharingTreeId"
     :tree-name="sharingTreeName"
   />
+  <!-- 编辑族谱（名称 / 日期偏好） -->
+  <TreeSettingsDialog
+    v-model="settingsDialogVisible"
+    :tree-id="settingsTreeId"
+    :tree-name="settingsTreeName"
+    :date-calendar="settingsDateCalendar"
+    @save="handleSettingsSave"
+  />
 </template>
 
 <script setup>
@@ -139,9 +134,10 @@ import {
   Share,
 } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import PosterExportDialog from "../dialogs/PosterExportDialog.vue";
 import ShareDialog from "../dialogs/ShareDialog.vue";
+import TreeSettingsDialog from "../dialogs/TreeSettingsDialog.vue";
 import {
   applyImport,
   exportTrees,
@@ -161,14 +157,10 @@ const activeTreeName = computed(
 );
 
 const panelOpen = ref(false);
-const renamingId = ref(null);
-const renameValue = ref("");
 const wrapRef = ref(null);
-const renameInputRef = ref(null);
 
 function togglePanel() {
   panelOpen.value = !panelOpen.value;
-  if (!panelOpen.value) cancelRename();
 }
 
 const emit = defineEmits(["switch", "export-poster"]);
@@ -202,24 +194,23 @@ async function handleCreate() {
   } catch {}
 }
 
-function startRename(id, name) {
-  renamingId.value = id;
-  renameValue.value = name;
-  nextTick(() => {
-    renameInputRef.value?.focus?.();
-    renameInputRef.value?.select?.();
-  });
+// ── 编辑族谱设置 ─────────────────────────────────────────
+const settingsDialogVisible = ref(false);
+const settingsTreeId = ref("");
+const settingsTreeName = ref("");
+const settingsDateCalendar = ref("solar");
+
+function openSettingsDialog(tree) {
+  settingsTreeId.value = tree.id;
+  settingsTreeName.value = tree.name;
+  settingsDateCalendar.value = tree.dateCalendar === "lunar" ? "lunar" : "solar";
+  settingsDialogVisible.value = true;
+  panelOpen.value = false;
 }
 
-function cancelRename() {
-  renamingId.value = null;
-  renameValue.value = "";
-}
-
-function confirmRename(id) {
-  const name = renameValue.value.trim();
-  if (name) treeListStore.renameTree(id, name);
-  cancelRename();
+function handleSettingsSave({ treeId, name, dateCalendar }) {
+  treeListStore.updateTreeSettings(treeId, { name, dateCalendar });
+  ElMessage.success("族谱设置已保存");
 }
 
 async function handleDelete(id, name) {
@@ -258,7 +249,6 @@ async function handleDelete(id, name) {
 function onClickOutside(e) {
   if (wrapRef.value && !wrapRef.value.contains(e.target)) {
     panelOpen.value = false;
-    cancelRename();
   }
 }
 onMounted(() => document.addEventListener("mousedown", onClickOutside));

@@ -159,7 +159,9 @@ const isSpouseMember = computed(() =>
 
 function memberLabel(m) {
   const gender = m.gender === Gender.MALE ? '男' : '女'
-  const birth = m.birthDate ? '·' + formatDateWithLunar(m.birthDate, { compact: true }) : ''
+  const birth = (m.birthDate || m.birthDateLunar)
+    ? '·' + formatDateWithLunar(m.birthDate, { compact: true, lunarText: m.birthDateLunar })
+    : ''
   return `${m.name} (${gender}${birth})`
 }
 

@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 
 export const useTreeListStore = defineStore('tree-list', () => {
   // 族谱元数据列表（不含成员数据，数据分开存在 localStorage）
-  const trees       = ref([])   // [{ id, name, createdAt }]
+  // [{ id, name, createdAt, dateCalendar?: 'solar'|'lunar' }]
+  const trees       = ref([])
   const activeTreeId = ref(null)
 
   const activeTree = computed(() =>
@@ -18,9 +19,14 @@ export const useTreeListStore = defineStore('tree-list', () => {
   /**
    * 新建族谱，返回新树 id
    */
-  function createTree(name = '新建族谱') {
+  function createTree(name = '新建族谱', { dateCalendar = 'solar' } = {}) {
     const id = _genId()
-    trees.value.push({ id, name: name.trim() || '新建族谱', createdAt: new Date().toISOString() })
+    trees.value.push({
+      id,
+      name: name.trim() || '新建族谱',
+      createdAt: new Date().toISOString(),
+      dateCalendar: dateCalendar === 'lunar' ? 'lunar' : 'solar',
+    })
     return id
   }
 
@@ -31,6 +37,23 @@ export const useTreeListStore = defineStore('tree-list', () => {
     const t = trees.value.find(t => t.id === id)
     if (t && name.trim()) t.name = name.trim()
   }
+
+  /**
+   * 更新族谱设置（名称、日期偏好等）
+   */
+  function updateTreeSettings(id, { name, dateCalendar } = {}) {
+    const t = trees.value.find(t => t.id === id)
+    if (!t) return
+    if (typeof name === 'string' && name.trim()) t.name = name.trim()
+    if (dateCalendar === 'lunar' || dateCalendar === 'solar') {
+      t.dateCalendar = dateCalendar
+    }
+  }
+
+  /** 当前激活族谱的日期录入偏好 */
+  const activeDateCalendar = computed(() =>
+    activeTree.value?.dateCalendar === 'lunar' ? 'lunar' : 'solar'
+  )
 
   /**
    * 删除族谱（同时清除对应 localStorage 数据）
@@ -58,9 +81,14 @@ export const useTreeListStore = defineStore('tree-list', () => {
   /**
    * 若 id 不存在则添加（用于合并云端族谱列表）
    */
-  function addTreeIfAbsent(id, name, createdAt) {
+  function addTreeIfAbsent(id, name, createdAt, { dateCalendar = 'solar' } = {}) {
     if (!trees.value.some(t => t.id === id)) {
-      trees.value.push({ id, name, createdAt })
+      trees.value.push({
+        id,
+        name,
+        createdAt,
+        dateCalendar: dateCalendar === 'lunar' ? 'lunar' : 'solar',
+      })
     }
   }
 
@@ -74,8 +102,10 @@ export const useTreeListStore = defineStore('tree-list', () => {
     trees,
     activeTreeId,
     activeTree,
+    activeDateCalendar,
     createTree,
     renameTree,
+    updateTreeSettings,
     deleteTree,
     switchTree,
     addTreeIfAbsent,

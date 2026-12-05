@@ -54,6 +54,8 @@ export const useTreeStore = defineStore('tree', () => {
       id:                 nextId(),
       birthDate:          '',
       deathDate:          '',
+      birthDateLunar:     '',
+      deathDateLunar:     '',
       isDeceased:         false,
       avatar:             '',
       phones:             [],
@@ -92,7 +94,7 @@ export const useTreeStore = defineStore('tree', () => {
       members.value[index] = { ...prevMember, ...memberData, updatedAt: new Date().toISOString() }
 
       const changedFields = []
-      const fields = ['name', 'gender', 'birthDate', 'deathDate', 'isDeceased', 'avatar', 'phones', 'notes']
+      const fields = ['name', 'gender', 'birthDate', 'deathDate', 'birthDateLunar', 'deathDateLunar', 'isDeceased', 'avatar', 'phones', 'notes']
       for (const key of fields) {
         const prev = JSON.stringify(prevMember[key] ?? null)
         const next = JSON.stringify(members.value[index][key] ?? null)

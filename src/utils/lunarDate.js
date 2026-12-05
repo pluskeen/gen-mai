@@ -58,9 +58,20 @@ export function lunarPartsToSolarYmd(year, month, day) {
   }
 }
 
-/** 展示：1920-03-15（农历庚申年二月廿五） */
-export function formatDateWithLunar(solarYmd, { compact = false } = {}) {
-  if (!solarYmd) return "";
+/**
+ * 展示：1920-03-15（农历庚申年二月廿五）
+ * lunarText：录入时保留的农历原文兜底（无公历或换算失败时仍可展示）
+ */
+export function formatDateWithLunar(
+  solarYmd,
+  { compact = false, lunarText = "" } = {},
+) {
+  const rawLunar = typeof lunarText === "string" ? lunarText.trim() : "";
+  if (!solarYmd) return rawLunar ? `农历${rawLunar}` : "";
+  if (rawLunar) {
+    const label = rawLunar.startsWith("农历") ? rawLunar : `农历${rawLunar}`;
+    return `${solarYmd}（${label}）`;
+  }
   const lunar = solarToLunarParts(solarYmd);
   if (!lunar) return String(solarYmd);
   return compact
@@ -68,9 +79,16 @@ export function formatDateWithLunar(solarYmd, { compact = false } = {}) {
     : `${solarYmd}（农历${lunar.text}）`;
 }
 
-export function formatLunarOnly(solarYmd) {
+export function formatLunarOnly(solarYmd, lunarText = "") {
+  const rawLunar = typeof lunarText === "string" ? lunarText.trim() : "";
+  if (rawLunar) return rawLunar.startsWith("农历") ? rawLunar : `农历${rawLunar}`;
   const lunar = solarToLunarParts(solarYmd);
   return lunar ? `农历${lunar.text}` : "";
+}
+
+/** 由公历推农历原文；失败返回空串 */
+export function solarToLunarText(solarYmd) {
+  return solarToLunarParts(solarYmd)?.text ?? "";
 }
 
 export function getLunarYearOptions(

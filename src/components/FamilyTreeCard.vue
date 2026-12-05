@@ -64,7 +64,7 @@
     <div
       v-if="card.isDeceased"
       class="ft-badge ft-badge-deceased"
-      :title="card.deathDate ? '卒：' + formatDateWithLunar(card.deathDate) : '已故'"
+      :title="card.deathDate || card.deathDateLunar ? '卒：' + formatDateWithLunar(card.deathDate, { lunarText: card.deathDateLunar }) : '已故'"
     >故</div>
   </div>
 </template>

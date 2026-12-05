@@ -20,12 +20,20 @@ export function exportTrees(treeIds, treeListStore) {
       return {
         id:            meta.id,
         name:          meta.name,
+        dateCalendar:  meta.dateCalendar  ?? 'solar',
         kinshipMode:   data.kinshipMode   ?? 'default',
         members:       data.members       ?? [],
         relationships: data.relationships ?? [],
       }
     } catch {
-      return { id: meta.id, name: meta.name, kinshipMode: 'default', members: [], relationships: [] }
+      return {
+        id: meta.id,
+        name: meta.name,
+        dateCalendar: meta.dateCalendar ?? 'solar',
+        kinshipMode: 'default',
+        members: [],
+        relationships: [],
+      }
     }
   })
 
@@ -81,6 +89,7 @@ export function parseImportFile(jsonText, treeListStore) {
  * @returns {{ id: string, name: string }}
  */
 export function applyImport(tree, treeListStore, mode) {
+  const dateCalendar = tree.dateCalendar === 'lunar' ? 'lunar' : 'solar'
   const data = JSON.stringify({
     kinshipMode:   tree.kinshipMode,
     members:       tree.members,
@@ -89,12 +98,12 @@ export function applyImport(tree, treeListStore, mode) {
 
   if (mode === 'overwrite') {
     localStorage.setItem(`zu_pu_tree_${tree.id}`, data)
-    treeListStore.renameTree(tree.id, tree.name)
+    treeListStore.updateTreeSettings(tree.id, { name: tree.name, dateCalendar })
     return { id: tree.id, name: tree.name }
   }
 
   if (mode === 'duplicate') {
-    const newId = treeListStore.createTree(`${tree.name}(导入)`)
+    const newId = treeListStore.createTree(`${tree.name}(导入)`, { dateCalendar })
     localStorage.setItem(`zu_pu_tree_${newId}`, data)
     return { id: newId, name: `${tree.name}(导入)` }
   }
@@ -102,12 +111,13 @@ export function applyImport(tree, treeListStore, mode) {
   // mode === 'new'：保留原始 ID
   if (tree.id) {
     // 原始 ID 有效，直接写入并注册到 treeListStore
-    treeListStore.addTreeIfAbsent(tree.id, tree.name, new Date().toISOString())
+    treeListStore.addTreeIfAbsent(tree.id, tree.name, new Date().toISOString(), { dateCalendar })
+    treeListStore.updateTreeSettings(tree.id, { name: tree.name, dateCalendar })
     localStorage.setItem(`zu_pu_tree_${tree.id}`, data)
     return { id: tree.id, name: tree.name }
   } else {
     // 旧格式文件无 ID，生成新 ID
-    const newId = treeListStore.createTree(tree.name)
+    const newId = treeListStore.createTree(tree.name, { dateCalendar })
     localStorage.setItem(`zu_pu_tree_${newId}`, data)
     return { id: newId, name: tree.name }
   }

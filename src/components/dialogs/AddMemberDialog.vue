@@ -18,10 +18,20 @@
         </el-radio-group>
       </el-form-item>
       <el-form-item label="出生日期">
-        <CalendarDateField v-model="form.birthDate" placeholder="选择出生日期" />
+        <CalendarDateField
+          v-model="form.birthDate"
+          v-model:lunar-text="form.birthDateLunar"
+          :default-calendar="dateCalendar"
+          placeholder="选择出生日期"
+        />
       </el-form-item>
       <el-form-item label="死亡日期">
-        <CalendarDateField v-model="form.deathDate" placeholder="选择死亡日期" />
+        <CalendarDateField
+          v-model="form.deathDate"
+          v-model:lunar-text="form.deathDateLunar"
+          :default-calendar="dateCalendar"
+          placeholder="选择死亡日期"
+        />
       </el-form-item>
     </el-form>
 
@@ -34,8 +44,9 @@
 
 <script setup>
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { Gender } from '../../config/relationTypes'
+import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
 import CalendarDateField from '../forms/CalendarDateField.vue'
 
@@ -43,13 +54,17 @@ defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])
 
 const treeStore = useTreeStore()
+const treeListStore = useTreeListStore()
+const dateCalendar = computed(() => treeListStore.activeDateCalendar)
 const formRef = ref(null)
 
 const form = reactive({
-  name:      '',
-  gender:    null,
-  birthDate: null,
-  deathDate: null,
+  name:           '',
+  gender:         null,
+  birthDate:      '',
+  deathDate:      '',
+  birthDateLunar: '',
+  deathDateLunar: '',
 })
 
 const rules = {
@@ -58,7 +73,10 @@ const rules = {
 }
 
 function resetForm() {
-  Object.assign(form, { name: '', gender: null, birthDate: null, deathDate: null })
+  Object.assign(form, {
+    name: '', gender: null, birthDate: '', deathDate: '',
+    birthDateLunar: '', deathDateLunar: '',
+  })
   nextTick(() => formRef.value?.clearValidate())
 }
 
@@ -73,11 +91,13 @@ async function handleSubmit() {
       )
     }
     treeStore.addMember({
-      name:       form.name,
-      gender:     form.gender,
-      birthDate:  form.birthDate  || null,
-      deathDate:  form.deathDate  || null,
-      isDeceased: !!form.deathDate,
+      name:           form.name,
+      gender:         form.gender,
+      birthDate:      form.birthDate || null,
+      deathDate:      form.deathDate || null,
+      birthDateLunar: form.birthDate ? (form.birthDateLunar || '') : '',
+      deathDateLunar: form.deathDate ? (form.deathDateLunar || '') : '',
+      isDeceased:     !!form.deathDate,
     })
     emit('update:modelValue', false)
     ElMessage.success('添加成功')
