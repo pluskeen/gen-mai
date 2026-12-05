@@ -1,14 +1,15 @@
 /**
  * 族谱 JSON 数据导入 / 导出。
  *
- * 导出：{ exportedAt, trees: [{ id, name, kinshipMode, members, relationships }] }
+ * 导出：{ exportedAt, trees: [{ id, name, dateCalendar, kinshipMode, members, relationships }] }
  * 导入冲突策略：skip | overwrite | duplicate（由调用方决策）。
+ * members 可含 birthDateLunar / deathDateLunar（农历原文兜底，本地/导出保留）。
  */
 
 /**
  * 将指定族谱导出为 JSON 文件并触发下载。
  * @param {string[]} treeIds
- * @param {{ trees: { id, name }[] }} treeListStore
+ * @param {{ trees: { id, name, dateCalendar? }[] }} treeListStore
  */
 export function exportTrees(treeIds, treeListStore) {
   const selectedMeta = treeListStore.trees.filter(t => treeIds.includes(t.id))
@@ -67,6 +68,7 @@ export function parseImportFile(jsonText, treeListStore) {
     const entry = {
       id:            tree.id ?? null,
       name:          tree.name ?? '导入的族谱',
+      dateCalendar:  tree.dateCalendar === 'lunar' ? 'lunar' : 'solar',
       kinshipMode:   tree.kinshipMode   ?? 'default',
       members:       tree.members       ?? [],
       relationships: tree.relationships ?? [],
@@ -83,8 +85,8 @@ export function parseImportFile(jsonText, treeListStore) {
 
 /**
  * 将单棵 tree 数据写入本地。
- * @param {object} tree - { id, name, kinshipMode, members, relationships }
- * @param {{ trees: { id }[], createTree: Function, renameTree: Function }} treeListStore
+ * @param {object} tree - { id, name, dateCalendar?, kinshipMode, members, relationships }
+ * @param {{ trees: { id }[], createTree: Function, updateTreeSettings: Function, addTreeIfAbsent: Function }} treeListStore
  * @param {'new'|'overwrite'|'duplicate'} mode
  * @returns {{ id: string, name: string }}
  */

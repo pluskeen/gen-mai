@@ -35,61 +35,99 @@ describe("exportService", () => {
       expect(toImport[0]).toEqual({
         id: null,
         name: "导入的族谱",
+        dateCalendar: "solar",
         kinshipMode: "default",
         members: [],
         relationships: [],
       });
     });
+
+    it("保留 dateCalendar 偏好", () => {
+      const jsonText = JSON.stringify({
+        trees: [{ id: "t9", name: "农历谱", dateCalendar: "lunar", members: [], relationships: [] }],
+      });
+      const { toImport } = parseImportFile(jsonText, { trees: [] });
+      expect(toImport[0].dateCalendar).toBe("lunar");
+    });
   });
 
   describe("applyImport", () => {
-    const baseTree = { id: "t1", name: "族谱A", kinshipMode: "north", members: [{ id: 1 }], relationships: [] };
+    const baseTree = {
+      id: "t1",
+      name: "族谱A",
+      dateCalendar: "lunar",
+      kinshipMode: "north",
+      members: [{ id: 1 }],
+      relationships: [],
+    };
 
-    it("overwrite 模式：覆盖本地数据并重命名，保留原 id", () => {
-      const treeListStore = { renameTree: vi.fn(), createTree: vi.fn(), addTreeIfAbsent: vi.fn() };
+    function mockStore(overrides = {}) {
+      return {
+        renameTree: vi.fn(),
+        updateTreeSettings: vi.fn(),
+        createTree: vi.fn().mockReturnValue("new-id"),
+        addTreeIfAbsent: vi.fn(),
+        ...overrides,
+      };
+    }
+
+    it("overwrite 模式：覆盖本地数据并更新设置，保留原 id", () => {
+      const treeListStore = mockStore();
 
       const result = applyImport(baseTree, treeListStore, "overwrite");
 
       expect(result).toEqual({ id: "t1", name: "族谱A" });
-      expect(treeListStore.renameTree).toHaveBeenCalledWith("t1", "族谱A");
+      expect(treeListStore.updateTreeSettings).toHaveBeenCalledWith("t1", {
+        name: "族谱A",
+        dateCalendar: "lunar",
+      });
       expect(JSON.parse(localStorage.getItem("zu_pu_tree_t1")).kinshipMode).toBe("north");
     });
 
     it("duplicate 模式：新建副本 id，名称追加 (导入)", () => {
-      const treeListStore = {
-        renameTree: vi.fn(),
+      const treeListStore = mockStore({
         createTree: vi.fn().mockReturnValue("new-id"),
-        addTreeIfAbsent: vi.fn(),
-      };
+      });
 
       const result = applyImport(baseTree, treeListStore, "duplicate");
 
       expect(result).toEqual({ id: "new-id", name: "族谱A(导入)" });
-      expect(treeListStore.createTree).toHaveBeenCalledWith("族谱A(导入)");
+      expect(treeListStore.createTree).toHaveBeenCalledWith("族谱A(导入)", {
+        dateCalendar: "lunar",
+      });
       expect(localStorage.getItem("zu_pu_tree_new-id")).not.toBeNull();
     });
 
     it("new 模式且有原始 id 时：保留原 id 并注册到 treeListStore", () => {
-      const treeListStore = { renameTree: vi.fn(), createTree: vi.fn(), addTreeIfAbsent: vi.fn() };
+      const treeListStore = mockStore();
 
       const result = applyImport(baseTree, treeListStore, "new");
 
       expect(result).toEqual({ id: "t1", name: "族谱A" });
-      expect(treeListStore.addTreeIfAbsent).toHaveBeenCalledWith("t1", "族谱A", expect.any(String));
+      expect(treeListStore.addTreeIfAbsent).toHaveBeenCalledWith(
+        "t1",
+        "族谱A",
+        expect.any(String),
+        { dateCalendar: "lunar" },
+      );
+      expect(treeListStore.updateTreeSettings).toHaveBeenCalledWith("t1", {
+        name: "族谱A",
+        dateCalendar: "lunar",
+      });
       expect(localStorage.getItem("zu_pu_tree_t1")).not.toBeNull();
     });
 
     it("new 模式且无原始 id（旧格式文件）时：生成新 id", () => {
-      const treeListStore = {
-        renameTree: vi.fn(),
+      const treeListStore = mockStore({
         createTree: vi.fn().mockReturnValue("gen-id"),
-        addTreeIfAbsent: vi.fn(),
-      };
+      });
 
       const result = applyImport({ ...baseTree, id: null }, treeListStore, "new");
 
       expect(result).toEqual({ id: "gen-id", name: "族谱A" });
-      expect(treeListStore.createTree).toHaveBeenCalledWith("族谱A");
+      expect(treeListStore.createTree).toHaveBeenCalledWith("族谱A", {
+        dateCalendar: "lunar",
+      });
       expect(localStorage.getItem("zu_pu_tree_gen-id")).not.toBeNull();
     });
   });

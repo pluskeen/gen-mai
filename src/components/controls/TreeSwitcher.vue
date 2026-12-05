@@ -515,17 +515,6 @@ async function handleImport(e) {
   color: #c0392b;
 }
 
-.rename-input {
-  flex: 1;
-  font-size: 13px;
-  padding: 2px 6px;
-  border: 1px solid #4a7c57;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--gm-text-primary);
-  outline: none;
-}
-
 .panel-divider {
   height: 1px;
   background: rgba(200, 196, 188, 0.5);

@@ -91,15 +91,6 @@ export function solarToLunarText(solarYmd) {
   return solarToLunarParts(solarYmd)?.text ?? "";
 }
 
-export function getLunarYearOptions(
-  min = LUNAR_YEAR_MIN,
-  max = LUNAR_YEAR_MAX,
-) {
-  const years = [];
-  for (let y = max; y >= min; y--) years.push({ value: y, label: `${y}年` });
-  return years;
-}
-
 export function getLunarMonthOptions(year) {
   try {
     return LunarYear.fromYear(year)
