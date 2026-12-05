@@ -64,13 +64,14 @@
     <div
       v-if="card.isDeceased"
       class="ft-badge ft-badge-deceased"
-      :title="card.deathDate ? '卒：' + card.deathDate : '已故'"
+      :title="card.deathDate ? '卒：' + formatDateWithLunar(card.deathDate) : '已故'"
     >故</div>
   </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount } from "vue";
+import { formatDateWithLunar } from "../utils/lunarDate";
 
 const props = defineProps({
   card: { type: Object, required: true },

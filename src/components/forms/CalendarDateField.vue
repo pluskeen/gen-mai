@@ -1,0 +1,238 @@
+<template>
+  <div class="cal-date-field" :class="{ 'is-disabled': disabled }">
+    <div class="cal-date-toolbar">
+      <el-radio-group
+        v-model="calendar"
+        size="small"
+        :disabled="disabled"
+        @change="onCalendarChange"
+      >
+        <el-radio-button value="solar">公历</el-radio-button>
+        <el-radio-button value="lunar">农历</el-radio-button>
+      </el-radio-group>
+      <el-button
+        v-if="clearable && modelValue && !disabled"
+        link
+        type="info"
+        size="small"
+        @click="clear"
+      >
+        清除
+      </el-button>
+    </div>
+
+    <el-date-picker
+      v-if="calendar === 'solar'"
+      :model-value="modelValue || null"
+      type="date"
+      value-format="YYYY-MM-DD"
+      :placeholder="placeholder"
+      :disabled="disabled"
+      :clearable="false"
+      style="width: 100%"
+      @update:model-value="onSolarPick"
+    />
+
+    <div v-else class="cal-lunar-row">
+      <el-input-number
+        :model-value="lunarYear"
+        :min="LUNAR_YEAR_MIN"
+        :max="LUNAR_YEAR_MAX"
+        :step="1"
+        :controls="false"
+        placeholder="年"
+        :disabled="disabled"
+        style="flex: 1.05; width: auto"
+        @update:model-value="onLunarYear"
+      />
+      <el-select
+        :model-value="lunarMonth"
+        placeholder="月"
+        :disabled="disabled || !lunarYear"
+        style="flex: 1"
+        @update:model-value="onLunarMonth"
+      >
+        <el-option
+          v-for="m in monthOptions"
+          :key="m.value"
+          :label="m.label"
+          :value="m.value"
+        />
+      </el-select>
+      <el-select
+        :model-value="lunarDay"
+        placeholder="日"
+        :disabled="disabled || !lunarYear || lunarMonth == null"
+        style="flex: 1"
+        @update:model-value="onLunarDay"
+      >
+        <el-option
+          v-for="d in dayOptions"
+          :key="d.value"
+          :label="d.label"
+          :value="d.value"
+        />
+      </el-select>
+    </div>
+
+    <p v-if="hintText" class="cal-hint">{{ hintText }}</p>
+  </div>
+</template>
+
+<script setup>
+import { computed, ref, watch } from "vue";
+import {
+  getLunarDayOptions,
+  getLunarMonthOptions,
+  LUNAR_YEAR_MAX,
+  LUNAR_YEAR_MIN,
+  lunarPartsToSolarYmd,
+  solarToLunarParts,
+} from "../../utils/lunarDate";
+
+const props = defineProps({
+  modelValue: { type: String, default: "" },
+  disabled: { type: Boolean, default: false },
+  clearable: { type: Boolean, default: true },
+  placeholder: { type: String, default: "选择日期" },
+});
+const emit = defineEmits(["update:modelValue"]);
+
+const calendar = ref("solar");
+const lunarYear = ref(null);
+const lunarMonth = ref(null);
+const lunarDay = ref(null);
+
+const monthOptions = computed(() =>
+  lunarYear.value ? getLunarMonthOptions(lunarYear.value) : [],
+);
+const dayOptions = computed(() =>
+  lunarYear.value != null && lunarMonth.value != null
+    ? getLunarDayOptions(lunarYear.value, lunarMonth.value)
+    : [],
+);
+
+const hintText = computed(() => {
+  if (!props.modelValue) return "";
+  const parts = solarToLunarParts(props.modelValue);
+  if (!parts) return "";
+  if (calendar.value === "solar") return `农历：${parts.text}`;
+  return `公历：${props.modelValue}`;
+});
+
+function syncLunarFromSolar(solarYmd) {
+  const parts = solarToLunarParts(solarYmd);
+  if (!parts) {
+    lunarYear.value = null;
+    lunarMonth.value = null;
+    lunarDay.value = null;
+    return;
+  }
+  lunarYear.value = parts.year;
+  lunarMonth.value = parts.month;
+  lunarDay.value = parts.day;
+}
+
+watch(
+  () => props.modelValue,
+  (v) => {
+    if (v) syncLunarFromSolar(v);
+    else if (calendar.value === "lunar" && !lunarYear.value) {
+      /* keep partial lunar picks while empty */
+    } else if (!v) {
+      lunarYear.value = null;
+      lunarMonth.value = null;
+      lunarDay.value = null;
+    }
+  },
+  { immediate: true },
+);
+
+function emitSolar(ymd) {
+  emit("update:modelValue", ymd || "");
+}
+
+function onSolarPick(v) {
+  emitSolar(v || "");
+}
+
+function onCalendarChange() {
+  if (props.modelValue) syncLunarFromSolar(props.modelValue);
+}
+
+function commitLunar() {
+  if (lunarYear.value == null || lunarMonth.value == null || lunarDay.value == null) {
+    return;
+  }
+  const maxDay = dayOptions.value.length;
+  if (lunarDay.value > maxDay) lunarDay.value = maxDay;
+  const ymd = lunarPartsToSolarYmd(lunarYear.value, lunarMonth.value, lunarDay.value);
+  if (ymd) emitSolar(ymd);
+}
+
+function onLunarYear(y) {
+  if (y == null || y === "") {
+    lunarYear.value = null;
+    return;
+  }
+  lunarYear.value = Number(y);
+  const months = getLunarMonthOptions(lunarYear.value);
+  if (!months.some((m) => m.value === lunarMonth.value)) {
+    lunarMonth.value = months[0]?.value ?? null;
+  }
+  if (lunarDay.value == null && monthOptions.value.length) {
+    lunarDay.value = 1;
+  }
+  commitLunar();
+}
+
+function onLunarMonth(m) {
+  lunarMonth.value = m;
+  const days = getLunarDayOptions(lunarYear.value, m);
+  if (!days.some((d) => d.value === lunarDay.value)) {
+    lunarDay.value = days[0]?.value ?? null;
+  }
+  commitLunar();
+}
+
+function onLunarDay(d) {
+  lunarDay.value = d;
+  commitLunar();
+}
+
+function clear() {
+  lunarYear.value = null;
+  lunarMonth.value = null;
+  lunarDay.value = null;
+  emitSolar("");
+}
+</script>
+
+<style scoped>
+.cal-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.cal-date-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cal-lunar-row {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+.cal-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--gm-text-muted, #7a756c);
+}
+.cal-date-field.is-disabled {
+  opacity: 0.65;
+}
+</style>

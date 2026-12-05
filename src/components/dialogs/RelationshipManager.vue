@@ -142,6 +142,7 @@ import { computed, ref } from 'vue'
 import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, Gender, RELATION_TYPE_LABEL, RelationType, SIBLING_TYPES, SPOUSE_TYPES } from '../../config/relationTypes'
 import { useTreeStore } from '../../stores/treeStore'
 import { isSpousePerspective } from '../../utils/kinship/perspectiveResolver.js'
+import { formatDateWithLunar } from '../../utils/lunarDate'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -158,8 +159,8 @@ const isSpouseMember = computed(() =>
 
 function memberLabel(m) {
   const gender = m.gender === Gender.MALE ? '男' : '女'
-  const year   = m.birthDate ? '·' + String(m.birthDate).slice(0, 4) : ''
-  return `${m.name} (${gender}${year})`
+  const birth = m.birthDate ? '·' + formatDateWithLunar(m.birthDate, { compact: true }) : ''
+  return `${m.name} (${gender}${birth})`
 }
 
 // 当前成员的配偶关系，按 relationships 数组顺序

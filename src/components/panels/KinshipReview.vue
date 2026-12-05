@@ -40,7 +40,11 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="出生日期" prop="birthDate" width="96" />
+        <el-table-column label="出生日期" min-width="168">
+          <template #default="{ row }">
+            <span class="kr-path">{{ row.birthDate ? formatDateWithLunar(row.birthDate, { compact: true }) : '—' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="称呼" prop="title" width="80">
           <template #default="{ row }">
             <div class="kr-title-cell">
@@ -81,7 +85,11 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="出生日期" prop="birthDate" width="96" />
+          <el-table-column label="出生日期" min-width="168">
+            <template #default="{ row }">
+              <span class="kr-path">{{ row.birthDate ? formatDateWithLunar(row.birthDate, { compact: true }) : '—' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="原因" prop="unreachableReason" min-width="180">
             <template #default="{ row }">
               <span class="kr-path">{{ row.unreachableReason ?? '—' }}</span>
@@ -100,6 +108,7 @@ import { computed, ref } from 'vue'
 import { Gender } from '../../config/relationTypes'
 import { useTreeStore } from '../../stores/treeStore'
 import { calcAllTitles } from '../../utils/kinship/index.js'
+import { formatDateWithLunar } from '../../utils/lunarDate'
 
 defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])

@@ -35,6 +35,7 @@
 import { ElMessage } from 'element-plus'
 import { ref } from 'vue'
 import { Gender, PARENT_FIRST_TYPES, RelationType } from '../../config/relationTypes'
+import { formatDateWithLunar } from '../../utils/lunarDate'
 import AdvancedSearchDialog from '../dialogs/AdvancedSearchDialog.vue'
 
 const props = defineProps({
@@ -71,10 +72,10 @@ function getParent(memberId) {
 
 function memberLabel(m) {
   const gender = m.gender === Gender.MALE ? '男' : '女'
-  const year   = m.birthDate ? '·' + String(m.birthDate).slice(0, 4) : ''
+  const birth = m.birthDate ? '·' + formatDateWithLunar(m.birthDate, { compact: true }) : ''
   const parent = getParent(m.id)
   const parentStr = parent ? ` ${parent.role}:${parent.name}` : ''
-  return `${m.name} (${gender}${year}${parentStr})`
+  return `${m.name} (${gender}${birth}${parentStr})`
 }
 
 function queryMembers(query, cb) {

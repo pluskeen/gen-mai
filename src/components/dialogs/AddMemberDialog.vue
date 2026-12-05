@@ -18,22 +18,10 @@
         </el-radio-group>
       </el-form-item>
       <el-form-item label="出生日期">
-        <el-date-picker
-          v-model="form.birthDate"
-          type="date"
-          value-format="YYYY-MM-DD"
-          style="width:100%"
-          placeholder="选择日期"
-        />
+        <CalendarDateField v-model="form.birthDate" placeholder="选择出生日期" />
       </el-form-item>
       <el-form-item label="死亡日期">
-        <el-date-picker
-          v-model="form.deathDate"
-          type="date"
-          value-format="YYYY-MM-DD"
-          style="width:100%"
-          placeholder="选择日期"
-        />
+        <CalendarDateField v-model="form.deathDate" placeholder="选择死亡日期" />
       </el-form-item>
     </el-form>
 
@@ -49,6 +37,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { nextTick, reactive, ref } from 'vue'
 import { Gender } from '../../config/relationTypes'
 import { useTreeStore } from '../../stores/treeStore'
+import CalendarDateField from '../forms/CalendarDateField.vue'
 
 defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])

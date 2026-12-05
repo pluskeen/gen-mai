@@ -1,0 +1,123 @@
+/**
+ * 公历 / 农历转换与展示（对内存储仍用公历 YYYY-MM-DD）。
+ */
+import { Lunar, LunarMonth, LunarYear, Solar } from "lunar-javascript";
+
+/** 家谱常含古代人物，农历年覆盖范围放宽 */
+export const LUNAR_YEAR_MIN = 1;
+export const LUNAR_YEAR_MAX = 2100;
+
+const MONTH_CN = ["正", "二", "三", "四", "五", "六", "七", "八", "九", "十", "冬", "腊"];
+
+export function parseSolarYmd(str) {
+  if (!str || typeof str !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str.trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return { y, m: mo, d };
+}
+
+export function monthLabel(month) {
+  const abs = Math.abs(month);
+  if (abs < 1 || abs > 12) return String(month);
+  return `${month < 0 ? "闰" : ""}${MONTH_CN[abs - 1]}月`;
+}
+
+/** 公历 YYYY-MM-DD → 农历部件；失败返回 null */
+export function solarToLunarParts(solarYmd) {
+  const p = parseSolarYmd(solarYmd);
+  if (!p) return null;
+  try {
+    const lunar = Solar.fromYmd(p.y, p.m, p.d).getLunar();
+    const month = lunar.getMonth();
+    return {
+      year: lunar.getYear(),
+      month,
+      day: lunar.getDay(),
+      monthLabel: monthLabel(month),
+      dayLabel: lunar.getDayInChinese(),
+      yearGanZhi: lunar.getYearInGanZhi(),
+      yearShengXiao: lunar.getYearShengXiao(),
+      text: `${lunar.getYearInGanZhi()}年${monthLabel(month)}${lunar.getDayInChinese()}`,
+      shortText: `${monthLabel(month)}${lunar.getDayInChinese()}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 农历年月日（闰月 month 为负）→ 公历 YYYY-MM-DD */
+export function lunarPartsToSolarYmd(year, month, day) {
+  try {
+    return Lunar.fromYmd(year, month, day).getSolar().toYmd();
+  } catch {
+    return null;
+  }
+}
+
+/** 展示：1920-03-15（农历庚申年二月廿五） */
+export function formatDateWithLunar(solarYmd, { compact = false } = {}) {
+  if (!solarYmd) return "";
+  const lunar = solarToLunarParts(solarYmd);
+  if (!lunar) return String(solarYmd);
+  return compact
+    ? `${solarYmd}（农历${lunar.shortText}）`
+    : `${solarYmd}（农历${lunar.text}）`;
+}
+
+export function formatLunarOnly(solarYmd) {
+  const lunar = solarToLunarParts(solarYmd);
+  return lunar ? `农历${lunar.text}` : "";
+}
+
+export function getLunarYearOptions(
+  min = LUNAR_YEAR_MIN,
+  max = LUNAR_YEAR_MAX,
+) {
+  const years = [];
+  for (let y = max; y >= min; y--) years.push({ value: y, label: `${y}年` });
+  return years;
+}
+
+export function getLunarMonthOptions(year) {
+  try {
+    return LunarYear.fromYear(year)
+      .getMonthsInYear()
+      .map((lm) => {
+        const month = lm.getMonth();
+        return {
+          value: month,
+          label: monthLabel(month),
+          dayCount: lm.getDayCount(),
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+export function getLunarDayCount(year, month) {
+  try {
+    return LunarMonth.fromYm(year, month).getDayCount();
+  } catch {
+    return 30;
+  }
+}
+
+export function getLunarDayOptions(year, month) {
+  const count = getLunarDayCount(year, month);
+  const days = [];
+  for (let d = 1; d <= count; d++) {
+    let label = `${d}`;
+    try {
+      label = Lunar.fromYmd(year, month, d).getDayInChinese();
+    } catch {
+      /* keep numeric */
+    }
+    days.push({ value: d, label });
+  }
+  return days;
+}

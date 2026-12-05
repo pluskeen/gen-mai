@@ -34,15 +34,9 @@
       </el-row>
 
       <el-row :gutter="16">
-        <el-col :span="12">
+        <el-col :span="24">
           <el-form-item label="出生日期">
-            <el-date-picker
-              v-model="formData.birthDate"
-              type="date"
-              style="width: 100%"
-              value-format="YYYY-MM-DD"
-              placeholder="选择日期"
-            />
+            <CalendarDateField v-model="formData.birthDate" placeholder="选择出生日期" />
           </el-form-item>
         </el-col>
       </el-row>
@@ -56,23 +50,19 @@
             </el-radio-group>
           </el-form-item>
         </el-col>
-        <el-col v-if="formData.isDeceased" :span="12">
+      </el-row>
+      <el-row v-if="formData.isDeceased" :gutter="16">
+        <el-col :span="24">
           <el-form-item label="去世日期">
-            <div
-              style="display: flex; align-items: center; gap: 8px; width: 100%"
-            >
+            <div class="death-date-row">
               <el-checkbox
                 v-model="deathUnknown"
                 label="未知"
-                style="white-space: nowrap"
+                style="white-space: nowrap; flex-shrink: 0"
               />
-              /
-              <el-date-picker
+              <CalendarDateField
                 v-model="formData.deathDate"
-                type="date"
-                style="flex: 1"
-                value-format="YYYY-MM-DD"
-                placeholder="选择日期"
+                placeholder="选择去世日期"
                 :disabled="deathUnknown"
               />
             </div>
@@ -141,6 +131,7 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { ref, watch } from "vue";
 import { Gender } from "../../config/relationTypes";
 import { useTreeStore } from "../../stores/treeStore";
+import CalendarDateField from "../forms/CalendarDateField.vue";
 
 const props = defineProps({
   modelValue: Boolean,
@@ -234,5 +225,12 @@ async function handleSave() {
   padding-left: 2px;
   border-left: 3px solid var(--el-color-primary);
   padding-left: 8px;
+}
+
+.death-date-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
 }
 </style>
