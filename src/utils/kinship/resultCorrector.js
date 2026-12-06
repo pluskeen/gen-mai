@@ -257,12 +257,19 @@ export function applyCorrections(
     upCount,
     _isAdopted,
     _isStepChild,
+    _titleOverride,
     _subjectBirthDate,
     _refBirthDate,
     _altRelationshipText,
   } = internalPath;
   let current = [...rawResults];
   const fixes = [];
+
+  // 0a. 继亲/庶出传统称谓：直接取代词库结果（之后仍会加"前"前缀等）
+  if (_titleOverride?.length) {
+    current = [..._titleOverride];
+    fixes.push("traditional-title");
+  }
 
   // 0. 年龄收窄（在"前"前缀之前，确保可以匹配分歧对字典）
   if (current.length > 1) {

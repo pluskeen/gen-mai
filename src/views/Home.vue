@@ -15,6 +15,7 @@
       :edge-theme="viewSchemeStore.currentScheme.edgeTheme"
       :chrome="viewSchemeStore.currentScheme.chrome"
       :kinship-mode="treeStore.kinshipMode"
+      show-sensitive-tags
       @member-click="handleMemberClick"
       @edit-member="dialogs.openEditDialog"
       @delete-member="dialogs.handleDeleteMember"

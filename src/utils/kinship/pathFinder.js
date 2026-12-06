@@ -35,7 +35,10 @@
  * 两者结合保证家谱根节点（只有子女记录，无父母记录）也被判定为主线成员。
  */
 
+import { ACTIVE_SPOUSE_TYPES } from '../../config/relationTypes.js'
+import { attrsOf, marriageKindLabel, unionOrderOf } from '../../domain/unionAttrs.js'
 import { getFatherId, getMotherId } from './anchorFinder.js'
+import { classifyStepParent, parentLinkOf, pairKey, stepChildTitle, tag } from './stepFamily.js'
 
 // ─────────────────────────────────────────────
 // 深度限制
@@ -76,6 +79,9 @@ function makePath(pathType, relationshipText, upCount, extra = {}) {
     _subjectBirthDate:    extra._subjectBirthDate     ?? null,
     _refBirthDate:        extra._refBirthDate         ?? null,
     _altRelationshipText: extra._altRelationshipText  ?? null,
+    // 继亲/庶出等传统称谓：非空时直接取代 relationship.js 的结果
+    _titleOverride:       extra._titleOverride        ?? null,
+    _tags:                extra._tags                 ?? [],
   }
 }
 
@@ -150,11 +156,24 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false) {
     const skipSpouseLeaves = (id === startId && skipStartSpouses)
     if (!skipSpouseLeaves) {
       // spouseRelText：专门用于配偶路径，不带排行（如'哥哥'而非'大哥'）
+      // 基准人的直接父母（主线）：其另一位配偶不是基准人的生身父/母时，按继亲称谓处理
+      const isDirectParent = prefix === '' && nodeType === 'up' && upCount === 1 && downCount === 0
       for (const sp of (spousesByMemberId.get(id) ?? [])) {
         const spId = sp.spouseId
         if (visited.has(spId)) continue
         // 过滤：跳过与 baseId 共享同一配偶节点的人（避免"前夫的老婆"类路径）
         if (baseSpouseIds.has(spId)) continue
+
+        const spMember = memberById.get(spId)
+        const step = isDirectParent && spMember ? classifyStepParent(indexes, baseId, member, spMember) : null
+
+        // 非婚伴侣不是姻亲：仅当其为基准人父母的伴侣时给出称谓，其余路径不展开
+        if (sp.isPartner) {
+          if (!step) continue
+          visited.add(spId)
+          result.set(spId, makePath('partner', null, upCount, { _titleOverride: [step.title], _tags: step.tags }))
+          continue
+        }
         visited.add(spId)
 
         const spLabel = member.gender === 'male' ? '老婆' : '老公'
@@ -168,7 +187,12 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false) {
           sp.isDivorced ? 'ex-in-law' : 'in-law',
           spText,
           upCount,
-          { _subjectBirthDate: member.birthDate ?? null, _refBirthDate: spRefBD },
+          {
+            _subjectBirthDate: member.birthDate ?? null,
+            _refBirthDate: spRefBD,
+            _titleOverride: step ? [step.title] : null,
+            _tags: step?.tags ?? [],
+          },
         ))
       }
     }
@@ -588,6 +612,55 @@ function _parentPeerText(child, parentRelText, refBirthDate, grandparentId, chil
 //            newDown = upCount 时 refBD = baseBD（同辈收窄），否则 null
 
 /**
+ * 主线成员：配偶名下、另一方是配偶的子女（例如一妻多夫、再嫁带来的子女）称为继子女/庶子女。
+ * 只处理存续婚姻；这些子女不在基准人的血亲 BFS 中，需要单独登记。
+ */
+function addStepChildren(baseId, indexes, result) {
+  const { memberById, spousesByMemberId, parentLinksByChild } = indexes
+  const spouses = (spousesByMemberId.get(baseId) ?? []).filter(sp => sp.isActive)
+  if (spouses.length === 0) return
+  for (const [childId, links] of parentLinksByChild) {
+    if (result.has(childId)) continue
+    const child = memberById.get(childId)
+    if (!child) continue
+    for (const link of links) {
+      if (!link.hasOther || link.parentId === baseId) continue
+      const sp = spouses.find(x => x.spouseId === link.otherParentId)
+      if (!sp) continue
+      const spMember = memberById.get(sp.spouseId)
+      const spLabel = spMember?.gender === 'male' ? '老公' : '老婆'
+      const childLabel = child.gender === 'male' ? '儿子' : '女儿'
+      result.set(childId, makePath('child', `${spLabel}的${childLabel}`, 0, {
+        _titleOverride: [stepChildTitle(indexes, link.parentId, sp.spouseId, child.gender)],
+      }))
+      break
+    }
+  }
+}
+
+/**
+ * 外来配偶（妻）视角：同一丈夫的其他存续妻子互称姐妹，婚序在前者为姐姐。
+ */
+function addCoSpouses(baseId, primarySpouseId, indexes, result) {
+  const { memberById, spousesByMemberId, unionByPair } = indexes
+  const base = memberById.get(baseId)
+  const husband = memberById.get(primarySpouseId)
+  if (base?.gender !== 'female' || husband?.gender !== 'male') return
+  const myRel = unionByPair.get(pairKey(primarySpouseId, baseId))
+  const myOrder = unionOrderOf(myRel ?? {}, primarySpouseId)
+  for (const sp of (spousesByMemberId.get(primarySpouseId) ?? [])) {
+    if (sp.spouseId === baseId || !ACTIVE_SPOUSE_TYPES.has(sp.relationType) || result.has(sp.spouseId)) continue
+    const other = memberById.get(sp.spouseId)
+    if (other?.gender !== 'female') continue
+    const order = unionOrderOf(unionByPair.get(pairKey(primarySpouseId, sp.spouseId)) ?? {}, primarySpouseId)
+    result.set(sp.spouseId, makePath('co-spouse', null, 0, {
+      _titleOverride: [order < myOrder ? '姐姐' : '妹妹'],
+      _tags: [tag('同夫')],
+    }))
+  }
+}
+
+/**
  * 从 baseId 出发，找到所有可达成员的路径对象。
  *
  * @param {string|number} baseId
@@ -610,13 +683,24 @@ export function findPaths(baseId, indexes) {
   result.set(baseId, makePath('self', '本人', 0))
 
   // ── baseId 自己的配偶（存续 + 已离） ────────────────────────────────
-  for (const sp of (spousesByMemberId.get(baseId) ?? [])) {
+  const baseUnions = spousesByMemberId.get(baseId) ?? []
+  const baseMarriageCount = baseUnions.filter(sp => !sp.isPartner).length
+  for (const sp of baseUnions) {
     const spMember = memberById.get(sp.spouseId)
     if (!spMember) continue
+    if (sp.isPartner) {
+      result.set(sp.spouseId, makePath('partner', null, 0, { _titleOverride: ['伴侣'] }))
+      continue
+    }
     const text = sp.isDivorced
       ? (spMember.gender === 'male' ? '前夫' : '前妻')
       : (spMember.gender === 'male' ? '老公' : '老婆')
-    result.set(sp.spouseId, makePath('spouse', text, 0))
+    // 名分标签：多段婚姻或非原配时标出（正室/继室/侧室/平妻…）
+    const unionRel = indexes.unionByPair.get(pairKey(baseId, sp.spouseId))
+    const kind = attrsOf(unionRel).kind
+    const showKind = !!kind && (baseMarriageCount > 1 || kind !== 'principal')
+    const kindText = showKind ? marriageKindLabel(unionRel, spMember.gender) : ''
+    result.set(sp.spouseId, makePath('spouse', text, 0, { _tags: kindText ? [tag(kindText)] : [] }))
   }
 
   // 主线判断：
@@ -635,6 +719,7 @@ export function findPaths(baseId, indexes) {
     for (const [id, path] of paths) {
       if (!result.has(id)) result.set(id, path)
     }
+    addStepChildren(baseId, indexes, result)
   } else {
     // ── 外来配偶 ────────────────────────────────────────────────────────
     const primarySpouseId = getPrimarySpouseId(baseId, activeSpousesByMemberId)
@@ -653,19 +738,22 @@ export function findPaths(baseId, indexes) {
       for (const [id, path] of paths) {
         if (!result.has(id)) result.set(id, path)
       }
-      // 显式认领名单非空时：配偶名下未被认领的直接子女标为继子女
+      // 配偶名下的直接子女：亲子边写明另一方时按 otherParentId 判定（妾所生为庶子女，
+      // 其余非己出为继子女）；旧数据无该信息时，沿用 biologicalChildIds 显式认领名单
       const claimed = baseMemberObj?.biologicalChildIds
-      if (Array.isArray(claimed) && claimed.length > 0) {
-        const claimedSet = new Set(claimed)
-        for (const [id, path] of result) {
-          if (
-            !claimedSet.has(id) &&
-            /^(老公|老婆)的(儿子|女儿)$/.test(path.relationshipText ?? '')
-          ) {
-            path._isStepChild = true
-          }
+      const claimedSet = Array.isArray(claimed) && claimed.length > 0 ? new Set(claimed) : null
+      for (const [id, path] of result) {
+        if (!/^(老公|老婆)的(儿子|女儿)$/.test(path.relationshipText ?? '')) continue
+        const link = parentLinkOf(indexes, id, primarySpouseId)
+        if (link?.hasOther) {
+          if (link.otherParentId === baseId) continue
+          const gender = memberById.get(id)?.gender
+          path._titleOverride = [stepChildTitle(indexes, primarySpouseId, link.otherParentId, gender)]
+        } else if (claimedSet && !claimedSet.has(id)) {
+          path._isStepChild = true
         }
       }
+      addCoSpouses(baseId, primarySpouseId, indexes, result)
     } else {
       // 无存续配偶：只走自己的子女及后代
       for (const child of (childrenByParentId.get(baseId) ?? [])) {

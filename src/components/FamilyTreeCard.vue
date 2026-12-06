@@ -43,6 +43,14 @@
       <div v-if="card.isCurrent" class="ft-card-kinship">本人</div>
       <div v-else-if="kinshipEntry?.title" class="ft-card-kinship">
         <div v-for="(t, i) in kinshipEntry.title.split(' / ')" :key="i">{{ t }}</div>
+        <div v-if="visibleTags.length" class="ft-kinship-tags" :title="visibleTags.map((t) => t.text).join('·')">
+          <span
+            v-for="t in visibleTags"
+            :key="t.text"
+            class="ft-tag"
+            :class="{ 'ft-tag-sensitive': t.sensitive }"
+          >{{ t.text }}</span>
+        </div>
       </div>
       <div
         v-else-if="isKinshipLoading && kinshipEntry == null"
@@ -85,8 +93,15 @@ const props = defineProps({
   kinshipEntry: { type: Object, default: null },
   isKinshipLoading: { type: Boolean, default: false },
   chrome: { type: String, default: "full" },
+  /** 是否展示敏感标签（庶出 / 非婚生）；分享页、导出默认不展示 */
+  showSensitiveTags: { type: Boolean, default: false },
 });
 const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
+
+/** 称谓标签（同父异母 / 侧室 …）；敏感标签按开关过滤 */
+const visibleTags = computed(() =>
+  (props.kinshipEntry?.tags ?? []).filter((t) => !t.sensitive || props.showSensitiveTags),
+);
 
 /** 是否展示称谓行：无称谓时头像+名字居中，有称谓时上移腾位 */
 const showKinship = computed(() => {
@@ -307,6 +322,19 @@ onBeforeUnmount(clearPress);
   max-width: calc(var(--card-w, 88px) - 12px);
   line-height: 1.3;
   animation: ft-kinship-in 0.34s var(--ft-card-ease);
+}
+.ft-kinship-tags {
+  margin-top: 1px;
+  font-size: 9px;
+  line-height: 1.2;
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ft-tag + .ft-tag::before {
+  content: "·";
+  margin: 0 1px;
 }
 .ft-card-kinship--unknown {
   opacity: 0.45;

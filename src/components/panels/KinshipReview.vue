@@ -52,6 +52,19 @@
             </div>
           </template>
         </el-table-column>
+        <el-table-column label="标签" min-width="96">
+          <template #default="{ row }">
+            <div class="kr-tags">
+              <el-tag
+                v-for="t in row.tags"
+                :key="t.text"
+                size="small"
+                :type="t.sensitive ? 'warning' : 'info'"
+                effect="plain"
+              >{{ t.text }}</el-tag>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="推导路径" prop="pathText" width="130">
           <template #default="{ row }">
             <span class="kr-path">{{ row.pathText }}</span>
@@ -139,6 +152,7 @@ const reachable = computed(() =>
         pathText:               r.pathText,
         relationshipResultText: r.relationshipResultText,
         fixSummary:             r.fixSummary,
+        tags:                   r.tags ?? [],
       }
     })
     .sort((a, b) => (a.pathText?.length ?? 0) - (b.pathText?.length ?? 0)),
@@ -194,6 +208,11 @@ const unreachableFiltered = computed(() => {
 .kr-title-cell {
   font-weight: 600;
   color: var(--el-color-primary);
+}
+.kr-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .kr-path {
   font-size: 11px;

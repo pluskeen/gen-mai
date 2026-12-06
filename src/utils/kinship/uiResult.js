@@ -11,6 +11,7 @@ const FIX_SUMMARY_MAP = {
   'ex-in-law':                                '前姻亲（离婚后）',
   'adopted-child-normalized':                 '领养子女统一为儿子/女儿',
   'step-child-override':                      '未认领子女标为继子/继女',
+  'traditional-title':                        '按名分取传统称谓（嫡/庶/继）',
   'multi-result-retained':                    '保留多候选结果',
   'age-disambiguated-self-generation':        '按同辈参照人生日收窄长幼',
   'age-disambiguated-parent-generation':      '按父辈参照人生日收窄长幼',
@@ -88,6 +89,8 @@ export function buildUIResult(member, internalPath, rawResults, finalResults, ap
     fixSummary:             buildFixSummary(appliedFixes),
     finalResult:            finalTitle,
     finalResults:           finalResults,
+    // 称谓标签：[{ text, sensitive }]，sensitive（庶出/非婚生）在分享、导出中默认隐藏
+    tags:                   [],
 
     // ── 调试字段 ──────────────────────────────────────
     debug: {

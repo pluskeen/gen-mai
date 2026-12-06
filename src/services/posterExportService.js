@@ -77,6 +77,11 @@ function normalizePosterClone(clonedRoot) {
     card.removeAttribute('data-tooltip')
   })
   clonedRoot.querySelectorAll('.ft-select-check').forEach(node => node.remove())
+  // 庶出 / 非婚生等敏感标签：导出图默认不展示
+  clonedRoot.querySelectorAll('.ft-tag-sensitive').forEach(node => node.remove())
+  clonedRoot.querySelectorAll('.ft-kinship-tags').forEach(node => {
+    if (!node.querySelector('.ft-tag')) node.remove()
+  })
 }
 
 const BASE_HEADER_TEXT_SIZE = 16

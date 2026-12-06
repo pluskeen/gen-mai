@@ -1,4 +1,6 @@
-import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, RelationType, SIBLING_TYPES, SPOUSE_TYPES } from '../../config/relationTypes.js'
+import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, RelationType, SIBLING_TYPES, UNION_TYPES } from '../../config/relationTypes.js'
+import { attrsOf, parentChildOf } from '../../domain/unionAttrs.js'
+import { pairKey } from './stepFamily.js'
 
 /**
  * 预处理索引模块
@@ -110,8 +112,8 @@ export function buildChildrenByParentId(relationships, memberById) {
 }
 
 /**
- * Map<memberId, Array<{ spouseId, relationType, isActive, isDivorced }>>
- * 配偶列表，包含婚姻状态。
+ * Map<memberId, Array<{ spouseId, relationType, isActive, isDivorced, isPartner }>>
+ * 配偶列表，包含婚姻状态；非婚伴侣也在其中（isPartner=true，不算存续婚姻）。
  */
 export function buildSpousesByMemberId(relationships) {
   const map = new Map()
@@ -125,11 +127,12 @@ export function buildSpousesByMemberId(relationships) {
       relationType,
       isActive: ACTIVE_SPOUSE_TYPES.has(relationType),
       isDivorced: relationType === RelationType.DIVORCED,
+      isPartner: relationType === RelationType.PARTNER,
     })
   }
 
   for (const r of relationships) {
-    if (!SPOUSE_TYPES.has(r.relationType)) continue
+    if (!UNION_TYPES.has(r.relationType)) continue
     add(r.memberId, r.relatedId, r.relationType)
     add(r.relatedId, r.memberId, r.relationType)
   }
@@ -226,11 +229,74 @@ export function buildChildMemberIds(relationships) {
 }
 
 
+/** Map<pairKey, rel>：两人之间的结合边（婚姻 / 伴侣），带 attrs.kind / orderBy */
+export function buildUnionByPair(relationships) {
+  const map = new Map()
+  for (const r of relationships) {
+    if (!UNION_TYPES.has(r.relationType)) continue
+    const key = pairKey(r.memberId, r.relatedId)
+    if (!map.has(key)) map.set(key, { ...r, attrs: attrsOf(r) })
+  }
+  return map
+}
+
+/**
+ * Map<childId, Array<{ parentId, childId, adopted, hasOther, otherParentId }>>
+ * 亲子边附加信息：hasOther=false 表示另一方尚未确认（旧数据）。
+ */
+export function buildParentLinksByChild(relationships) {
+  const map = new Map()
+  for (const r of relationships) {
+    const pc = parentChildOf(r)
+    if (!pc) continue
+    const attrs = attrsOf(r)
+    if (!map.has(pc.childId)) map.set(pc.childId, [])
+    map.get(pc.childId).push({
+      parentId: pc.parentId,
+      childId: pc.childId,
+      adopted: ADOPTED_TYPES.has(r.relationType),
+      hasOther: 'otherParentId' in attrs,
+      otherParentId: attrs.otherParentId ?? null,
+    })
+  }
+  return map
+}
+
+/**
+ * 把 attrs.otherParentId 指明的另一方亲生/养父母补进空缺的父/母位，
+ * 这样外来配偶（只在 otherParentId 中出现、没有亲子边）也能作为父母被血亲 BFS 走到。
+ * 已有亲子边的位置不覆盖。
+ */
+export function overlayOtherParents(parentsByChildId, parentLinksByChild, memberById) {
+  for (const [childId, links] of parentLinksByChild) {
+    for (const link of links) {
+      if (!link.hasOther || link.otherParentId == null || link.otherParentId === childId) continue
+      const other = memberById.get(link.otherParentId)
+      if (!other) continue
+      let entry = parentsByChildId.get(childId)
+      if (!entry) {
+        entry = { father: null, mother: null, adoptiveFather: null, adoptiveMother: null }
+        parentsByChildId.set(childId, entry)
+      }
+      const slot = other.gender === 'male'
+        ? (link.adopted ? 'adoptiveFather' : 'father')
+        : other.gender === 'female'
+          ? (link.adopted ? 'adoptiveMother' : 'mother')
+          : null
+      if (slot && !entry[slot]) entry[slot] = other.id
+    }
+  }
+  return parentsByChildId
+}
+
 export function buildIndexes(members, relationships) {
   const memberById = buildMemberById(members)
   const spousesByMemberId = buildSpousesByMemberId(relationships)
   const rawParents = buildParentsByChildId(relationships)
   const parentsByChildId = resolveParentsByChildId(rawParents, memberById)
+  const parentLinksByChild = buildParentLinksByChild(relationships)
+  overlayOtherParents(parentsByChildId, parentLinksByChild, memberById)
+  const unionByPair = buildUnionByPair(relationships)
   const childrenByParentId = buildChildrenByParentId(relationships, memberById)
   const activeSpousesByMemberId = buildActiveSpousesByMemberId(spousesByMemberId)
   const divorcedSpousesByMemberId = buildDivorcedSpousesByMemberId(spousesByMemberId)
@@ -248,5 +314,7 @@ export function buildIndexes(members, relationships) {
     birthSortableSiblings,
     childMemberIds,
     siblingEdgesByMemberId,
+    parentLinksByChild,
+    unionByPair,
   }
 }

@@ -20,6 +20,7 @@ import { buildIndexes } from "./indexBuilder.js";
 import { findPaths } from "./pathFinder.js";
 import { callRelationship } from "./relationshipCaller.js";
 import { applyCorrections, buildFinalTitle } from "./resultCorrector.js";
+import { halfSiblingTag, originTags } from "./stepFamily.js";
 
 // ─────────────────────────────────────────────
 // 阶段 1-2：预处理上下文
@@ -105,6 +106,8 @@ export function calcTitle(baseId, targetId, context, mode = "default") {
     spouseBirthDate,
   );
 
+  result.tags = _collectTags(baseId, targetId, internalPath, indexes);
+
   // 对外来配偶，附加亲生子女列表
   if (targetMember.isSpouseMember) {
     result.biologicalChildren = _resolveBiologicalChildren(
@@ -112,10 +115,27 @@ export function calcTitle(baseId, targetId, context, mode = "default") {
       members,
       relationships,
       memberById,
+      indexes,
     );
   }
 
   return result;
+}
+
+// ─────────────────────────────────────────────
+// 内部：称谓标签（名分 / 同父异母 / 出身）
+// ─────────────────────────────────────────────
+
+function _collectTags(baseId, targetId, internalPath, indexes) {
+  const tags = [...(internalPath._tags ?? [])];
+  if (internalPath.pathType === "self") return tags;
+  if (internalPath.pathType === "sibling") {
+    const half = halfSiblingTag(indexes, baseId, targetId);
+    if (half) tags.push(half);
+  }
+  tags.push(...originTags(indexes, targetId));
+  const seen = new Set();
+  return tags.filter((t) => (seen.has(t.text) ? false : seen.add(t.text)));
 }
 
 // ─────────────────────────────────────────────
@@ -132,8 +152,20 @@ function _resolveBiologicalChildren(
   members,
   relationships,
   memberById,
+  indexes,
 ) {
   const memberId = targetMember.id;
+
+  // 亲子边已写明另一方（attrs.otherParentId）时以此为准
+  const byAttrs = [];
+  for (const [childId, links] of indexes?.parentLinksByChild ?? []) {
+    if (links.some((l) => l.hasOther && l.otherParentId === memberId)) {
+      const child = memberById.get(childId);
+      if (child) byAttrs.push(child);
+    }
+  }
+  if (byAttrs.length > 0) return byAttrs;
+
   const explicit = targetMember.biologicalChildIds ?? [];
 
   if (explicit.length > 0) {
