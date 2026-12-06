@@ -316,3 +316,41 @@ describe("名分与称谓的其他组合", () => {
     expect(tags(t, "f")).toEqual([]);
   });
 });
+
+describe("一妻多夫：两位丈夫不是兄弟", () => {
+  const mems = [
+    m("ff", "甲父", "male", "1930-01-01"),
+    m("g", "乙父", "male", "1932-01-01"),
+    m("h1", "夫甲", "male", "1955-01-01"),
+    m("h2", "夫乙", "male", "1958-01-01"),
+    ext("w", "妻", "female"),
+    m("k1", "甲子", "male", "1980-01-01"),
+    m("k2", "乙子", "male", "1983-01-01"),
+  ];
+  const rels = [
+    child("a", "ff", "h1", "son", null),
+    child("b", "g", "h2", "son", null),
+    union("u1", "h1", "w", "spouse", "principal", 1, 1),
+    union("u2", "h2", "w", "spouse", "successor", 1, 2),
+    child("e1", "h1", "k1", "son", "w"),
+    child("e2", "h2", "k2", "son", "w"),
+  ];
+
+  it("妻子视角：两边的公公都能称呼，两位丈夫各自的兄弟互不串线", () => {
+    const t = titles("w", rels, mems);
+    expect(title(t, "ff")).toBe("公公");
+    expect(title(t, "g")).toBe("公公");
+    expect(title(t, "k1")).toBe("儿子");
+    expect(title(t, "k2")).toBe("儿子");
+  });
+
+  it("乙子视角：爷爷是乙父，母亲的前夫（夫甲）为继父，甲子为同母异父的哥哥", () => {
+    const t = titles("k2", rels, mems);
+    expect(title(t, "g")).toBe("爷爷");
+    expect(title(t, "h2")).toBe("爸爸");
+    expect(title(t, "h1")).toBe("继父");
+    expect(title(t, "w")).toBe("妈妈");
+    expect(tags(t, "k1")).toContain("同母异父");
+    expect(title(t, "k1")).toMatch(/哥/);
+  });
+});
