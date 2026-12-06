@@ -46,10 +46,8 @@
               class="ft-parent-chip"
               :class="chip.gender === 'female' ? 'ft-parent-chip--female' : 'ft-parent-chip--male'"
             >
-              <div class="ft-chip-av">
-                <img v-if="chip.avatar" :src="chip.avatar" class="ft-chip-img" />
-                <span v-else class="ft-chip-initials">{{ chip.name?.charAt(0) }}</span>
-              </div>
+              <span class="ft-chip-role">{{ chip.gender === 'female' ? '母' : '父' }}</span>
+              <span class="ft-chip-sep">·</span>
               <span class="ft-chip-name">{{ chip.name }}</span>
             </div>
           </div>
@@ -504,68 +502,41 @@ defineExpose({
 .ft-parent-chip {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   background: rgba(243, 238, 228, 0.96);
   border: 1px solid rgba(90, 80, 60, 0.2);
   border-radius: 4px;
-  padding: 2px 7px 2px 3px;
+  padding: 2px 7px;
   box-shadow: var(--gm-shadow-sm);
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 .ft-parent-chip--male {
   border-color: rgba(74, 106, 124, 0.4);
   background: rgba(232, 236, 232, 0.96);
-}
-.ft-parent-chip--male .ft-chip-av {
-  background: #c5d0d4;
-}
-.ft-parent-chip--male .ft-chip-initials {
-  color: var(--gm-male, #3f5c6e);
-}
-.ft-parent-chip--male .ft-chip-name {
   color: #2f3f48;
+}
+.ft-parent-chip--male .ft-chip-role {
+  color: var(--gm-male, #3f5c6e);
 }
 .ft-parent-chip--female {
   border-color: rgba(154, 90, 98, 0.4);
   background: rgba(239, 232, 228, 0.96);
-}
-.ft-parent-chip--female .ft-chip-av {
-  background: #d8c6c4;
-}
-.ft-parent-chip--female .ft-chip-initials {
-  color: var(--gm-female, #8a4a52);
-}
-.ft-parent-chip--female .ft-chip-name {
   color: #4a3034;
 }
-.ft-chip-av {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #c5d0d4;
-  overflow: hidden;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.ft-parent-chip--female .ft-chip-role {
+  color: var(--gm-female, #8a4a52);
 }
-.ft-chip-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.ft-chip-initials {
-  font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 9px;
+.ft-chip-role {
   font-weight: 700;
-  color: var(--gm-male, #3f5c6e);
-  line-height: 1;
+}
+.ft-chip-sep {
+  opacity: 0.6;
 }
 .ft-chip-name {
-  font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 10px;
   font-weight: 500;
-  color: var(--gm-text-primary, #3a3832);
-  white-space: nowrap;
 }
 
 /* 布局样式扩展点：后续新增 layout 模式时，在这里按 .layout-xxx 覆盖卡片视觉 */

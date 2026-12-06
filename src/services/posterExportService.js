@@ -69,13 +69,6 @@ function replaceAvatarsWithInitials(clonedRoot) {
     span.textContent = (img.alt || '').charAt(0)
     img.replaceWith(span)
   })
-  clonedRoot.querySelectorAll('.ft-chip-img').forEach(img => {
-    const chipName = img.closest('.ft-parent-chip')?.querySelector('.ft-chip-name')
-    const span = document.createElement('span')
-    span.className = 'ft-chip-initials'
-    span.textContent = (chipName?.textContent || '').trim().charAt(0)
-    img.replaceWith(span)
-  })
 }
 
 function normalizePosterClone(clonedRoot) {

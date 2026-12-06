@@ -160,7 +160,6 @@ function buildParentChips(members, relationships, rawUnits) {
     chips[cu].push({
       id: other.id,
       name: other.name,
-      avatar: other.avatar || "",
       gender: other.gender || "male",
     });
   }
@@ -223,7 +222,6 @@ function buildParentChips(members, relationships, rawUnits) {
       chips[cu].push({
         id: m.id,
         name: m.name,
-        avatar: m.avatar || "",
         gender: m.gender || "male",
       });
     }
