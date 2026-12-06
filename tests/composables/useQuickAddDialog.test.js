@@ -57,7 +57,7 @@ beforeEach(() => {
 describe("快速添加子女", () => {
   const base = [M("f", "张父", "male"), ext("w1", "王氏", "female"), ext("w2", "李氏", "female"), M("mo", "族内母", "female")];
 
-  it("只有一位配偶：另一方自动选中，写入 otherParentId 并登记外来配偶的亲生子女", async () => {
+  it("只有一位配偶：另一方自动选中，写入 otherParentId（不再写 biologicalChildIds）", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: base.slice(0, 2),
       relationships: [union("u1", "f", "w1", "spouse", "principal", 1)],
@@ -72,7 +72,7 @@ describe("快速添加子女", () => {
     const edge = edgesOf((r) => r.relatedId === child.id)[0];
     expect(edge.memberId).toBe("f");
     expect(edge.attrs.otherParentId).toBe("w1");
-    expect(store.memberMap.get("w1").biologicalChildIds).toContain(child.id);
+    expect(store.memberMap.get("w1").biologicalChildIds ?? []).not.toContain(child.id);
   });
 
   it("多位配偶：未选另一方时拒绝提交，不产生任何成员", async () => {
@@ -108,8 +108,8 @@ describe("快速添加子女", () => {
     const edges = edgesOf((r) => r.relatedId === child.id);
     expect(edges).toHaveLength(1);
     expect(edges[0].attrs).toEqual({ otherParentId: null });
-    expect(store.memberMap.get("w1").biologicalChildIds).toEqual([]);
-    expect(store.memberMap.get("w2").biologicalChildIds).toEqual([]);
+    expect(store.memberMap.get("w1").biologicalChildIds ?? []).toEqual([]);
+    expect(store.memberMap.get("w2").biologicalChildIds ?? []).toEqual([]);
   });
 
   it("另一方为族内成员：双方各有一条亲子边且互相指向", async () => {
@@ -155,7 +155,7 @@ describe("快速添加子女", () => {
     const edge = edgesOf((r) => r.relatedId === child.id)[0];
     expect(edge.memberId).toBe("f");
     expect(edge.attrs.otherParentId).toBe("w1");
-    expect(store.memberMap.get("w1").biologicalChildIds).toContain(child.id);
+    expect(store.memberMap.get("w1").biologicalChildIds ?? []).not.toContain(child.id);
   });
 
   it("外来配偶尚无配偶关系：报错并回滚刚创建的成员", async () => {

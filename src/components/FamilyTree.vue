@@ -321,7 +321,6 @@ const ctx = reactive({ visible: false, x: 0, y: 0, member: null });
 function memberCanManageChildren(member) {
   if (!member) return false;
   if (member.isSpouseMember) return true;
-  if ((member.biologicalChildIds?.length ?? 0) > 0) return true;
   return props.relationships.some(
     (r) => PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === member.id,
   );

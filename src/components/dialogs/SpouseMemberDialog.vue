@@ -132,14 +132,21 @@ function roleByGender(gender) {
   return gender === Gender.FEMALE ? "母亲" : "父亲";
 }
 
+/** 亲子边上 attrs.otherParentId 指向的外来配偶（在候选里才算），否则无 */
+function ownerOf(rel, candidates) {
+  const oid = rel?.attrs?.otherParentId;
+  if (oid == null) return null;
+  return (candidates ?? []).find((p) => p.id === oid)?.id ?? null;
+}
+
 const childRows = computed(() => {
   if (!props.member) return [];
 
   if (isExternalMember.value) {
     const partnerIds = new Set(clanPartners.value.map((p) => p.id));
-    const childIds = new Set(props.member.biologicalChildIds ?? []);
+    const childIds = new Set();
 
-    // 外来配偶视角：不仅显示已认领子女，还要显示其族人配偶名下的全部子女，便于重新分配。
+    // 外来配偶视角：显示其族人配偶名下的全部子女（含己出与非己出），便于重新分配。
     for (const r of treeStore.relationships) {
       if (!PARENT_FIRST_TYPES.has(r.relationType)) continue;
       if (!partnerIds.has(r.memberId)) continue;
@@ -150,12 +157,6 @@ const childRows = computed(() => {
       .map((childId) => {
         const child = treeStore.memberMap.get(childId);
         if (!child) return null;
-
-        const ownerExternal = treeStore.members.find(
-          (m) =>
-            m.isSpouseMember &&
-            (m.biologicalChildIds ?? []).includes(childId),
-        );
 
         const relationParent = treeStore.relationships.find(
           (r) =>
@@ -184,7 +185,7 @@ const childRows = computed(() => {
           gender: child.gender,
           relationId: rel?.id ?? null,
           isAdopted: rel ? ADOPTED_TYPES.has(rel.relationType) : false,
-          ownerExternalId: ownerExternal?.id ?? null,
+          ownerExternalId: ownerOf(rel, optionPartners),
           parentName: clanParent?.name ?? props.member?.name ?? "",
           parentRole: roleByGender(clanParent?.gender),
           partnerRole: clanParent?.gender === Gender.FEMALE ? "父亲" : "母亲",
@@ -209,9 +210,7 @@ const childRows = computed(() => {
         gender: child.gender,
         relationId: r.id,
         isAdopted: ADOPTED_TYPES.has(r.relationType),
-        ownerExternalId: spousePartners.value.find((sp) =>
-          (sp.biologicalChildIds ?? []).includes(child.id),
-        )?.id ?? null,
+        ownerExternalId: ownerOf(r, spousePartners.value),
         parentName: props.member?.name ?? "",
         parentRole: parentRoleLabel.value,
         partnerRole: props.member?.gender === Gender.FEMALE ? "父亲" : "母亲",
@@ -287,10 +286,6 @@ watch(
 function onSave() {
   if (!props.member) return;
 
-  const selectedChildIds = new Set(childRows.value.map((c) => c.id));
-  const claimsBySpouseId = new Map();
-  const touchedExternalIds = new Set();
-
   for (const child of childRows.value) {
     const choice = assignments[child.id] ?? inferChoice(child);
     const isAdopted = String(choice).startsWith("adopted_");
@@ -301,13 +296,10 @@ function onSave() {
       String(choice).startsWith("born_with_") ||
       String(choice).startsWith("adopted_with_")
     ) {
-      const parsed = Number(String(choice).split("_").pop());
-      if (!Number.isNaN(parsed)) {
-        spouseId = parsed;
-        if (!claimsBySpouseId.has(spouseId))
-          claimsBySpouseId.set(spouseId, new Set());
-        claimsBySpouseId.get(spouseId).add(child.id);
-      }
+      // 成员 id 可能是数字或字符串，按文本匹配候选以取回原始 id
+      const raw = String(choice).split("_").pop();
+      spouseId =
+        (child.optionPartners ?? []).find((p) => String(p.id) === raw)?.id ?? null;
     }
 
     const rel = treeStore.relationships.find(
@@ -318,28 +310,6 @@ function onSave() {
         relationType: targetType,
         attrs: { otherParentId: spouseId },
       });
-    }
-
-    for (const partner of child.optionPartners ?? []) {
-      if (partner?.isSpouseMember) touchedExternalIds.add(partner.id);
-    }
-  }
-
-  // 先移除当前范围子女在各外来配偶上的旧归属，再写入新归属
-  for (const spouseId of touchedExternalIds) {
-    const spouse = treeStore.memberMap.get(spouseId);
-    if (!spouse) continue;
-
-    const kept = (spouse.biologicalChildIds ?? []).filter(
-      (cid) => !selectedChildIds.has(cid),
-    );
-    const newClaims = Array.from(claimsBySpouseId.get(spouseId) ?? []);
-    const nextIds = [...new Set([...kept, ...newClaims])];
-
-    const prevJson = JSON.stringify(spouse.biologicalChildIds ?? []);
-    const nextJson = JSON.stringify(nextIds);
-    if (prevJson !== nextJson) {
-      treeStore.updateMember(spouse.id, { biologicalChildIds: nextIds });
     }
   }
 

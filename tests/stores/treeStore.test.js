@@ -21,7 +21,7 @@ describe("treeStore", () => {
       expect(m.name).toBe("张三");
       expect(m.isDeceased).toBe(false);
       expect(m.phones).toEqual([]);
-      expect(m.biologicalChildIds).toEqual([]);
+      expect(m.biologicalChildIds).toBeUndefined(); // 已弃用，新成员不再带该字段
       expect(typeof m.createdAt).toBe("string");
       expect(store.members).toHaveLength(1);
       expect(store.consumeActionDesc()).toContain("张三");

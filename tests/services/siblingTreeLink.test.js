@@ -85,13 +85,13 @@ describe('siblingTreeLink', () => {
     ])
   })
 
-  it('哥哥的亲子边已标注外来另一方时：沿用 otherParentId，外来方只认领不写镜像边', () => {
+  it('哥哥的亲子边已标注外来另一方时：沿用 otherParentId，外来方不写镜像边', () => {
     const members = [
       { id: 'me', name: '我', gender: 'male' },
       { id: 'sis', name: '妹', gender: 'female' },
       { id: 'f', name: '父', gender: 'male' },
-      { id: 'w1', name: '妻一', gender: 'female', isSpouseMember: true, biologicalChildIds: ['me'] },
-      { id: 'w2', name: '妻二', gender: 'female', isSpouseMember: true, biologicalChildIds: [] },
+      { id: 'w1', name: '妻一', gender: 'female', isSpouseMember: true },
+      { id: 'w2', name: '妻二', gender: 'female', isSpouseMember: true },
     ]
     const relationships = [
       { id: 1, memberId: 'f', relatedId: 'w1', relationType: RelationType.SPOUSE },
@@ -100,7 +100,6 @@ describe('siblingTreeLink', () => {
       { id: 4, memberId: 'me', relatedId: 'sis', relationType: RelationType.YOUNGER_SISTER },
     ]
     const added = []
-    const claims = []
     const n = syncSiblingOntoParents('me', 'sis', {
       relationships,
       memberMap: memberMapOf(members),
@@ -108,14 +107,11 @@ describe('siblingTreeLink', () => {
         added.push({ parentId, childId, relationType, attrs })
         relationships.push({ id: relationships.length + 10, memberId: parentId, relatedId: childId, relationType, attrs })
       },
-      claimChild: (externalId, childId) => claims.push([externalId, childId]),
     })
     expect(n).toBe(1)
     expect(added).toEqual([
       { parentId: 'f', childId: 'sis', relationType: RelationType.DAUGHTER, attrs: { otherParentId: 'w1' } },
     ])
-    expect(claims).toContainEqual(['w1', 'sis'])
-    expect(claims.every(([ext]) => ext === 'w1')).toBe(true)
   })
 
   it('另一方为本族成员且尚无亲子边时，补写带 otherParentId 的镜像边', () => {

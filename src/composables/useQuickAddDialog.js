@@ -374,12 +374,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         relationType: form.childType,
         attrs: { otherParentId: anchorId },
       });
-      const existingIds = anchor.biologicalChildIds ?? [];
-      if (!existingIds.includes(child.id)) {
-        treeStore.updateMember(anchorId, {
-          biologicalChildIds: [...existingIds, child.id],
-        });
-      }
     } else {
       const otherUnknown = form.otherParentId === UNKNOWN_PARENT;
       const otherParentId = otherUnknown ? null : form.otherParentId;
@@ -395,14 +389,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       });
       if (otherParentId) {
         const otherParent = treeStore.memberMap.get(otherParentId);
-        if (otherParent?.isSpouseMember) {
-          const existingIds = otherParent.biologicalChildIds ?? [];
-          if (!existingIds.includes(child.id)) {
-            treeStore.updateMember(otherParentId, {
-              biologicalChildIds: [...existingIds, child.id],
-            });
-          }
-        } else {
+        // 外来配偶不写镜像边：亲子边上的 attrs.otherParentId 已足以表达
+        if (!otherParent?.isSpouseMember) {
           const isAdopted =
             form.childType === RelationType.ADOPTED_SON ||
             form.childType === RelationType.ADOPTED_DAUGHTER;

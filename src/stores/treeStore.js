@@ -62,7 +62,6 @@ export const useTreeStore = defineStore('tree', () => {
       phones:             [],
       notes:              '',
       isSpouseMember:     false,
-      biologicalChildIds: [],
       ...memberData,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -193,15 +192,6 @@ export const useTreeStore = defineStore('tree', () => {
     })
   }
 
-  /** 外来配偶认领子女（写入其 biologicalChildIds，幂等） */
-  function claimExternalChild(externalId, childId) {
-    const ext = memberMap.value.get(externalId)
-    if (!ext) return
-    const ids = ext.biologicalChildIds ?? []
-    if (ids.includes(childId)) return
-    updateMember(externalId, { biologicalChildIds: [...ids, childId] })
-  }
-
   /** 新增一条成员间关系；直接同辈边会自动挂到已有父母下，保证进入族谱树 */
   function addRelationship(relationData) {
     const next = withUnionDefaults({
@@ -217,7 +207,6 @@ export const useTreeStore = defineStore('tree', () => {
         relationships: relationships.value,
         memberMap: memberMap.value,
         addParentChild: pushParentChildLink,
-        claimChild: claimExternalChild,
       })
     }
   }
@@ -228,7 +217,6 @@ export const useTreeStore = defineStore('tree', () => {
       relationships.value,
       memberMap.value,
       pushParentChildLink,
-      claimExternalChild,
     )
   }
 
@@ -293,7 +281,6 @@ export const useTreeStore = defineStore('tree', () => {
   const currentMemberHasChildren = computed(() => {
     const member = currentMember.value
     if (!member) return false
-    if ((member.biologicalChildIds?.length ?? 0) > 0) return true
     return relationships.value.some(r => PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === member.id)
   })
 

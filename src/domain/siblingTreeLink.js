@@ -55,12 +55,12 @@ function childRelTypeFor(childGender) {
 /**
  * 把 source 的父母挂给 target。
  *  - source 的亲子边已标注另一方（attrs.otherParentId）时：沿用同一对父母，
- *    外来另一方只记入其认领名单，不写镜像边；
+ *    外来另一方不写镜像边；
  *  - 否则退回旧规则：父母及其存续配偶一并挂载。
  * 返回新写入的亲子边数量。
  */
 function attachParentsTo(sourceId, targetId, ctx) {
-  const { relationships, memberMap, addParentChild, claimChild } = ctx
+  const { relationships, memberMap, addParentChild } = ctx
   const target = memberMap.get(targetId)
   const targetRelType = childRelTypeFor(target?.gender)
   const directParents = listParentIds(sourceId, relationships, memberMap)
@@ -89,9 +89,8 @@ function attachParentsTo(sourceId, targetId, ctx) {
     if (otherId == null) continue
     const other = memberMap.get(otherId)
     if (!other) continue
-    if (other.isSpouseMember) {
-      claimChild?.(otherId, targetId)
-    } else if (!directParents.includes(otherId) && !hasParentChildLink(otherId, targetId, relationships)) {
+    // 外来另一方不写镜像边：新边上的 attrs.otherParentId 已足以表达
+    if (!other.isSpouseMember && !directParents.includes(otherId) && !hasParentChildLink(otherId, targetId, relationships)) {
       addParentChild(otherId, targetId, targetRelType, { otherParentId: pid })
       added += 1
     }
@@ -106,8 +105,7 @@ function attachParentsTo(sourceId, targetId, ctx) {
  * @param {{
  *   relationships: Array,
  *   memberMap: Map,
- *   addParentChild: (parentId, childId, relationType, attrs?) => void,
- *   claimChild?: (externalParentId, childId) => void
+ *   addParentChild: (parentId, childId, relationType, attrs?) => void
  * }} ctx
  */
 export function syncSiblingOntoParents(memberId, relatedId, ctx) {
@@ -125,7 +123,7 @@ export function syncSiblingOntoParents(memberId, relatedId, ctx) {
 /**
  * 遍历全部直接同辈边，补齐缺失的亲子挂载（用于加载/导入后的树修复）。
  */
-export function repairAllSiblingTreeLinks(relationships, memberMap, addParentChild, claimChild) {
+export function repairAllSiblingTreeLinks(relationships, memberMap, addParentChild) {
   let total = 0
   const siblingRels = relationships.filter(r => SIBLING_TYPES.has(r.relationType))
   for (const r of siblingRels) {
@@ -133,7 +131,6 @@ export function repairAllSiblingTreeLinks(relationships, memberMap, addParentChi
       relationships,
       memberMap,
       addParentChild,
-      claimChild,
     })
   }
   return total
