@@ -267,7 +267,7 @@ export function buildParentLinksByChild(relationships) {
  * 这样外来配偶（只在 otherParentId 中出现、没有亲子边）也能作为父母被血亲 BFS 走到。
  * 已有亲子边的位置不覆盖。
  */
-export function overlayOtherParents(parentsByChildId, parentLinksByChild, memberById) {
+export function overlayOtherParents(parentsByChildId, parentLinksByChild, memberById, childrenByParentId = null) {
   for (const [childId, links] of parentLinksByChild) {
     for (const link of links) {
       if (!link.hasOther || link.otherParentId == null || link.otherParentId === childId) continue
@@ -284,6 +284,17 @@ export function overlayOtherParents(parentsByChildId, parentLinksByChild, member
           ? (link.adopted ? 'adoptiveMother' : 'mother')
           : null
       if (slot && !entry[slot]) entry[slot] = other.id
+      // 外来的另一方没有亲子边，也要作为父母登记其子女（同母异父的兄弟姐妹才走得通）
+      if (childrenByParentId && other.isSpouseMember) {
+        const child = memberById.get(childId)
+        if (child) {
+          if (!childrenByParentId.has(other.id)) childrenByParentId.set(other.id, [])
+          const list = childrenByParentId.get(other.id)
+          if (!list.some(c => c.memberId === childId)) {
+            list.push({ memberId: childId, gender: child.gender, birthDate: child.birthDate ?? null, isAdopted: link.adopted })
+          }
+        }
+      }
     }
   }
   return parentsByChildId
@@ -295,9 +306,9 @@ export function buildIndexes(members, relationships) {
   const rawParents = buildParentsByChildId(relationships)
   const parentsByChildId = resolveParentsByChildId(rawParents, memberById)
   const parentLinksByChild = buildParentLinksByChild(relationships)
-  overlayOtherParents(parentsByChildId, parentLinksByChild, memberById)
   const unionByPair = buildUnionByPair(relationships)
   const childrenByParentId = buildChildrenByParentId(relationships, memberById)
+  overlayOtherParents(parentsByChildId, parentLinksByChild, memberById, childrenByParentId)
   const activeSpousesByMemberId = buildActiveSpousesByMemberId(spousesByMemberId)
   const divorcedSpousesByMemberId = buildDivorcedSpousesByMemberId(spousesByMemberId)
   const birthSortableSiblings = buildBirthSortableSiblings(childrenByParentId)

@@ -27,7 +27,7 @@ export function buildFamilyTreeLayout({
     members,
     relationships,
   });
-  const { cardsByUnit, parentChipsByUnit } = buildUnitCards({
+  const { cardsByUnit, parentChipsByUnit, sharedSpousesByUnit } = buildUnitCards({
     members,
     relationships,
     rawUnits,
@@ -91,6 +91,7 @@ export function buildFamilyTreeLayout({
       h: isVertical ? crossSize(idx) : mainSize(idx),
       cards: cardsByUnit[idx],
       parentChips: parentChipsByUnit[idx],
+      sharedSpouses: sharedSpousesByUnit[idx],
       mainCX: PAD_X + CARD_W / 2,
       mainCY: PAD_Y + CARD_H / 2,
       coupleCX,

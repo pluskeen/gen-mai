@@ -136,3 +136,36 @@ describe("多段婚姻 / 伴侣布局", () => {
     expect(x).toBeCloseTo(root.x + root.coupleCX);
   });
 });
+
+describe("一妻多夫布局", () => {
+  const members = [
+    M("ff", "公公", "male"),
+    M("h1", "夫甲", "male"),
+    M("h2", "夫乙", "male"),
+    M("w", "妻", "female", { isSpouseMember: true }),
+    M("k1", "甲子", "male"),
+    M("k2", "乙子", "male"),
+  ];
+  const rel = (id, memberId, relatedId, relationType, attrs = {}) => ({ id, memberId, relatedId, relationType, attrs });
+  const relationships = [
+    rel(1, "ff", "h1", "son", { otherParentId: null }),
+    rel(2, "ff", "h2", "son", { otherParentId: null }),
+    rel(3, "h1", "w", "spouse", { kind: "principal", orderBy: { h1: 1, w: 1 } }),
+    rel(4, "h2", "w", "spouse", { kind: "successor", orderBy: { h2: 1, w: 2 } }),
+    rel(5, "h1", "k1", "son", { otherParentId: "w" }),
+    rel(6, "h2", "k2", "son", { otherParentId: "w" }),
+  ];
+  const units = buildFamilyTreeLayout({ members, relationships, currentMemberId: null, direction: "vertical" });
+  const unit = (id) => units.find((u) => u.id === id);
+
+  it("妻子只画一张卡片，另一位丈夫的单元用芯片提示配偶", () => {
+    expect(units.flatMap((u) => u.cards.map((c) => c.id)).filter((id) => id === "w")).toHaveLength(1);
+    expect(unit("h1").sharedSpouses).toEqual([]);
+    expect(unit("h2").sharedSpouses.map((s) => [s.name, s.label])).toEqual([["妻", "配偶"]]);
+  });
+
+  it("子女卡标出母亲：妻子不在该父亲单元时必须标，同单元单段婚姻不标", () => {
+    expect(unit("k2").parentChips.map((c) => c.name)).toEqual(["妻"]);
+    expect(unit("k1").parentChips).toEqual([]);
+  });
+});

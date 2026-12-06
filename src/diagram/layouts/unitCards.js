@@ -151,7 +151,12 @@ function buildParentChips(members, relationships, rawUnits) {
     const other = memberMap.get(attrs.otherParentId);
     if (!other?.isSpouseMember) continue;
     if (memberMap.get(pc.parentId)?.isSpouseMember) continue;
-    if ((unionCount.get(pc.parentId) ?? 0) <= 1) continue;
+    // 父/母只有一段结合且另一方就在其单元里时无歧义，不标；
+    // 另一方不在父/母的单元里（一妻多夫等）则必须标
+    if (
+      (unionCount.get(pc.parentId) ?? 0) <= 1 &&
+      idToUnit.get(other.id) === idToUnit.get(pc.parentId)
+    ) continue;
     const cu = idToUnit.get(pc.childId);
     if (cu === undefined || pc.childId !== rawUnits[cu].mainId) continue;
     const chipKey = `${cu}_${other.id}`;
@@ -263,5 +268,21 @@ export function buildUnitCards({ members, relationships, rawUnits, currentMember
 
   const parentChipsByUnit = buildParentChips(members, relationships, rawUnits);
 
-  return { cardsByUnit, parentChipsByUnit };
+  // 配偶在别的单元的提示芯片（一妻多夫时，后几位丈夫的单元里不重复画妻子卡片）
+  const sharedSpousesByUnit = rawUnits.map((u) =>
+    (u.sharedSpouseEntries ?? [])
+      .map((e) => {
+        const sp = memberMap.get(e.id);
+        if (!sp) return null;
+        return {
+          id: sp.id,
+          name: sp.name,
+          gender: sp.gender || "female",
+          label: e.relType === RelationType.PARTNER ? "伴侣" : "配偶",
+        };
+      })
+      .filter(Boolean),
+  );
+
+  return { cardsByUnit, parentChipsByUnit, sharedSpousesByUnit };
 }

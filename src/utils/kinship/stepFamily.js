@@ -33,6 +33,16 @@ export function parentLinkOf(indexes, childId, parentId) {
   return (indexes.parentLinksByChild.get(childId) ?? []).find(l => l.parentId === parentId) ?? null
 }
 
+/** 子女的某位父/母 parentId 的另一方：{ has, id }（id 为 null 表示明确不详；has=false 为未确认） */
+export function otherParentOf(indexes, childId, parentId) {
+  const links = indexes.parentLinksByChild.get(childId) ?? []
+  const direct = links.find(l => l.parentId === parentId && l.hasOther)
+  if (direct) return { has: true, id: direct.otherParentId }
+  const reverse = links.find(l => l.hasOther && l.otherParentId === parentId)
+  if (reverse) return { has: true, id: reverse.parentId }
+  return { has: false, id: null }
+}
+
 /**
  * 基准人 baseId 的亲生/养父母 parentId 的另一位配偶 sp（不是基准人的另一方父母）称谓。
  * 返回 { title, tags } 或 null（无法判定，保持旧称呼）。
@@ -41,8 +51,8 @@ export function parentLinkOf(indexes, childId, parentId) {
  *   父之继室 / 事实婚姻 → 继母；母之夫 → 继父；非婚伴侣 → 父亲/母亲的伴侣。
  */
 export function classifyStepParent(indexes, baseId, parentMember, spMember) {
-  const link = parentLinkOf(indexes, baseId, parentMember.id)
-  if (!link?.hasOther) return null
+  const other = otherParentOf(indexes, baseId, parentMember.id)
+  if (!other.has) return null
   const rel = unionBetween(indexes, parentMember.id, spMember.id)
   if (!rel) return null
 
@@ -58,10 +68,11 @@ export function classifyStepParent(indexes, baseId, parentMember, spMember) {
     const kind = attrsOf(rel).kind
     if (kind === MarriageKind.CONCUBINE) return { title: '庶母', tags }
     if (isPrincipalLike(rel)) {
-      const motherUnion = unionBetween(indexes, parentMember.id, link.otherParentId)
+      const motherUnion = unionBetween(indexes, parentMember.id, other.id)
       const later = motherUnion
         && unionOrderOf(rel, parentMember.id) > unionOrderOf(motherUnion, parentMember.id)
-      if (later && isPrincipalLike(motherUnion)) return { title: '继母', tags }
+      // 平妻与正室并立，始终是嫡母；只有「又一位正室」晚于同为正室的生母才算继母
+      if (kind !== MarriageKind.EQUAL && later && isPrincipalLike(motherUnion)) return { title: '继母', tags }
       return { title: '嫡母', tags }
     }
     return { title: '继母', tags }

@@ -14,14 +14,19 @@ function buildRawUnits(members, relationships) {
     // 婚姻与非婚伴侣都并入同一家庭单元，按婚序排列
     const spRels = listUnionRelations(m.id, relationships, UNION_TYPES);
     const allSpouseEntries = [];
+    // 配偶已排进别的家庭单元（如一妻多夫）：本单元不重复画卡片，记下来以芯片提示
+    const sharedSpouseEntries = [];
     for (const r of spRels) {
       const oid = r.memberId === m.id ? r.relatedId : r.memberId;
-      if (assigned.has(oid)) continue;
+      if (assigned.has(oid)) {
+        sharedSpouseEntries.push({ id: oid, relType: r.relationType });
+        continue;
+      }
       allSpouseEntries.push({ id: oid, relType: r.relationType, kind: attrsOf(r).kind ?? null });
     }
     assigned.add(m.id);
     allSpouseEntries.forEach(({ id }) => assigned.add(id));
-    rawUnits.push({ mainId: m.id, allSpouseEntries });
+    rawUnits.push({ mainId: m.id, allSpouseEntries, sharedSpouseEntries });
   }
 
   return rawUnits;

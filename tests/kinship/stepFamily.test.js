@@ -189,3 +189,130 @@ describe("称谓标签", () => {
     expect(tags(titles("a", rels, mems), "b")).toEqual([]);
   });
 });
+
+describe("一妻多夫", () => {
+  // 外来的妻子 w 先后嫁给兄弟 h1、h2，各生一子
+  const mems = [
+    m("ff", "公公", "male", "1930-01-01"),
+    m("h1", "夫甲", "male", "1955-01-01"),
+    m("h2", "夫乙", "male", "1958-01-01"),
+    ext("w", "妻", "female"),
+    m("k1", "甲子", "male", "1980-01-01"),
+    m("k2", "乙子", "male", "1983-01-01"),
+  ];
+  const rels = [
+    child("e0", "ff", "h1", "son", null),
+    child("e00", "ff", "h2", "son", null),
+    union("u1", "h1", "w", "spouse", "principal", 1, 1),
+    union("u2", "h2", "w", "spouse", "successor", 1, 2),
+    child("e1", "h1", "k1", "son", "w"),
+    child("e2", "h2", "k2", "son", "w"),
+  ];
+
+  it("妻子视角：两位丈夫各自的亲生子女都是儿子", () => {
+    const t = titles("w", rels, mems);
+    expect(title(t, "k1")).toBe("儿子");
+    expect(title(t, "k2")).toBe("儿子");
+    expect(title(t, "h1")).toBe("老公");
+    expect(title(t, "h2")).toBe("老公");
+    expect(title(t, "ff")).toBe("公公");
+  });
+
+  it("子女视角：母亲不变，母亲的另一位丈夫为继父，异父兄弟带「同母异父」标签", () => {
+    const t = titles("k1", rels, mems);
+    expect(title(t, "w")).toBe("妈妈");
+    expect(title(t, "h1")).toBe("爸爸");
+    expect(title(t, "h2")).toBe("继父");
+    expect(title(t, "k2")).toBe("二弟"); // 按母亲名下子女排行
+    expect(tags(t, "k2")).toContain("同母异父");
+  });
+
+  it("丈夫视角：妻子为老婆，妻子与别人所生的孩子仍可达（继子）", () => {
+    const mems2 = [
+      m("ff", "公公", "male"),
+      m("h1", "夫甲", "male"),
+      m("g", "邻家", "male"),
+      m("gg", "邻家父", "male"),
+      ext("w", "妻", "female"),
+      m("k2", "乙子", "male"),
+    ];
+    const rels2 = [
+      child("a", "ff", "h1", "son", null),
+      child("b", "gg", "g", "son", null),
+      union("u1", "h1", "w", "spouse", "principal", 1, 1),
+      union("u2", "g", "w", "spouse", "successor", 1, 2),
+      child("e2", "g", "k2", "son", "w"),
+    ];
+    const t = titles("h1", rels2, mems2);
+    expect(title(t, "w")).toBe("老婆");
+    expect(title(t, "k2")).toBe("继子");
+  });
+});
+
+describe("名分与称谓的其他组合", () => {
+  const base = [m("f", "父", "male", "1950-01-01"), ext("a", "元配", "female"), ext("b", "后室", "female"), m("c", "子", "male", "1980-01-01")];
+
+  const withKinds = (kindA, kindB, orderA = 1, orderB = 2) => [
+    union("u1", "f", "a", "spouse", kindA, orderA),
+    union("u2", "f", "b", "spouse", kindB, orderB),
+    child("e", "f", "c", "son", "a"),
+  ];
+
+  it("平妻视同正室：对非亲生子女为嫡母", () => {
+    expect(title(titles("c", withKinds("principal", "equal"), base), "b")).toBe("嫡母");
+  });
+
+  it("事实婚姻的妻子（非生母）称继母", () => {
+    expect(title(titles("c", withKinds("principal", "cohabit"), base), "b")).toBe("继母");
+  });
+
+  it("母亲的入赘夫（非生父）称继父", () => {
+    const mems = [
+      m("mo", "母", "female", "1955-01-01"),
+      ext("h1", "生父", "male"),
+      ext("h2", "赘婿", "male"),
+      m("k", "子", "male", "1980-01-01"),
+    ];
+    const rels = [
+      union("u1", "mo", "h1", "divorced", "principal", 1),
+      union("u2", "mo", "h2", "spouse", "uxorilocal", 2),
+      child("e", "mo", "k", "son", "h1"),
+    ];
+    expect(title(titles("k", rels, mems), "h2")).toBe("继父");
+  });
+
+  it("母亲的非婚伴侣（非生父）称「母亲的伴侣」", () => {
+    const mems = [
+      m("mo", "母", "female"),
+      ext("h1", "生父", "male"),
+      ext("pt", "伴侣乙", "male"),
+      m("k", "子", "male"),
+    ];
+    const rels = [
+      union("u1", "mo", "h1", "spouse", "principal", 1),
+      union("u2", "mo", "pt", "partner", undefined, 2),
+      child("e", "mo", "k", "son", "h1"),
+    ];
+    expect(title(titles("k", rels, mems), "pt")).toBe("母亲的伴侣");
+  });
+
+  it("养子的养母（养父的妻子，被登记为另一方）仍称妈妈", () => {
+    const mems = [m("f", "养父", "male"), ext("a", "元配", "female"), ext("b", "养母", "female"), m("k", "养子", "male")];
+    const rels = [
+      union("u1", "f", "a", "spouse", "principal", 1),
+      union("u2", "f", "b", "spouse", "successor", 2),
+      child("e", "f", "k", "adopted_son", "b"),
+    ];
+    const t = titles("k", rels, mems);
+    expect(title(t, "b")).toBe("妈妈");
+    expect(title(t, "a")).toBe("嫡母");
+  });
+
+  it("没有任何结合记录的亲子边：不抛错、不产生继亲称谓", () => {
+    const mems = [m("f", "父", "male"), m("c", "子", "male")];
+    const rels = [child("e", "f", "c", "son", null)];
+    const t = titles("c", rels, mems);
+    expect(title(t, "f")).toBe("爸爸");
+    expect(tags(t, "f")).toEqual([]);
+  });
+});

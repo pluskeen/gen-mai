@@ -62,10 +62,6 @@ const ANCESTOR_DEPTH = {
 const ORDINAL = ['大', '二', '三', '四', '五', '六', '七', '八', '九', '十']
 function ordinal(n) { return ORDINAL[n - 1] ?? `${n}` }
 
-function getPrimarySpouseId(baseId, activeSpousesByMemberId) {
-  return activeSpousesByMemberId.get(baseId)?.[0] ?? null
-}
-
 // ─────────────────────────────────────────────
 // 路径对象构造
 // ─────────────────────────────────────────────
@@ -110,11 +106,13 @@ function makePath(pathType, relationshipText, upCount, extra = {}) {
  * @param {string|number} baseId            - 基准人 id
  * @param {string}        prefix            - 路径文本前缀（外来配偶时为"老公"或"老婆"，主线时为 ''）
  * @param {object}        indexes
+ * @param {boolean}       [downOnly=false] - 只向下展开后代（不向上走父母、不展开直接同辈边），
+ *   用于外来配偶以自己的子女为起点，避免绕回丈夫一侧。
  * @param {boolean}       [skipStartSpouses=false] - 是否跳过 startId 自身的配偶叶子。
  *   仅在 startId 是基准人的存续配偶时置为 true，避免把 baseId 本人写回 pathMap。
  * @returns {Map<id, PathObject>}
  */
-function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false) {
+function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false, downOnly = false) {
   const {
     memberById,
     parentsByChildId,
@@ -200,7 +198,7 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false) {
     // ── 直接同辈边：兄弟姐妹关系类型（不经共同父母）─────────────────────
     // 只在 BFS 根节点（startId 本人）展开：这类边用于用户直接标注兄弟姐妹关系、
     // 但未记录共同父母的场景。更深层节点（如祖辈本身的直接兄弟姐妹）不在此展开。
-    if (nodeType === 'root') {
+    if (nodeType === 'root' && !downOnly) {
       for (const sib of (siblingEdgesByMemberId.get(id) ?? [])) {
         const { siblingId, isElder } = sib
         if (visited.has(siblingId)) continue
@@ -218,7 +216,7 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false) {
     }
 
     // ── 向上走：父亲 ────────────────────────────────────────────────────
-    if (nodeType !== 'down') {
+    if (nodeType !== 'down' && !downOnly) {
       const fatherId = getFatherId(id, parentsByChildId)
       if (fatherId && !visited.has(fatherId)) {
         const newUp = upCount + 1
@@ -612,6 +610,26 @@ function _parentPeerText(child, parentRelText, refBirthDate, grandparentId, chil
 //            newDown = upCount 时 refBD = baseBD（同辈收窄），否则 null
 
 /**
+ * 外来配偶自己的子女及后代（不经配偶的兄弟/祖辈绕路），直接以「儿子/女儿」起算。
+ * 一妻多夫时，不同丈夫兄弟之间的子女也不会被误称为侄子。
+ */
+function walkOwnChildren(baseId, indexes, result) {
+  const { childrenByParentId } = indexes
+  for (const child of (childrenByParentId.get(baseId) ?? [])) {
+    const childId = child.memberId
+    if (result.has(childId)) continue
+    const childLabel = child.gender === 'male' ? '儿子' : '女儿'
+    result.set(childId, makePath('child', childLabel, 0, { _isAdopted: child.isAdopted ?? false }))
+
+    // 以子女为起点继续向下（走后代），同时以 baseId 为过滤基准
+    const descPaths = bloodBFS(childId, baseId, childLabel, indexes, false, true)
+    for (const [id, path] of descPaths) {
+      if (!result.has(id)) result.set(id, path)
+    }
+  }
+}
+
+/**
  * 主线成员：配偶名下、另一方是配偶的子女（例如一妻多夫、再嫁带来的子女）称为继子女/庶子女。
  * 只处理存续婚姻；这些子女不在基准人的血亲 BFS 中，需要单独登记。
  */
@@ -722,52 +740,44 @@ export function findPaths(baseId, indexes) {
     addStepChildren(baseId, indexes, result)
   } else {
     // ── 外来配偶 ────────────────────────────────────────────────────────
-    const primarySpouseId = getPrimarySpouseId(baseId, activeSpousesByMemberId)
+    const activeSpouseIds = activeSpousesByMemberId.get(baseId) ?? []
 
-    if (primarySpouseId) {
-      // 有存续配偶：以存续配偶为 BFS 起点，路径加配偶前缀
-      // skipStartSpouses=true：跳过存续配偶自身的配偶列表（其中含 baseId 本人）
-      // 多存续配偶时只走第一个；其余配偶的血亲在当前设计下不可达。
-      // 古代多妻结构中外来配偶一般只有单一主线配偶，此处仅作防御性提示。
-      if (process.env.NODE_ENV !== 'production' && (activeSpousesByMemberId.get(baseId)?.length ?? 0) > 1) {
-        console.warn(`baseId=${baseId} 有多个存续配偶，仅使用第一个（${primarySpouseId}）进行称呼推导`)
-      }
-      const spouseMember = memberById.get(primarySpouseId)
-      const prefix = spouseMember?.gender === 'male' ? '老公' : '老婆'
-      const paths = bloodBFS(primarySpouseId, baseId, prefix, indexes, true)
-      for (const [id, path] of paths) {
-        if (!result.has(id)) result.set(id, path)
-      }
-      // 配偶名下的直接子女：亲子边写明另一方时按 otherParentId 判定（妾所生为庶子女，
-      // 其余非己出为继子女）；旧数据无该信息时，沿用 biologicalChildIds 显式认领名单
+    if (activeSpouseIds.length > 0) {
+      // 有存续配偶：依次以每位存续配偶为 BFS 起点（一妻多夫时各丈夫都要走），路径加配偶前缀。
+      // skipStartSpouses=true：跳过配偶自身的配偶列表（其中含 baseId 本人）。
+      // 多位丈夫共有的祖辈、兄弟等按婚序先到先得。
+      const baseMemberById = memberById
       const claimed = baseMemberObj?.biologicalChildIds
       const claimedSet = Array.isArray(claimed) && claimed.length > 0 ? new Set(claimed) : null
-      for (const [id, path] of result) {
-        if (!/^(老公|老婆)的(儿子|女儿)$/.test(path.relationshipText ?? '')) continue
-        const link = parentLinkOf(indexes, id, primarySpouseId)
-        if (link?.hasOther) {
-          if (link.otherParentId === baseId) continue
-          const gender = memberById.get(id)?.gender
-          path._titleOverride = [stepChildTitle(indexes, primarySpouseId, link.otherParentId, gender)]
-        } else if (claimedSet && !claimedSet.has(id)) {
-          path._isStepChild = true
+      // 亲子边写明为己出的子女先登记，避免被丈夫兄弟一侧的路径抢先标成侄子等
+      const ownByAttrs = [...indexes.parentLinksByChild].filter(([, links]) =>
+        links.some(l => l.hasOther && l.otherParentId === baseId))
+      if (ownByAttrs.length > 0) walkOwnChildren(baseId, indexes, result)
+      for (const spouseId of activeSpouseIds) {
+        const spouseMember = baseMemberById.get(spouseId)
+        const prefix = spouseMember?.gender === 'male' ? '老公' : '老婆'
+        const paths = bloodBFS(spouseId, baseId, prefix, indexes, true)
+        // 配偶名下的直接子女：亲子边写明另一方时按 otherParentId 判定（妾所生为庶子女，
+        // 其余非己出为继子女）；旧数据无该信息时，沿用 biologicalChildIds 显式认领名单
+        for (const [id, path] of paths) {
+          if (!/^(老公|老婆)的(儿子|女儿)$/.test(path.relationshipText ?? '')) continue
+          const link = parentLinkOf(indexes, id, spouseId)
+          if (link?.hasOther) {
+            if (link.otherParentId === baseId) continue
+            const gender = baseMemberById.get(id)?.gender
+            path._titleOverride = [stepChildTitle(indexes, spouseId, link.otherParentId, gender)]
+          } else if (claimedSet && !claimedSet.has(id)) {
+            path._isStepChild = true
+          }
         }
-      }
-      addCoSpouses(baseId, primarySpouseId, indexes, result)
-    } else {
-      // 无存续配偶：只走自己的子女及后代
-      for (const child of (childrenByParentId.get(baseId) ?? [])) {
-        const childId = child.memberId
-        if (result.has(childId)) continue
-        const childLabel = child.gender === 'male' ? '儿子' : '女儿'
-        result.set(childId, makePath('child', childLabel, 0, { _isAdopted: child.isAdopted ?? false }))
-
-        // 以子女为起点继续向下（走后代），同时以 baseId 为过滤基准
-        const descPaths = bloodBFS(childId, baseId, childLabel, indexes)
-        for (const [id, path] of descPaths) {
+        for (const [id, path] of paths) {
           if (!result.has(id)) result.set(id, path)
         }
+        addCoSpouses(baseId, spouseId, indexes, result)
       }
+    } else {
+      // 无存续配偶：只走自己的子女及后代
+      walkOwnChildren(baseId, indexes, result)
     }
   }
 

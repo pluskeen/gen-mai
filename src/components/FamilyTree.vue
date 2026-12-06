@@ -51,6 +51,20 @@
               <span class="ft-chip-name">{{ chip.name }}</span>
             </div>
           </div>
+          <!-- 配偶在别的单元（一妻多夫等）的提示芯片（右上角） -->
+          <div v-if="u.sharedSpouses?.length && props.chrome !== 'minimal'" class="ft-spouse-chips">
+            <div
+              v-for="sp in u.sharedSpouses"
+              :key="sp.id"
+              class="ft-parent-chip ft-spouse-chip"
+              :class="sp.gender === 'female' ? 'ft-parent-chip--female' : 'ft-parent-chip--male'"
+              :title="`${sp.label}：${sp.name}（见另一家庭单元）`"
+            >
+              <span class="ft-chip-role">{{ sp.label }}</span>
+              <span class="ft-chip-sep">·</span>
+              <span class="ft-chip-name">{{ sp.name }}</span>
+            </div>
+          </div>
           <!-- 成员卡片 + 配偶间婚姻短线 -->
           <template v-for="(card, cardIdx) in u.cards" :key="card.id">
             <div
@@ -501,6 +515,20 @@ defineExpose({
   gap: 4px;
   z-index: 10;
   pointer-events: none;
+}
+.ft-spouse-chips {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  z-index: 10;
+  pointer-events: none;
+}
+.ft-spouse-chip {
+  border-style: dashed;
 }
 .ft-parent-chip {
   display: flex;
