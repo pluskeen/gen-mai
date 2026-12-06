@@ -57,6 +57,9 @@
           </el-radio-group>
         </div>
         <el-checkbox v-model="hideAvatars">隐藏头像（用姓名首字代替）</el-checkbox>
+        <el-checkbox v-model="includeSensitiveTags">
+          包含「庶出 / 非婚生」标签（默认不导出）
+        </el-checkbox>
       </template>
     </div>
 
@@ -91,6 +94,7 @@ const emit = defineEmits(["update:modelValue", "confirm"]);
 const mode = ref("json");
 const resolution = ref("2x");
 const hideAvatars = ref(false);
+const includeSensitiveTags = ref(false);
 const exporting = ref(false);
 
 const posterDisabledTitle = computed(() => {
@@ -123,6 +127,7 @@ watch(
     mode.value = props.canExportPoster ? "poster" : "json";
     resolution.value = "2x";
     hideAvatars.value = false;
+    includeSensitiveTags.value = false;
     exporting.value = false;
   },
 );
@@ -149,6 +154,7 @@ function handleConfirm() {
     type: "poster",
     resolution: resolution.value,
     hideAvatars: hideAvatars.value,
+    includeSensitiveTags: includeSensitiveTags.value,
     done,
   });
 }

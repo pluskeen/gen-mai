@@ -228,7 +228,7 @@ async function handleBatchDelete() {
 
 const POSTER_SCALE_MAP = { "1x": 1, "2x": 2, "3x": 3 };
 
-async function handleExportPoster({ resolution, hideAvatars, done }) {
+async function handleExportPoster({ resolution, hideAvatars, includeSensitiveTags, done }) {
   if (!treeStore.members.length) {
     ElMessage.warning("族谱为空，无法导出海报");
     done?.();
@@ -250,6 +250,7 @@ async function handleExportPoster({ resolution, hideAvatars, done }) {
       memberCount: treeStore.members.length,
       generatedAt: new Date(),
       hideAvatars,
+      includeSensitiveTags,
     });
     ElMessage.success("海报已导出");
   } catch (err) {

@@ -21,7 +21,7 @@
     <div class="stats-divider"></div>
     <div class="stats-row">
       <span class="stats-label">婚姻对数</span>
-      <span class="stats-value">{{ stats.couples }} 对</span>
+      <span class="stats-value" :title="stats.marriageDetail">{{ stats.couples }} 对</span>
     </div>
     <div class="stats-divider"></div>
     <div class="stats-row">
@@ -38,73 +38,14 @@
 
 <script setup>
 import { computed } from 'vue'
-import { ACTIVE_SPOUSE_TYPES, CHILD_FIRST_TYPES, Gender, PARENT_FIRST_TYPES } from '../../config/relationTypes'
+import { computeTreeStats } from '../../utils/treeStats'
 
 const props = defineProps({
   members:       { type: Array, default: () => [] },
   relationships: { type: Array, default: () => [] },
 })
 
-const stats = computed(() => {
-  const { members, relationships: rels } = props
-  if (!members.length) return {}
-
-  const total  = members.length
-  const male   = members.filter(m => m.gender === Gender.MALE).length
-  const female = members.filter(m => m.gender === Gender.FEMALE).length
-
-  // 代数 BFS
-  const parentChildMap = new Map()
-  const childIds = new Set()
-  rels.forEach(r => {
-    let pId, cId
-    if (PARENT_FIRST_TYPES.has(r.relationType))     { pId = r.memberId; cId = r.relatedId }
-    else if (CHILD_FIRST_TYPES.has(r.relationType)) { cId = r.memberId; pId = r.relatedId }
-    else return
-    if (!parentChildMap.has(pId)) parentChildMap.set(pId, new Set())
-    parentChildMap.get(pId).add(cId)
-    childIds.add(cId)
-  })
-  const roots = members.filter(m => !childIds.has(m.id))
-  let generations = 0
-  if (roots.length) {
-    const queue = roots.map(r => ({ id: r.id, depth: 1 }))
-    const visited = new Set()
-    let maxDepth = 1
-    while (queue.length) {
-      const { id, depth } = queue.shift()
-      if (visited.has(id)) continue
-      visited.add(id)
-      if (depth > maxDepth) maxDepth = depth
-      ;(parentChildMap.get(id) || new Set()).forEach(cid => queue.push({ id: cid, depth: depth + 1 }))
-    }
-    generations = maxDepth
-  }
-
-  // 婚姻对去重
-  const coupleSet = new Set()
-  rels.forEach(r => {
-    if (ACTIVE_SPOUSE_TYPES.has(r.relationType)) {
-      coupleSet.add([r.memberId, r.relatedId].sort().join('-'))
-    }
-  })
-
-  // 平均子女
-  const familyChildCount = [...parentChildMap.values()].map(s => s.size).filter(n => n > 0)
-  const avgChildren = familyChildCount.length
-    ? (familyChildCount.reduce((a, b) => a + b, 0) / familyChildCount.length).toFixed(1)
-    : '0'
-
-  // 姓氏
-  const surnameSet = new Set(members.map(m => m.name?.charAt(0)).filter(Boolean))
-
-  return {
-    total, male, female, generations,
-    couples: coupleSet.size, avgChildren,
-    surnames: surnameSet.size,
-    surnameList: [...surnameSet].join('、'),
-  }
-})
+const stats = computed(() => computeTreeStats(props.members, props.relationships))
 </script>
 
 <style scoped>

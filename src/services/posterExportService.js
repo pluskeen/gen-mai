@@ -3,6 +3,7 @@
  * JSON 数据导入导出见 treeDataExportService。
  */
 
+import { stripSensitiveTags } from '../utils/posterPrivacy'
 import html2canvas from 'html2canvas-pro'
 
 const ILLEGAL_FILENAME_CHARS = /[\\/:*?"<>|]/g
@@ -77,11 +78,6 @@ function normalizePosterClone(clonedRoot) {
     card.removeAttribute('data-tooltip')
   })
   clonedRoot.querySelectorAll('.ft-select-check').forEach(node => node.remove())
-  // 庶出 / 非婚生等敏感标签：导出图默认不展示
-  clonedRoot.querySelectorAll('.ft-tag-sensitive').forEach(node => node.remove())
-  clonedRoot.querySelectorAll('.ft-kinship-tags').forEach(node => {
-    if (!node.querySelector('.ft-tag')) node.remove()
-  })
 }
 
 const BASE_HEADER_TEXT_SIZE = 16
@@ -150,6 +146,7 @@ function triggerDownload(canvas, fileName) {
  * @param {number} opts.memberCount
  * @param {Date} opts.generatedAt
  * @param {boolean} opts.hideAvatars - 是否隐藏头像（默认不隐藏，见需求文档 10.2）
+ * @param {boolean} opts.includeSensitiveTags - 是否保留庶出 / 非婚生等敏感标签（默认剔除）
  */
 export async function exportPosterPng({
   targetEl,
@@ -160,6 +157,7 @@ export async function exportPosterPng({
   memberCount,
   generatedAt = new Date(),
   hideAvatars = false,
+  includeSensitiveTags = false,
 }) {
   if (!targetEl) throw new Error('导出目标节点不存在')
 
@@ -171,6 +169,7 @@ export async function exportPosterPng({
     onclone: (clonedDoc, clonedRoot) => {
       clonedRoot.style.zoom = '1'
       normalizePosterClone(clonedRoot)
+      if (!includeSensitiveTags) stripSensitiveTags(clonedRoot)
       if (hideAvatars) {
         replaceAvatarsWithInitials(clonedRoot)
       }
