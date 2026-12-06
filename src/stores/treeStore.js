@@ -182,15 +182,24 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   /** 静默写入亲子边（供同辈挂树复用，避免递归触发 sibling 同步） */
-  function pushParentChildLink(parentId, childId, relationType) {
+  function pushParentChildLink(parentId, childId, relationType, attrs = {}) {
     relationships.value.push({
       id: nextId(),
       memberId: parentId,
       relatedId: childId,
       relationType,
-      attrs: {},
+      attrs: { ...attrs },
       createdAt: new Date().toISOString(),
     })
+  }
+
+  /** 外来配偶认领子女（写入其 biologicalChildIds，幂等） */
+  function claimExternalChild(externalId, childId) {
+    const ext = memberMap.value.get(externalId)
+    if (!ext) return
+    const ids = ext.biologicalChildIds ?? []
+    if (ids.includes(childId)) return
+    updateMember(externalId, { biologicalChildIds: [...ids, childId] })
   }
 
   /** 新增一条成员间关系；直接同辈边会自动挂到已有父母下，保证进入族谱树 */
@@ -208,6 +217,7 @@ export const useTreeStore = defineStore('tree', () => {
         relationships: relationships.value,
         memberMap: memberMap.value,
         addParentChild: pushParentChildLink,
+        claimChild: claimExternalChild,
       })
     }
   }
@@ -218,6 +228,7 @@ export const useTreeStore = defineStore('tree', () => {
       relationships.value,
       memberMap.value,
       pushParentChildLink,
+      claimExternalChild,
     )
   }
 

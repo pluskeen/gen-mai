@@ -129,7 +129,9 @@ const dialogs = reactive(
   }),
 );
 
-const { validationResult, runFullValidation } = useDataValidation(treeStore);
+const { validationResult, runFullValidation } = useDataValidation(treeStore, {
+  getMarriagePolicy: () => treeListStore.activeMarriagePolicy,
+});
 const { handleManualSync } = useCloudSync({ onTreeChanged: focusFamilyTree });
 const { handleLocateIssue, handleEditIssueMember } = useIssueNavigation({
   treeStore,

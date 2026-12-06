@@ -27,23 +27,44 @@
     <!-- 婚姻管理 -->
     <el-card v-if="spouseRelations.length > 0" style="margin-bottom: 20px;">
       <template #header>
-        <h4>婚姻管理</h4>
+        <h4>婚姻 / 伴侣管理</h4>
       </template>
       <div class="marriage-list">
         <div v-for="(row, idx) in spouseRelations" :key="row.id" class="marriage-item">
-          <span class="marriage-num">{{ idx + 1 }}婚</span>
+          <span class="marriage-num">{{ idx + 1 }}</span>
           <el-avatar :size="28" :src="getRelatedMember(row)?.avatar">
             {{ getRelatedMember(row)?.name?.charAt(0) }}
           </el-avatar>
           <span class="marriage-name">{{ getRelatedMember(row)?.name }}</span>
-          <el-tag :type="row.relationType === RelationType.DIVORCED ? 'info' : 'success'" size="small">
-            {{ row.relationType === RelationType.DIVORCED ? '已离婚' : '婚姻存续' }}
+          <el-select
+            v-if="row.relationType !== RelationType.PARTNER"
+            :model-value="row.attrs?.kind"
+            size="small"
+            class="marriage-kind-select"
+            @update:model-value="(v) => setMarriageKind(row, v)"
+          >
+            <el-option
+              v-for="o in kindOptionsFor(row)"
+              :key="o.value"
+              :value="o.value"
+              :label="o.label"
+            />
+          </el-select>
+          <el-tag
+            :type="row.relationType === RelationType.PARTNER ? 'warning' : row.relationType === RelationType.DIVORCED ? 'info' : 'success'"
+            size="small"
+          >
+            {{ row.relationType === RelationType.PARTNER ? '非婚伴侣' : row.relationType === RelationType.DIVORCED ? '已离婚' : '婚姻存续' }}
           </el-tag>
           <el-button-group size="small" style="margin-left:auto">
             <el-button :disabled="idx === 0" @click="moveRel(row.id, 'up')">&#8593;</el-button>
             <el-button :disabled="idx === spouseRelations.length - 1" @click="moveRel(row.id, 'down')">&#8595;</el-button>
           </el-button-group>
-          <el-button size="small" @click="toggleMarriageStatus(row)">
+          <el-button
+            v-if="row.relationType !== RelationType.PARTNER"
+            size="small"
+            @click="toggleMarriageStatus(row)"
+          >
             {{ row.relationType === RelationType.DIVORCED ? '恢复存续' : '标为离婚' }}
           </el-button>
         </div>
@@ -95,6 +116,7 @@
             <el-option-group v-if="!isSpouseMember" label="配偶">
               <el-option label="配偶" :value="RelationType.SPOUSE" />
               <el-option label="前配偶" :value="RelationType.DIVORCED" />
+              <el-option label="伴侣（非婚）" :value="RelationType.PARTNER" />
             </el-option-group>
           </el-select>
         </el-form-item>
@@ -138,8 +160,10 @@
 import { Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { computed, ref } from 'vue'
-import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, Gender, RELATION_TYPE_LABEL, RelationType, SIBLING_TYPES, SPOUSE_TYPES } from '../../config/relationTypes'
-import { listUnionRelations } from '../../domain/unionAttrs'
+import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, Gender, RELATION_TYPE_LABEL, RelationType, SIBLING_TYPES, UNION_TYPES } from '../../config/relationTypes'
+import { checkActiveMarriageAllowed } from '../../domain/marriageRules'
+import { listUnionRelations, marriageKindOptions } from '../../domain/unionAttrs'
+import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
 import { isSpousePerspective } from '../../utils/kinship/perspectiveResolver.js'
 import { formatDateWithLunar } from '../../utils/lunarDate'
@@ -152,6 +176,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const treeStore = useTreeStore()
+const treeListStore = useTreeListStore()
 
 const isSpouseMember = computed(() =>
   props.member ? isSpousePerspective(props.member.id, treeStore.memberMap) : false
@@ -165,34 +190,38 @@ function memberLabel(m) {
   return `${m.name} (${gender}${birth})`
 }
 
-// 当前成员的配偶关系，按其视角婚序
+const marriagePolicy = computed(() => treeListStore.activeMarriagePolicy)
+
+// 当前成员的婚姻 / 伴侣关系，按其视角排序
 const spouseRelations = computed(() => {
   if (!props.member) return []
-  return listUnionRelations(props.member.id, treeStore.relationships, SPOUSE_TYPES)
+  return listUnionRelations(props.member.id, treeStore.relationships, UNION_TYPES)
 })
 
 function moveRel(relId, direction) {
   treeStore.moveSpouseRelationship(props.member.id, relId, direction)
 }
 
+function kindOptionsFor(row) {
+  return marriageKindOptions(getRelatedMember(row)?.gender)
+}
+
+function setMarriageKind(row, kind) {
+  treeStore.updateRelationship(row.id, { attrs: { kind } })
+}
+
 function toggleMarriageStatus(row) {
   if (row.relationType === RelationType.DIVORCED) {
-    // 检查当前成员是否已有其他存续婚姻
-    const selfHasActive = spouseRelations.value.some(
-      r => r.id !== row.id && ACTIVE_SPOUSE_TYPES.has(r.relationType)
-    )
-    if (selfHasActive) {
+    // 检查当前成员是否已有其他存续婚姻（仅「仅一段存续」族谱限制）
+    const self = checkActiveMarriageAllowed(marriagePolicy.value, props.member.id, treeStore.relationships, row.id)
+    if (!self.ok) {
       ElMessage.error('已有存续婚姻，不允许同时恢复此段婚姻')
       return
     }
     // 检查对方是否已有存续婚姻
     const otherPartyId = row.memberId === props.member.id ? row.relatedId : row.memberId
-    const otherHasActive = treeStore.relationships.some(
-      r => r.id !== row.id &&
-           ACTIVE_SPOUSE_TYPES.has(r.relationType) &&
-           (r.memberId === otherPartyId || r.relatedId === otherPartyId)
-    )
-    if (otherHasActive) {
+    const other = checkActiveMarriageAllowed(marriagePolicy.value, otherPartyId, treeStore.relationships, row.id)
+    if (!other.ok) {
       const otherName = treeStore.memberMap.get(otherPartyId)?.name ?? '对方'
       ElMessage.error(`「${otherName}」已有存续婚姻，不允许同时恢复此段婚姻`)
       return
@@ -218,7 +247,7 @@ const otherMembers = computed(() => {
 const currentRelations = computed(() => {
   if (!props.member) return []
   return treeStore.relationships.filter(
-    rel => !SPOUSE_TYPES.has(rel.relationType) &&
+    rel => !UNION_TYPES.has(rel.relationType) &&
            (rel.memberId === props.member.id || rel.relatedId === props.member.id)
   )
 })
@@ -309,17 +338,14 @@ async function addRelation() {
   }
 
   if (ACTIVE_SPOUSE_TYPES.has(newRelation.value.relationType)) {
-    const selfHasActive = spouseRelations.value.some(r => ACTIVE_SPOUSE_TYPES.has(r.relationType))
-    if (selfHasActive) {
-      ElMessage.error('已有存续婚姻，请先将现有婚姻标为离婚后再添加')
+    const self = checkActiveMarriageAllowed(marriagePolicy.value, props.member.id, treeStore.relationships)
+    if (!self.ok) {
+      ElMessage.error('已有存续婚姻，请先将现有婚姻标为离婚后再添加（或在族谱设置中改为「多段婚姻并存」）')
       return
     }
     const otherId = newRelation.value.relatedId
-    const otherHasActive = treeStore.relationships.some(
-      r => ACTIVE_SPOUSE_TYPES.has(r.relationType) &&
-           (r.memberId === otherId || r.relatedId === otherId)
-    )
-    if (otherHasActive) {
+    const other = checkActiveMarriageAllowed(marriagePolicy.value, otherId, treeStore.relationships)
+    if (!other.ok) {
       const otherName = treeStore.memberMap.get(otherId)?.name ?? '对方'
       ElMessage.error(`「${otherName}」已有存续婚姻，不允许再添加存续婚姻`)
       return
@@ -453,6 +479,11 @@ h4 {
   font-size: 14px;
   color: #333;
   flex: 1;
+}
+
+.marriage-kind-select {
+  width: 96px;
+  flex-shrink: 0;
 }
 
 .rel-sentence {

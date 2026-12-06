@@ -123,6 +123,7 @@
     :tree-id="settingsTreeId"
     :tree-name="settingsTreeName"
     :date-calendar="settingsDateCalendar"
+    :marriage-policy="settingsMarriagePolicy"
     @save="handleSettingsSave"
   />
 </template>
@@ -149,6 +150,7 @@ import {
   setLocalCloudTs,
   updateTreeMeta,
 } from "../../services/syncService";
+import { MarriagePolicy, normalizeMarriagePolicy } from "../../config/relationTypes";
 import { useAuthStore } from "../../stores/authStore";
 import { useTreeListStore } from "../../stores/treeListStore";
 import { useTreeStore } from "../../stores/treeStore";
@@ -206,24 +208,32 @@ const settingsDialogVisible = ref(false);
 const settingsTreeId = ref("");
 const settingsTreeName = ref("");
 const settingsDateCalendar = ref("solar");
+const settingsMarriagePolicy = ref("plural");
 
 function openSettingsDialog(tree) {
   settingsTreeId.value = tree.id;
   settingsTreeName.value = tree.name;
   settingsDateCalendar.value = tree.dateCalendar === "lunar" ? "lunar" : "solar";
+  settingsMarriagePolicy.value = normalizeMarriagePolicy(tree.marriagePolicy);
   settingsDialogVisible.value = true;
   panelOpen.value = false;
 }
 
-async function handleSettingsSave({ treeId, name, dateCalendar }) {
-  treeListStore.updateTreeSettings(treeId, { name, dateCalendar });
+async function handleSettingsSave({ treeId, name, dateCalendar, marriagePolicy }) {
+  const prevPolicy = normalizeMarriagePolicy(
+    treeListStore.trees.find((t) => t.id === treeId)?.marriagePolicy,
+  );
+  treeListStore.updateTreeSettings(treeId, { name, dateCalendar, marriagePolicy });
+  if (marriagePolicy === MarriagePolicy.MONOGAMY && prevPolicy !== MarriagePolicy.MONOGAMY) {
+    ElMessage.info("已改为「仅一段存续」，已有的多段存续婚姻会在数据校验中提示");
+  }
   if (!authStore.isLoggedIn) {
     ElMessage.success("族谱设置已保存");
     return;
   }
   try {
     // 只更新 trees 元数据，绝不整树 push（避免本地缺成员时清空云端）
-    const { updatedAt } = await updateTreeMeta(treeId, { name, dateCalendar });
+    const { updatedAt } = await updateTreeMeta(treeId, { name, dateCalendar, marriagePolicy });
     setLocalCloudTs(treeId, updatedAt);
     ElMessage.success("族谱设置已保存并同步");
   } catch (e) {

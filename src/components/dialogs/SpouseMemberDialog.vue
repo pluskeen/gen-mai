@@ -61,7 +61,7 @@ import {
     Gender,
     PARENT_FIRST_TYPES,
     RelationType,
-    SPOUSE_TYPES,
+    UNION_TYPES,
 } from "../../config/relationTypes.js";
 import { useTreeStore } from "../../stores/treeStore.js";
 
@@ -87,7 +87,7 @@ const clanPartners = computed(() => {
   return treeStore.relationships
     .filter(
       (r) =>
-        SPOUSE_TYPES.has(r.relationType) &&
+        UNION_TYPES.has(r.relationType) &&
         (r.memberId === memberId || r.relatedId === memberId),
     )
     .map((r) => {
@@ -105,7 +105,7 @@ const spousePartners = computed(() => {
   return treeStore.relationships
     .filter(
       (r) =>
-        SPOUSE_TYPES.has(r.relationType) &&
+        UNION_TYPES.has(r.relationType) &&
         (r.memberId === memberId || r.relatedId === memberId),
     )
     .map((r) => {
@@ -120,7 +120,7 @@ function getExternalSpousesOf(memberId) {
   return treeStore.relationships
     .filter(
       (r) =>
-        SPOUSE_TYPES.has(r.relationType) &&
+        UNION_TYPES.has(r.relationType) &&
         (r.memberId === memberId || r.relatedId === memberId),
     )
     .map((r) => (r.memberId === memberId ? r.relatedId : r.memberId))
@@ -253,7 +253,7 @@ function buildOptions(child) {
 
   options.push({
     value: "born_single",
-    label: `暂不标注另一方`,
+    label: "另一方不详",
   });
 
   return options;

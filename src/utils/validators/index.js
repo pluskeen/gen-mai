@@ -31,10 +31,11 @@ export const RULES = [
 ];
 
 /**
+ * @param {{ marriagePolicy?: 'plural'|'monogamy' }} [options]
  * @returns {{ errors: object[], warnings: object[], issues: object[] }}
  */
-export function validateFamilyData(members, relationships) {
-  const ctx = createValidationContext(members);
+export function validateFamilyData(members, relationships, options = {}) {
+  const ctx = createValidationContext(members, options);
   for (const rule of RULES) {
     rule.run(ctx, members, relationships);
   }

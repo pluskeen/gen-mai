@@ -64,7 +64,7 @@
       <el-form-item label="死亡日期">
         <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
       </el-form-item>
-      <!-- 多段婚姻时，必须选择另一方父/母 -->
+      <!-- 有配偶 / 伴侣时选择另一方父/母；多段时必填 -->
       <el-form-item
         v-if="otherParentOptions.length > 0"
         label="另一方"
@@ -73,14 +73,18 @@
         <el-select
           v-model="form.otherParentId"
           style="width:100%"
-          :placeholder="needSelectOtherParent ? '请选择（必填）' : otherParentOptions[0].spouseName"
-          :disabled="!needSelectOtherParent"
+          :placeholder="needSelectOtherParent ? '请选择（必填）' : '请选择'"
         >
           <el-option
             v-for="m in otherParentOptions"
             :key="m.spouseId"
             :value="m.spouseId"
-            :label="`${m.spouseName}（${m.isActive ? '存续' : '已离婚'}）`"
+            :label="`${m.spouseName}（${m.kindLabel ? m.kindLabel + '·' : ''}${m.statusText}）`"
+          />
+          <el-option
+            v-if="!anchorMember?.isSpouseMember"
+            :value="UNKNOWN_PARENT"
+            label="另一方不详"
           />
         </el-select>
       </el-form-item>
@@ -165,16 +169,19 @@
     <div v-else-if="selectedMode === 'spouse'">
       <!-- 已有婚姻记录（只读） -->
       <div v-if="existingMarriages.length" class="qa-marriages">
-        <div class="qa-marriages-header">已有婚姻记录</div>
+        <div class="qa-marriages-header">已有婚姻 / 伴侣记录</div>
         <div
           v-for="(m, idx) in existingMarriages"
           :key="m.id"
           class="qa-marriage-row"
         >
-          <span class="qa-marriage-num">第 {{ idx + 1 }} 婚</span>
+          <span class="qa-marriage-num">第 {{ idx + 1 }} 段</span>
           <span class="qa-marriage-name">{{ m.spouseName }}</span>
+          <el-tag v-if="m.kindLabel" size="small" effect="plain" class="qa-marriage-kind">{{ m.kindLabel }}</el-tag>
           <span v-if="m.spouseBirthDate" class="qa-marriage-birth">{{ m.spouseBirthDate }}</span>
-          <el-tooltip content="点击切换婚姻状态" placement="top" :show-after="300">
+          <span v-else class="qa-marriage-birth"></span>
+          <span v-if="m.isPartner" class="qa-marriage-status qa-marriage-status--partner qa-marriage-status--static">非婚伴侣</span>
+          <el-tooltip v-else content="点击切换婚姻状态" placement="top" :show-after="300">
             <span
               class="qa-marriage-status"
               :class="m.isActive ? 'qa-marriage-status--active' : 'qa-marriage-status--divorced'"
@@ -209,16 +216,42 @@
         <el-form-item label="死亡日期">
           <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
         </el-form-item>
-        <el-form-item label="婚姻状态" prop="marriageStatus">
-          <el-radio-group v-model="form.marriageStatus">
-            <el-radio-button value="active">婚姻存续</el-radio-button>
-            <el-radio-button value="divorced">已离婚</el-radio-button>
+        <el-form-item label="结合方式">
+          <el-radio-group v-model="form.unionMode">
+            <el-radio-button value="marriage">婚姻</el-radio-button>
+            <el-radio-button value="partner">非婚伴侣</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <!-- 阻断提示 -->
-        <div v-if="hasActiveMarriage && form.marriageStatus === 'active'" class="qa-block-tip">
+        <template v-if="form.unionMode === 'marriage'">
+          <el-form-item label="名分">
+            <el-select v-model="form.marriageKind" style="width:100%">
+              <el-option value="auto" label="自动（第一段为原配/正室，其后为继室/后夫）" />
+              <el-option
+                v-for="o in spouseKindOptions"
+                :key="o.value"
+                :value="o.value"
+                :label="o.label"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="婚姻状态" prop="marriageStatus">
+            <el-radio-group v-model="form.marriageStatus">
+              <el-radio-button value="active">婚姻存续</el-radio-button>
+              <el-radio-button value="divorced">已离婚</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+        </template>
+        <div v-else class="qa-block-tip qa-block-tip--info">
+          <el-icon><InfoFilled /></el-icon>
+          非婚伴侣不算婚姻，可作为非婚生子女的父母，不受「只允许一段存续婚姻」限制。
+        </div>
+        <!-- 阻断提示（仅「仅一段存续」族谱） -->
+        <div
+          v-if="form.unionMode === 'marriage' && activeMarriageBlocked && form.marriageStatus === 'active'"
+          class="qa-block-tip"
+        >
           <el-icon><WarningFilled /></el-icon>
-          当前已有存续婚姻（{{ activeSpouseNames }}），只允许一段存续婚姻。若要添加新婚姻，请先将现有婚姻标为离婚。
+          当前已有存续婚姻（{{ activeSpouseNames }}），本族谱设置为只允许一段存续婚姻。请先将现有婚姻标为离婚，或在族谱设置中改为「多段婚姻并存」。
         </div>
       </el-form>
     </div>
@@ -240,7 +273,7 @@ import CalendarDateField from '../forms/CalendarDateField.vue'
 import { formatDateWithLunar } from '../../utils/lunarDate'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { Gender, RelationType } from '../../config/relationTypes'
-import { useQuickAddDialog } from '../../composables/useQuickAddDialog'
+import { UNKNOWN_PARENT, useQuickAddDialog } from '../../composables/useQuickAddDialog'
 
 const props = defineProps({
   modelValue:  { type: Boolean, default: false },
@@ -265,8 +298,9 @@ const {
   parentBothExist,
   canAddSibling,
   existingMarriages,
-  hasActiveMarriage,
+  activeMarriageBlocked,
   activeSpouseNames,
+  spouseKindOptions,
   otherParentOptions,
   needSelectOtherParent,
   contextInfo,
@@ -395,6 +429,19 @@ const {
   color: #888;
   background: rgba(150,150,150,0.08);
   border-color: rgba(150,150,150,0.3);
+}
+.qa-marriage-status--partner {
+  color: #8a6d3b;
+  background: rgba(138,109,59,0.08);
+  border-color: rgba(138,109,59,0.3);
+}
+.qa-marriage-status--static { cursor: default; }
+.qa-marriage-status--static:hover { opacity: 1; box-shadow: none; }
+.qa-marriage-kind { flex-shrink: 0; }
+.qa-block-tip--info {
+  color: #5b6b78;
+  background: rgba(92,122,140,0.08);
+  border-color: rgba(92,122,140,0.25);
 }
 
 /* 阻断提示 */

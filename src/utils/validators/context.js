@@ -20,7 +20,11 @@
  * }} Issue
  */
 
-export function createValidationContext(members) {
+/**
+ * @param {object[]} members
+ * @param {{ marriagePolicy?: string }} [options] 族谱级校验选项
+ */
+export function createValidationContext(members, options = {}) {
   const errors = [];
   const warnings = [];
   const memberMap = new Map(members.map((m) => [m.id, m]));
@@ -61,5 +65,5 @@ export function createValidationContext(members) {
     else warnings.push(issue);
   }
 
-  return { errors, warnings, memberMap, memberName, pushIssue };
+  return { errors, warnings, memberMap, memberName, pushIssue, options };
 }

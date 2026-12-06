@@ -11,6 +11,7 @@ import {
   ACTIVE_SPOUSE_TYPES,
   CHILD_FIRST_TYPES,
   CHILD_TYPES,
+  MARRIAGE_KIND_LABEL,
   MarriageKind,
   PARENT_FIRST_TYPES,
   RelationType,
@@ -25,6 +26,21 @@ export function attrsOf(rel) {
 
 export function partnerIdOf(rel, memberId) {
   return rel.memberId === memberId ? rel.relatedId : rel.memberId
+}
+
+/** 名分文案：按配偶一方（即被称呼者）的性别取词；非婚伴侣固定为「伴侣」 */
+export function marriageKindLabel(rel, partnerGender) {
+  if (rel.relationType === RelationType.PARTNER) return '伴侣'
+  const kind = attrsOf(rel).kind
+  const label = MARRIAGE_KIND_LABEL[kind]
+  if (!label) return ''
+  return partnerGender === 'male' ? label.male : label.female
+}
+
+/** 名分下拉选项（value 为 MarriageKind），文案按配偶性别区分 */
+export function marriageKindOptions(partnerGender) {
+  const side = partnerGender === 'male' ? 'male' : 'female'
+  return Object.values(MarriageKind).map(kind => ({ value: kind, label: MARRIAGE_KIND_LABEL[kind][side] }))
 }
 
 export function unionOrderOf(rel, memberId) {

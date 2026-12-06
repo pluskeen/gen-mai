@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     title="编辑族谱"
-    width="400px"
+    width="440px"
     align-center
     :close-on-click-modal="false"
     @update:model-value="(v) => emit('update:modelValue', v)"
@@ -23,6 +23,16 @@
         </el-radio-group>
         <p class="ts-hint">录入成员日期时默认使用该历法，仍可随时切换。</p>
       </el-form-item>
+      <el-form-item label="婚姻制度">
+        <el-radio-group v-model="marriagePolicy">
+          <el-radio-button value="plural">多段婚姻并存</el-radio-button>
+          <el-radio-button value="monogamy">仅一段存续</el-radio-button>
+        </el-radio-group>
+        <p class="ts-hint">
+          「多段并存」允许同一人同时有多段存续婚姻（多妻、多夫、平妻等）；
+          「仅一段存续」按现行法律限制，新增婚姻前须先将旧婚姻标为离婚。
+        </p>
+      </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
@@ -40,11 +50,13 @@ const props = defineProps({
   treeId: { type: String, default: "" },
   treeName: { type: String, default: "" },
   dateCalendar: { type: String, default: "solar" },
+  marriagePolicy: { type: String, default: "plural" },
 });
 const emit = defineEmits(["update:modelValue", "save"]);
 
 const name = ref("");
 const dateCalendar = ref("solar");
+const marriagePolicy = ref("plural");
 
 watch(
   () => props.modelValue,
@@ -52,6 +64,7 @@ watch(
     if (!visible) return;
     name.value = props.treeName || "";
     dateCalendar.value = props.dateCalendar === "lunar" ? "lunar" : "solar";
+    marriagePolicy.value = props.marriagePolicy === "monogamy" ? "monogamy" : "plural";
   },
 );
 
@@ -65,6 +78,7 @@ function handleSave() {
     treeId: props.treeId,
     name: trimmed,
     dateCalendar: dateCalendar.value,
+    marriagePolicy: marriagePolicy.value,
   });
   emit("update:modelValue", false);
 }

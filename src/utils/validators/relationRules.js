@@ -1,4 +1,6 @@
-import { ACTIVE_SPOUSE_TYPES, PARENT_FIRST_TYPES, RelationType } from '../../config/relationTypes'
+import { ACTIVE_SPOUSE_TYPES, PARENT_FIRST_TYPES, RelationType, UNION_TYPES } from '../../config/relationTypes'
+import { isMonogamy } from '../../domain/marriageRules'
+import { attrsOf, parentChildOf } from '../../domain/unionAttrs'
 
 /** 关系结构：R0/R0T、E0–E3/E5–E6、W1 */
 
@@ -41,21 +43,68 @@ export function checkRelationRules(ctx, members, relationships) {
     }
   }
 
-  // ── E1：同一人存在多段存续婚姻 ───────────────────────────
-  for (const m of members) {
-    const activeSpouses = relationships.filter(
-      r => ACTIVE_SPOUSE_TYPES.has(r.relationType) &&
-           (r.memberId === m.id || r.relatedId === m.id)
-    )
-    if (activeSpouses.length > 1) {
+  // ── E1：同一人存在多段存续婚姻（仅「严格一夫一妻」族谱） ───
+  if (isMonogamy(ctx.options?.marriagePolicy)) {
+    for (const m of members) {
+      const activeSpouses = relationships.filter(
+        r => ACTIVE_SPOUSE_TYPES.has(r.relationType) &&
+             (r.memberId === m.id || r.relatedId === m.id)
+      )
+      if (activeSpouses.length > 1) {
+        pushIssue({
+          code: 'E1',
+          severity: 'error',
+          category: 'relationship',
+          memberId: m.id,
+          message: `存在 ${activeSpouses.length} 段存续婚姻`,
+          detail: '当前族谱设置为「仅一段存续婚姻」，同一成员只能有一段存续婚姻关系。',
+          suggestion: '请将历史婚姻改为“前配偶”，或在族谱设置中改为「多段婚姻并存」。',
+        })
+      }
+    }
+  }
+
+  // ── W5/W6：子女「另一方父/母」与婚姻 / 伴侣记录是否一致 ───
+  const unionPartners = new Map() // memberId -> Set<partnerId>
+  for (const r of relationships) {
+    if (!UNION_TYPES.has(r.relationType)) continue
+    if (!unionPartners.has(r.memberId)) unionPartners.set(r.memberId, new Set())
+    if (!unionPartners.has(r.relatedId)) unionPartners.set(r.relatedId, new Set())
+    unionPartners.get(r.memberId).add(r.relatedId)
+    unionPartners.get(r.relatedId).add(r.memberId)
+  }
+  for (const r of relationships) {
+    const pc = parentChildOf(r)
+    if (!pc || !memberMap.has(pc.parentId) || !memberMap.has(pc.childId)) continue
+    const attrs = attrsOf(r)
+    const partners = unionPartners.get(pc.parentId) ?? new Set()
+
+    if ('otherParentId' in attrs) {
+      const other = attrs.otherParentId
+      if (other != null && !partners.has(other)) {
+        pushIssue({
+          code: 'W5',
+          severity: 'warning',
+          category: 'relationship',
+          memberId: pc.childId,
+          relatedMemberId: pc.parentId,
+          relationId: r.id,
+          message: `「${memberName(pc.childId)}」的另一方父/母「${memberName(other)}」与「${memberName(pc.parentId)}」没有婚姻或伴侣记录`,
+          detail: '子女归属的另一方应是该父/母的配偶、前配偶或伴侣。',
+          suggestion: '请补充两人之间的婚姻/伴侣关系，或在「子女归属」中调整另一方。',
+        })
+      }
+    } else if (partners.size >= 2) {
       pushIssue({
-        code: 'E1',
-        severity: 'error',
+        code: 'W6',
+        severity: 'warning',
         category: 'relationship',
-        memberId: m.id,
-        message: `存在 ${activeSpouses.length} 段存续婚姻`,
-        detail: '同一成员只能有一段存续婚姻关系。',
-        suggestion: '请将历史婚姻改为“前配偶”或删除重复婚姻关系。',
+        memberId: pc.childId,
+        relatedMemberId: pc.parentId,
+        relationId: r.id,
+        message: `「${memberName(pc.parentId)}」有多段婚姻/伴侣，「${memberName(pc.childId)}」属于哪一段尚未确认`,
+        detail: '未确认另一方父/母时，亲属称谓（如嫡母、庶母、同母/异母）无法准确推导。',
+        suggestion: '请在「子女归属」中为该子女选择另一方，或标记为不详。',
       })
     }
   }
@@ -183,7 +232,7 @@ export function checkRelationRules(ctx, members, relationships) {
 
     const hasBothParents = types.includes(RelationType.FATHER) && types.includes(RelationType.MOTHER)
     const childLike = types.filter(t => t === RelationType.SON || t === RelationType.DAUGHTER || t === RelationType.ADOPTED_SON || t === RelationType.ADOPTED_DAUGHTER)
-    const spouseLike = types.filter(t => t === RelationType.SPOUSE || t === RelationType.REMARRIED || t === RelationType.DIVORCED)
+    const spouseLike = types.filter(t => UNION_TYPES.has(t))
     const hasChildConflict = new Set(childLike).size > 1
     const hasSpouseConflict = new Set(spouseLike).size > 1
 

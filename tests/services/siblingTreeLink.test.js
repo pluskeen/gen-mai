@@ -85,6 +85,92 @@ describe('siblingTreeLink', () => {
     ])
   })
 
+  it('哥哥的亲子边已标注外来另一方时：沿用 otherParentId，外来方只认领不写镜像边', () => {
+    const members = [
+      { id: 'me', name: '我', gender: 'male' },
+      { id: 'sis', name: '妹', gender: 'female' },
+      { id: 'f', name: '父', gender: 'male' },
+      { id: 'w1', name: '妻一', gender: 'female', isSpouseMember: true, biologicalChildIds: ['me'] },
+      { id: 'w2', name: '妻二', gender: 'female', isSpouseMember: true, biologicalChildIds: [] },
+    ]
+    const relationships = [
+      { id: 1, memberId: 'f', relatedId: 'w1', relationType: RelationType.SPOUSE },
+      { id: 2, memberId: 'f', relatedId: 'w2', relationType: RelationType.SPOUSE },
+      { id: 3, memberId: 'f', relatedId: 'me', relationType: RelationType.SON, attrs: { otherParentId: 'w1' } },
+      { id: 4, memberId: 'me', relatedId: 'sis', relationType: RelationType.YOUNGER_SISTER },
+    ]
+    const added = []
+    const claims = []
+    const n = syncSiblingOntoParents('me', 'sis', {
+      relationships,
+      memberMap: memberMapOf(members),
+      addParentChild: (parentId, childId, relationType, attrs) => {
+        added.push({ parentId, childId, relationType, attrs })
+        relationships.push({ id: relationships.length + 10, memberId: parentId, relatedId: childId, relationType, attrs })
+      },
+      claimChild: (externalId, childId) => claims.push([externalId, childId]),
+    })
+    expect(n).toBe(1)
+    expect(added).toEqual([
+      { parentId: 'f', childId: 'sis', relationType: RelationType.DAUGHTER, attrs: { otherParentId: 'w1' } },
+    ])
+    expect(claims).toContainEqual(['w1', 'sis'])
+    expect(claims.every(([ext]) => ext === 'w1')).toBe(true)
+  })
+
+  it('另一方为本族成员且尚无亲子边时，补写带 otherParentId 的镜像边', () => {
+    const members = [
+      { id: 'me', name: '我', gender: 'male' },
+      { id: 'bro', name: '弟', gender: 'male' },
+      { id: 'f', name: '父', gender: 'male' },
+      { id: 'mo', name: '母', gender: 'female' },
+    ]
+    const relationships = [
+      { id: 1, memberId: 'f', relatedId: 'mo', relationType: RelationType.SPOUSE },
+      { id: 2, memberId: 'f', relatedId: 'me', relationType: RelationType.SON, attrs: { otherParentId: 'mo' } },
+      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.YOUNGER_BROTHER },
+    ]
+    const added = []
+    syncSiblingOntoParents('me', 'bro', {
+      relationships,
+      memberMap: memberMapOf(members),
+      addParentChild: (parentId, childId, relationType, attrs) => {
+        added.push({ parentId, childId, relationType, attrs })
+        relationships.push({ id: relationships.length + 10, memberId: parentId, relatedId: childId, relationType, attrs })
+      },
+    })
+    expect(added).toEqual([
+      { parentId: 'f', childId: 'bro', relationType: RelationType.SON, attrs: { otherParentId: 'mo' } },
+      { parentId: 'mo', childId: 'bro', relationType: RelationType.SON, attrs: { otherParentId: 'f' } },
+    ])
+  })
+
+  it('哥哥另一方明确不详时：只挂父亲且 otherParentId 为 null，不扩展到配偶', () => {
+    const members = [
+      { id: 'me', name: '我', gender: 'male' },
+      { id: 'bro', name: '弟', gender: 'male' },
+      { id: 'f', name: '父', gender: 'male' },
+      { id: 'w1', name: '妻一', gender: 'female', isSpouseMember: true },
+    ]
+    const relationships = [
+      { id: 1, memberId: 'f', relatedId: 'w1', relationType: RelationType.SPOUSE },
+      { id: 2, memberId: 'f', relatedId: 'me', relationType: RelationType.SON, attrs: { otherParentId: null } },
+      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.YOUNGER_BROTHER },
+    ]
+    const added = []
+    syncSiblingOntoParents('me', 'bro', {
+      relationships,
+      memberMap: memberMapOf(members),
+      addParentChild: (parentId, childId, relationType, attrs) => {
+        added.push({ parentId, childId, relationType, attrs })
+        relationships.push({ id: relationships.length + 10, memberId: parentId, relatedId: childId, relationType, attrs })
+      },
+    })
+    expect(added).toEqual([
+      { parentId: 'f', childId: 'bro', relationType: RelationType.SON, attrs: { otherParentId: null } },
+    ])
+  })
+
   it('双方都无父母时不同步', () => {
     const members = [
       { id: 'a', name: '甲', gender: 'male' },
