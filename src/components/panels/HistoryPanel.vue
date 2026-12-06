@@ -104,6 +104,7 @@ async function restore(index) {
       ...JSON.parse(JSON.stringify(snap.members)))
     treeStore.relationships.splice(0, treeStore.relationships.length,
       ...JSON.parse(JSON.stringify(snap.relationships)))
+    treeStore.normalizeUnions()
     treeStore.setKinshipMode(snap.kinshipMode ?? 'default')
     ElMessage.success('已恢复')
     visible.value = false

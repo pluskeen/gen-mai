@@ -36,6 +36,7 @@ describe("exportService", () => {
         id: null,
         name: "导入的族谱",
         dateCalendar: "solar",
+        marriagePolicy: "plural",
         kinshipMode: "default",
         members: [],
         relationships: [],
@@ -56,6 +57,7 @@ describe("exportService", () => {
       id: "t1",
       name: "族谱A",
       dateCalendar: "lunar",
+      marriagePolicy: "monogamy",
       kinshipMode: "north",
       members: [{ id: 1 }],
       relationships: [],
@@ -80,6 +82,7 @@ describe("exportService", () => {
       expect(treeListStore.updateTreeSettings).toHaveBeenCalledWith("t1", {
         name: "族谱A",
         dateCalendar: "lunar",
+        marriagePolicy: "monogamy",
       });
       expect(JSON.parse(localStorage.getItem("zu_pu_tree_t1")).kinshipMode).toBe("north");
     });
@@ -94,6 +97,7 @@ describe("exportService", () => {
       expect(result).toEqual({ id: "new-id", name: "族谱A(导入)" });
       expect(treeListStore.createTree).toHaveBeenCalledWith("族谱A(导入)", {
         dateCalendar: "lunar",
+        marriagePolicy: "monogamy",
       });
       expect(localStorage.getItem("zu_pu_tree_new-id")).not.toBeNull();
     });
@@ -108,11 +112,12 @@ describe("exportService", () => {
         "t1",
         "族谱A",
         expect.any(String),
-        { dateCalendar: "lunar" },
+        { dateCalendar: "lunar", marriagePolicy: "monogamy" },
       );
       expect(treeListStore.updateTreeSettings).toHaveBeenCalledWith("t1", {
         name: "族谱A",
         dateCalendar: "lunar",
+        marriagePolicy: "monogamy",
       });
       expect(localStorage.getItem("zu_pu_tree_t1")).not.toBeNull();
     });
@@ -127,6 +132,7 @@ describe("exportService", () => {
       expect(result).toEqual({ id: "gen-id", name: "族谱A" });
       expect(treeListStore.createTree).toHaveBeenCalledWith("族谱A", {
         dateCalendar: "lunar",
+        marriagePolicy: "monogamy",
       });
       expect(localStorage.getItem("zu_pu_tree_gen-id")).not.toBeNull();
     });

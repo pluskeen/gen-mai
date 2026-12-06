@@ -7,6 +7,7 @@ import {
   RelationType,
   SPOUSE_TYPES,
 } from "../config/relationTypes";
+import { findParentChildRelation, listUnionRelations, partnerIdOf } from "../domain/unionAttrs";
 import { useTreeStore } from "../stores/treeStore";
 
 const MODES = [
@@ -126,14 +127,9 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   const existingMarriages = computed(() => {
     const anchor = getAnchorMember();
     if (!anchor) return [];
-    return treeStore.relationships
-      .filter(
-        (r) =>
-          SPOUSE_TYPES.has(r.relationType) &&
-          (r.memberId === anchor.id || r.relatedId === anchor.id),
-      )
+    return listUnionRelations(anchor.id, treeStore.relationships, SPOUSE_TYPES)
       .map((r) => {
-        const spouseId = r.memberId === anchor.id ? r.relatedId : r.memberId;
+        const spouseId = partnerIdOf(r, anchor.id);
         const spouse = treeStore.memberMap.get(spouseId);
         return {
           id: r.id,
@@ -203,12 +199,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       ElMessage.error(`「${m.spouseName}」已有存续婚姻，不允许同时恢复此段婚姻`);
       return;
     }
-    const activeCount = existingMarriages.value.filter((x) => x.isActive).length;
-    const restoreType =
-      existingMarriages.value.indexOf(m) === 0 && activeCount === 0
-        ? RelationType.SPOUSE
-        : RelationType.REMARRIED;
-    treeStore.updateRelationship(m.id, { relationType: restoreType });
+    treeStore.updateRelationship(m.id, { relationType: RelationType.SPOUSE });
   }
 
   function initFormForMode(mode) {
@@ -351,6 +342,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         memberId: partnerId,
         relatedId: child.id,
         relationType: form.childType,
+        attrs: { otherParentId: anchorId },
       });
       const existingIds = anchor.biologicalChildIds ?? [];
       if (!existingIds.includes(child.id)) {
@@ -363,6 +355,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         memberId: anchorId,
         relatedId: child.id,
         relationType: form.childType,
+        ...(form.otherParentId ? { attrs: { otherParentId: form.otherParentId } } : {}),
       });
       if (form.otherParentId) {
         const otherParent = treeStore.memberMap.get(form.otherParentId);
@@ -388,6 +381,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
             memberId: form.otherParentId,
             relatedId: child.id,
             relationType: otherRelType,
+            attrs: { otherParentId: anchorId },
           });
         }
       }
@@ -400,6 +394,14 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     }[form.childType];
     ElMessage.success(`已添加${label}「${form.name}」`);
     close(false);
+  }
+
+  /** 已有父/母到子女的边尚未标注另一方时，补记为新添加的父/母 */
+  function linkOtherParent(parentId, childId, otherParentId) {
+    const rel = findParentChildRelation(parentId, childId, treeStore.relationships);
+    if (rel && rel.attrs?.otherParentId == null) {
+      treeStore.updateRelationship(rel.id, { attrs: { otherParentId } });
+    }
   }
 
   async function submitParent({ anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
@@ -426,16 +428,18 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       deathDateLunar,
       isDeceased,
     });
+    const otherParentType =
+      form.parentType === RelationType.FATHER ? RelationType.MOTHER : RelationType.FATHER;
+    const otherParentId = getExistingParentId(otherParentType);
     treeStore.addRelationship({
       memberId: anchorId,
       relatedId: parent.id,
       relationType: form.parentType,
+      ...(otherParentId ? { attrs: { otherParentId } } : {}),
     });
 
-    const otherParentType =
-      form.parentType === RelationType.FATHER ? RelationType.MOTHER : RelationType.FATHER;
-    const otherParentId = getExistingParentId(otherParentType);
     if (otherParentId) {
+      linkOtherParent(otherParentId, anchorId, parent.id);
       const spouseRelType = hasActiveMarriageFor(otherParentId)
         ? RelationType.DIVORCED
         : RelationType.SPOUSE;
@@ -467,7 +471,9 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
           memberId: parent.id,
           relatedId: siblingId,
           relationType: sibRelType,
+          attrs: { otherParentId },
         });
+        linkOtherParent(otherParentId, siblingId, parent.id);
       }
     }
 
@@ -531,11 +537,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       isSpouseMember: true,
     });
     const relType =
-      form.marriageStatus === "divorced"
-        ? RelationType.DIVORCED
-        : existingMarriages.value.length === 0
-          ? RelationType.SPOUSE
-          : RelationType.REMARRIED;
+      form.marriageStatus === "divorced" ? RelationType.DIVORCED : RelationType.SPOUSE;
     treeStore.addRelationship({
       memberId: anchorId,
       relatedId: spouse.id,

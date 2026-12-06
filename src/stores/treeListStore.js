@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { normalizeMarriagePolicy } from '../config/relationTypes'
 
 export const useTreeListStore = defineStore('tree-list', () => {
   // 族谱元数据列表（不含成员数据，数据分开存在 localStorage）
-  // [{ id, name, createdAt, dateCalendar?: 'solar'|'lunar' }]
+  // [{ id, name, createdAt, dateCalendar?: 'solar'|'lunar', marriagePolicy?: 'plural'|'monogamy' }]
   const trees       = ref([])
   const activeTreeId = ref(null)
 
@@ -19,13 +20,14 @@ export const useTreeListStore = defineStore('tree-list', () => {
   /**
    * 新建族谱，返回新树 id
    */
-  function createTree(name = '新建族谱', { dateCalendar = 'solar' } = {}) {
+  function createTree(name = '新建族谱', { dateCalendar = 'solar', marriagePolicy } = {}) {
     const id = _genId()
     trees.value.push({
       id,
       name: name.trim() || '新建族谱',
       createdAt: new Date().toISOString(),
       dateCalendar: dateCalendar === 'lunar' ? 'lunar' : 'solar',
+      marriagePolicy: normalizeMarriagePolicy(marriagePolicy),
     })
     return id
   }
@@ -39,20 +41,26 @@ export const useTreeListStore = defineStore('tree-list', () => {
   }
 
   /**
-   * 更新族谱设置（名称、日期偏好等）
+   * 更新族谱设置（名称、日期偏好、婚姻制度等）
    */
-  function updateTreeSettings(id, { name, dateCalendar } = {}) {
+  function updateTreeSettings(id, { name, dateCalendar, marriagePolicy } = {}) {
     const t = trees.value.find(t => t.id === id)
     if (!t) return
     if (typeof name === 'string' && name.trim()) t.name = name.trim()
     if (dateCalendar === 'lunar' || dateCalendar === 'solar') {
       t.dateCalendar = dateCalendar
     }
+    if (marriagePolicy) t.marriagePolicy = normalizeMarriagePolicy(marriagePolicy)
   }
 
   /** 当前激活族谱的日期录入偏好 */
   const activeDateCalendar = computed(() =>
     activeTree.value?.dateCalendar === 'lunar' ? 'lunar' : 'solar'
+  )
+
+  /** 当前激活族谱的婚姻制度（旧族谱无此字段时视为允许多段并存） */
+  const activeMarriagePolicy = computed(() =>
+    normalizeMarriagePolicy(activeTree.value?.marriagePolicy)
   )
 
   /**
@@ -81,13 +89,14 @@ export const useTreeListStore = defineStore('tree-list', () => {
   /**
    * 若 id 不存在则添加（用于合并云端族谱列表）
    */
-  function addTreeIfAbsent(id, name, createdAt, { dateCalendar = 'solar' } = {}) {
+  function addTreeIfAbsent(id, name, createdAt, { dateCalendar = 'solar', marriagePolicy } = {}) {
     if (!trees.value.some(t => t.id === id)) {
       trees.value.push({
         id,
         name,
         createdAt,
         dateCalendar: dateCalendar === 'lunar' ? 'lunar' : 'solar',
+        marriagePolicy: normalizeMarriagePolicy(marriagePolicy),
       })
     }
   }
@@ -103,6 +112,7 @@ export const useTreeListStore = defineStore('tree-list', () => {
     activeTreeId,
     activeTree,
     activeDateCalendar,
+    activeMarriagePolicy,
     createTree,
     renameTree,
     updateTreeSettings,

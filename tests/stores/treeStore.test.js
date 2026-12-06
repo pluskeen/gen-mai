@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Gender, RelationType } from "../../src/config/relationTypes.js";
+import { Gender, MarriageKind, RelationType } from "../../src/config/relationTypes.js";
+import { listUnionRelations } from "../../src/domain/unionAttrs.js";
 import { useTreeStore } from "../../src/stores/treeStore.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
 
@@ -158,19 +159,75 @@ describe("treeStore", () => {
       expect(store.relationships).toHaveLength(0);
     });
 
-    it("moveSpouseRelationship 在配偶条目内部上移/下移", () => {
+    it("moveSpouseRelationship 改写本人视角婚序（attrs.orderBy），不影响对方视角", () => {
       const store = useTreeStore();
       const a = store.addMember({ name: "A", gender: Gender.MALE });
-      const s1 = store.addMember({ name: "S1", gender: Gender.FEMALE });
-      const s2 = store.addMember({ name: "S2", gender: Gender.FEMALE });
+      const s1 = store.addMember({ name: "S1", gender: Gender.FEMALE, isSpouseMember: true });
+      const s2 = store.addMember({ name: "S2", gender: Gender.FEMALE, isSpouseMember: true });
       store.addRelationship({ memberId: a.id, relatedId: s1.id, relationType: RelationType.DIVORCED });
       store.addRelationship({ memberId: a.id, relatedId: s2.id, relationType: RelationType.SPOUSE });
 
-      const secondRelId = store.relationships[1].id;
-      store.moveSpouseRelationship(a.id, secondRelId, "up");
+      const [rel1, rel2] = store.relationships;
+      store.moveSpouseRelationship(a.id, rel2.id, "up");
 
-      expect(store.relationships[0].relatedId).toBe(s2.id);
-      expect(store.relationships[1].relatedId).toBe(s1.id);
+      const ordered = listUnionRelations(a.id, store.relationships);
+      expect(ordered.map((r) => r.relatedId)).toEqual([s2.id, s1.id]);
+      expect(store.relationships.find((r) => r.id === rel2.id).attrs.orderBy[String(a.id)]).toBe(1);
+      expect(store.relationships.find((r) => r.id === rel1.id).attrs.orderBy[String(a.id)]).toBe(2);
+      expect(store.relationships.find((r) => r.id === rel2.id).attrs.orderBy[String(s2.id)]).toBe(1);
+      expect(store.consumeActionDesc()).toContain("第1婚");
+    });
+
+    it("addRelationship 为婚姻边补双方婚序与名分", () => {
+      const store = useTreeStore();
+      const a = store.addMember({ name: "A", gender: Gender.MALE });
+      const s1 = store.addMember({ name: "S1", gender: Gender.FEMALE, isSpouseMember: true });
+      const s2 = store.addMember({ name: "S2", gender: Gender.FEMALE, isSpouseMember: true });
+      store.addRelationship({ memberId: a.id, relatedId: s1.id, relationType: RelationType.DIVORCED });
+      store.addRelationship({ memberId: a.id, relatedId: s2.id, relationType: RelationType.SPOUSE });
+
+      const [rel1, rel2] = store.relationships;
+      expect(rel1.attrs).toEqual({
+        orderBy: { [a.id]: 1, [s1.id]: 1 },
+        kind: MarriageKind.PRINCIPAL,
+      });
+      expect(rel2.attrs.orderBy).toEqual({ [a.id]: 2, [s2.id]: 1 });
+      expect(rel2.attrs.kind).toBe(MarriageKind.SUCCESSOR);
+    });
+
+    it("updateRelationship 浅合并 attrs", () => {
+      const store = useTreeStore();
+      const p = store.addMember({ name: "P", gender: Gender.MALE });
+      const c = store.addMember({ name: "C", gender: Gender.MALE });
+      store.addRelationship({ memberId: p.id, relatedId: c.id, relationType: RelationType.SON, attrs: { foo: 1 } });
+      const relId = store.relationships[0].id;
+
+      store.updateRelationship(relId, { attrs: { otherParentId: 42 } });
+
+      expect(store.relationships[0].attrs).toEqual({ foo: 1, otherParentId: 42 });
+    });
+
+    it("loadTree 归一化旧数据：remarried 合并为 spouse，并按认领名单补另一方亲生父母", () => {
+      localStorage.setItem("zu_pu_tree_t1", JSON.stringify({
+        members: [
+          { id: 1, name: "夫", gender: "male" },
+          { id: 2, name: "前妻", gender: "female", isSpouseMember: true, biologicalChildIds: [4] },
+          { id: 3, name: "后妻", gender: "female", isSpouseMember: true, biologicalChildIds: [] },
+          { id: 4, name: "长子", gender: "male" },
+        ],
+        relationships: [
+          { id: 11, memberId: 1, relatedId: 2, relationType: "divorced" },
+          { id: 12, memberId: 1, relatedId: 3, relationType: "remarried" },
+          { id: 13, memberId: 1, relatedId: 4, relationType: "son" },
+        ],
+      }));
+      const store = useTreeStore();
+      store.loadTree("t1");
+
+      const byId = new Map(store.relationships.map((r) => [r.id, r]));
+      expect(byId.get(12).relationType).toBe(RelationType.SPOUSE);
+      expect(byId.get(12).attrs.orderBy["1"]).toBe(2);
+      expect(byId.get(13).attrs.otherParentId).toBe(2);
     });
   });
 

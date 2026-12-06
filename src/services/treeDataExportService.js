@@ -1,10 +1,12 @@
 /**
  * 族谱 JSON 数据导入 / 导出。
  *
- * 导出：{ exportedAt, trees: [{ id, name, dateCalendar, kinshipMode, members, relationships }] }
+ * 导出：{ exportedAt, trees: [{ id, name, dateCalendar, marriagePolicy, kinshipMode, members, relationships }] }
  * 导入冲突策略：skip | overwrite | duplicate（由调用方决策）。
  * members 可含 birthDateLunar / deathDateLunar（农历原文兜底，本地/导出保留）。
+ * relationships 可含 attrs（婚序、名分、另一方亲生父母），旧文件缺失时由加载归一化补齐。
  */
+import { normalizeMarriagePolicy } from '../config/relationTypes'
 
 /**
  * 将指定族谱导出为 JSON 文件并触发下载。
@@ -22,6 +24,7 @@ export function exportTrees(treeIds, treeListStore) {
         id:            meta.id,
         name:          meta.name,
         dateCalendar:  meta.dateCalendar  ?? 'solar',
+        marriagePolicy: normalizeMarriagePolicy(meta.marriagePolicy),
         kinshipMode:   data.kinshipMode   ?? 'default',
         members:       data.members       ?? [],
         relationships: data.relationships ?? [],
@@ -31,6 +34,7 @@ export function exportTrees(treeIds, treeListStore) {
         id: meta.id,
         name: meta.name,
         dateCalendar: meta.dateCalendar ?? 'solar',
+        marriagePolicy: normalizeMarriagePolicy(meta.marriagePolicy),
         kinshipMode: 'default',
         members: [],
         relationships: [],
@@ -69,6 +73,7 @@ export function parseImportFile(jsonText, treeListStore) {
       id:            tree.id ?? null,
       name:          tree.name ?? '导入的族谱',
       dateCalendar:  tree.dateCalendar === 'lunar' ? 'lunar' : 'solar',
+      marriagePolicy: normalizeMarriagePolicy(tree.marriagePolicy),
       kinshipMode:   tree.kinshipMode   ?? 'default',
       members:       tree.members       ?? [],
       relationships: tree.relationships ?? [],
@@ -85,13 +90,15 @@ export function parseImportFile(jsonText, treeListStore) {
 
 /**
  * 将单棵 tree 数据写入本地。
- * @param {object} tree - { id, name, dateCalendar?, kinshipMode, members, relationships }
+ * @param {object} tree - { id, name, dateCalendar?, marriagePolicy?, kinshipMode, members, relationships }
  * @param {{ trees: { id }[], createTree: Function, updateTreeSettings: Function, addTreeIfAbsent: Function }} treeListStore
  * @param {'new'|'overwrite'|'duplicate'} mode
  * @returns {{ id: string, name: string }}
  */
 export function applyImport(tree, treeListStore, mode) {
   const dateCalendar = tree.dateCalendar === 'lunar' ? 'lunar' : 'solar'
+  const marriagePolicy = normalizeMarriagePolicy(tree.marriagePolicy)
+  const settings = { dateCalendar, marriagePolicy }
   const data = JSON.stringify({
     kinshipMode:   tree.kinshipMode,
     members:       tree.members,
@@ -100,12 +107,12 @@ export function applyImport(tree, treeListStore, mode) {
 
   if (mode === 'overwrite') {
     localStorage.setItem(`zu_pu_tree_${tree.id}`, data)
-    treeListStore.updateTreeSettings(tree.id, { name: tree.name, dateCalendar })
+    treeListStore.updateTreeSettings(tree.id, { name: tree.name, ...settings })
     return { id: tree.id, name: tree.name }
   }
 
   if (mode === 'duplicate') {
-    const newId = treeListStore.createTree(`${tree.name}(导入)`, { dateCalendar })
+    const newId = treeListStore.createTree(`${tree.name}(导入)`, settings)
     localStorage.setItem(`zu_pu_tree_${newId}`, data)
     return { id: newId, name: `${tree.name}(导入)` }
   }
@@ -113,13 +120,13 @@ export function applyImport(tree, treeListStore, mode) {
   // mode === 'new'：保留原始 ID
   if (tree.id) {
     // 原始 ID 有效，直接写入并注册到 treeListStore
-    treeListStore.addTreeIfAbsent(tree.id, tree.name, new Date().toISOString(), { dateCalendar })
-    treeListStore.updateTreeSettings(tree.id, { name: tree.name, dateCalendar })
+    treeListStore.addTreeIfAbsent(tree.id, tree.name, new Date().toISOString(), settings)
+    treeListStore.updateTreeSettings(tree.id, { name: tree.name, ...settings })
     localStorage.setItem(`zu_pu_tree_${tree.id}`, data)
     return { id: tree.id, name: tree.name }
   } else {
     // 旧格式文件无 ID，生成新 ID
-    const newId = treeListStore.createTree(tree.name, { dateCalendar })
+    const newId = treeListStore.createTree(tree.name, settings)
     localStorage.setItem(`zu_pu_tree_${newId}`, data)
     return { id: newId, name: tree.name }
   }

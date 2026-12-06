@@ -22,8 +22,8 @@ export const RELATION_TYPE_OPTIONS = Object.freeze([
   { value: RelationType.ADOPTED_SON, label: '领养' },
   { value: RelationType.ADOPTED_DAUGHTER, label: '领养' },
   { value: RelationType.SPOUSE, label: '配偶' },
-  { value: RelationType.REMARRIED, label: '再婚配偶' },
   { value: RelationType.DIVORCED, label: '前配偶' },
+  { value: RelationType.PARTNER, label: '伴侣' },
   { value: RelationType.ELDER_BROTHER, label: '旁系同辈' },
   { value: RelationType.YOUNGER_BROTHER, label: '旁系同辈' },
   { value: RelationType.ELDER_SISTER, label: '旁系同辈' },
@@ -42,8 +42,8 @@ const REVERSE_RELATION_TYPE = Object.freeze({
   [RelationType.ELDER_SISTER]: RelationType.YOUNGER_SISTER,
   [RelationType.YOUNGER_SISTER]: RelationType.ELDER_SISTER,
   [RelationType.SPOUSE]: RelationType.SPOUSE,
-  [RelationType.REMARRIED]: RelationType.REMARRIED,
   [RelationType.DIVORCED]: RelationType.DIVORCED,
+  [RelationType.PARTNER]: RelationType.PARTNER,
 })
 
 const GENERATION_EDGE_TYPES = new Set([

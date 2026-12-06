@@ -94,6 +94,7 @@ import { useRoute } from 'vue-router'
 import FamilyTree from '../components/FamilyTree.vue'
 import StatsPanel from '../components/panels/StatsPanel.vue'
 import ZoomControls from '../components/controls/ZoomControls.vue'
+import { normalizeUnionData } from '../domain/unionAttrs'
 import { getTreeByShareToken } from '../services/syncService'
 import { useTreeStore } from '../stores/treeStore'
 import { useViewSchemeStore } from '../stores/viewSchemeStore'
@@ -114,7 +115,7 @@ const passwordError = ref('')
 
 const treeZoom = computed(() => familyTreeRef.value?.currentZoom ?? 1)
 
-const FIELD_NAMES = { phones: '手机号', birthDate: '出生日期', deathDate: '去世日期', avatar: '头像', notes: '备注' }
+const FIELD_NAMES = { phones: '手机号', birthDate: '出生日期', deathDate: '去世日期', avatar: '头像', notes: '备注', birthStatus: '出身' }
 const maskedLabel = computed(() =>
   '已隐藏：' + hiddenFields.value.map(f => FIELD_NAMES[f] ?? f).join('、')
 )
@@ -126,7 +127,7 @@ async function loadSharedTree() {
     treeName.value      = data.name
     hiddenFields.value  = data.hiddenFields ?? []
     members.value       = data.members
-    relationships.value = data.relationships
+    relationships.value = normalizeUnionData(data.members, data.relationships).relationships
     treeStore.setKinshipMode(data.kinshipMode ?? 'default')
     state.value         = 'ready'
     passwordError.value = ''

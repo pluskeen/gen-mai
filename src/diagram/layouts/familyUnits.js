@@ -3,6 +3,7 @@ import {
   PARENT_FIRST_TYPES,
   SPOUSE_TYPES,
 } from "../../config/relationTypes";
+import { listUnionRelations } from "../../domain/unionAttrs";
 
 function buildRawUnits(members, relationships) {
   const assigned = new Set();
@@ -10,11 +11,7 @@ function buildRawUnits(members, relationships) {
 
   for (const m of members) {
     if (assigned.has(m.id)) continue;
-    const spRels = relationships.filter(
-      (r) =>
-        SPOUSE_TYPES.has(r.relationType) &&
-        (r.memberId === m.id || r.relatedId === m.id),
-    );
+    const spRels = listUnionRelations(m.id, relationships, SPOUSE_TYPES);
     const allSpouseEntries = [];
     for (const r of spRels) {
       const oid = r.memberId === m.id ? r.relatedId : r.memberId;

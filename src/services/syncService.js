@@ -15,6 +15,7 @@
  *   拉取 tree / members / relationships，转换为本地格式返回
  */
 
+import { normalizeMarriagePolicy } from '../config/relationTypes'
 import { supabase } from './supabaseClient'
 
 // ── 本地 → DB 行 ────────────────────────────────────────────
@@ -73,6 +74,7 @@ function relToRow(r, treeId, userId) {
     member_id:     r.memberId,
     related_id:    r.relatedId,
     relation_type: r.relationType,
+    attrs:         r.attrs ?? {},
     created_at:    r.createdAt,
   }
 }
@@ -83,6 +85,7 @@ function rowToRel(row) {
     memberId:     row.member_id,
     relatedId:    row.related_id,
     relationType: row.relation_type,
+    attrs:        row.attrs ?? {},
     createdAt:    row.created_at,
   }
 }
@@ -102,7 +105,7 @@ export class SyncConflictError extends Error {
  * @param {string} treeId - 族谱 ID（与本地 treeListStore 一致）
  * @param {string} userId - auth.uid()
  * @param {string} treeName - 族谱名称
- * @param {{ members: any[], relationships: any[], kinshipMode: string, dateCalendar?: string }} familyData
+ * @param {{ members: any[], relationships: any[], kinshipMode: string, dateCalendar?: string, marriagePolicy?: string }} familyData
  * @param {string|null} expectedCloudTs - 乐观锁基准：仅当云端 trees.updated_at 仍等于此值才允许推送；
  *   传 null 表示跳过检测（强制推送，或本地从未同步过此族谱）。
  * @returns {{ updatedAt: string }} 本次写入云端的 updated_at，供调用方记录为新的本地基准时间戳
@@ -110,6 +113,7 @@ export class SyncConflictError extends Error {
 export async function pushTree(treeId, userId, treeName, familyData, expectedCloudTs = null) {
   const { members, relationships } = familyData
   const dateCalendar = normalizeDateCalendar(familyData.dateCalendar)
+  const marriagePolicy = normalizeMarriagePolicy(familyData.marriagePolicy)
   const updatedAt = new Date().toISOString()
 
   // 1. 更新/创建 tree 元数据。expectedCloudTs 存在时用条件更新做原子乐观锁校验，
@@ -122,9 +126,10 @@ export async function pushTree(treeId, userId, treeName, familyData, expectedClo
       .update({
         user_id:       userId,
         name:          treeName,
-        kinship_mode:  familyData.kinshipMode ?? 'default',
-        date_calendar: dateCalendar,
-        updated_at:    updatedAt,
+        kinship_mode:    familyData.kinshipMode ?? 'default',
+        date_calendar:   dateCalendar,
+        marriage_policy: marriagePolicy,
+        updated_at:      updatedAt,
       })
       .eq('id', treeId)
       .eq('updated_at', expectedCloudTs)
@@ -137,9 +142,10 @@ export async function pushTree(treeId, userId, treeName, familyData, expectedClo
       id:            treeId,
       user_id:       userId,
       name:          treeName,
-      kinship_mode:  familyData.kinshipMode ?? 'default',
-      date_calendar: dateCalendar,
-      updated_at:    updatedAt,
+      kinship_mode:    familyData.kinshipMode ?? 'default',
+      date_calendar:   dateCalendar,
+      marriage_policy: marriagePolicy,
+      updated_at:      updatedAt,
     }).select('id, updated_at')
     if (treeErr) throw treeErr
     if (data?.[0]?.updated_at) savedUpdatedAt = data[0].updated_at
@@ -194,7 +200,7 @@ export async function pushTree(treeId, userId, treeName, familyData, expectedClo
 
 /**
  * 从 Supabase 拉取族谱数据，返回本地格式。
- * @returns {{ name: string, kinshipMode: string, dateCalendar: string, members: any[], relationships: any[], updatedAt: string }}
+ * @returns {{ name: string, kinshipMode: string, dateCalendar: string, marriagePolicy: string, members: any[], relationships: any[], updatedAt: string }}
  */
 export async function pullTree(treeId) {
   const [treeRes, membersRes, relsRes] = await Promise.all([
@@ -209,6 +215,7 @@ export async function pullTree(treeId) {
     name:          treeRes.data.name,
     kinshipMode:   treeRes.data.kinship_mode ?? 'default',
     dateCalendar:  normalizeDateCalendar(treeRes.data.date_calendar),
+    marriagePolicy: normalizeMarriagePolicy(treeRes.data.marriage_policy),
     updatedAt:     treeRes.data.updated_at,
     members:       (membersRes.data ?? []).map(rowToMember),
     relationships: (relsRes.data  ?? []).map(rowToRel),
@@ -218,12 +225,12 @@ export async function pullTree(treeId) {
 // ── 获取用户所有云端族谱列表 ──────────────────────────────────
 
 /**
- * @returns {{ id, name, created_at, updated_at, date_calendar }[]}
+ * @returns {{ id, name, created_at, updated_at, date_calendar, marriage_policy }[]}
  */
 export async function fetchCloudTrees(userId) {
   const { data, error } = await supabase
     .from('trees')
-    .select('id, name, created_at, updated_at, date_calendar')
+    .select('id, name, created_at, updated_at, date_calendar, marriage_policy')
     .eq('user_id', userId)
     .order('created_at')
   if (error) throw error
@@ -231,17 +238,18 @@ export async function fetchCloudTrees(userId) {
 }
 
 /**
- * 仅更新族谱元数据（名称 / 日期偏好），不触碰 members / relationships。
+ * 仅更新族谱元数据（名称 / 日期偏好 / 婚姻制度），不触碰 members / relationships。
  * 用于设置弹框保存，避免用可能不完整的本地成员数据整树覆盖云端。
  * @returns {{ updatedAt: string }}
  */
-export async function updateTreeMeta(treeId, { name, dateCalendar }) {
+export async function updateTreeMeta(treeId, { name, dateCalendar, marriagePolicy }) {
   const updatedAt = new Date().toISOString()
   const patch = { updated_at: updatedAt }
   if (typeof name === 'string' && name.trim()) patch.name = name.trim()
   if (dateCalendar === 'lunar' || dateCalendar === 'solar') {
     patch.date_calendar = dateCalendar
   }
+  if (marriagePolicy) patch.marriage_policy = normalizeMarriagePolicy(marriagePolicy)
   const { data, error } = await supabase
     .from('trees')
     .update(patch)
@@ -408,6 +416,7 @@ export async function getTreeByShareToken(token, password = '') {
     name:          payload.name,
     kinshipMode:   payload.kinshipMode ?? 'default',
     dateCalendar:  normalizeDateCalendar(payload.dateCalendar),
+    marriagePolicy: normalizeMarriagePolicy(payload.marriagePolicy),
     hiddenFields:  payload.hiddenFields ?? [],
     members:       payload.members,
     relationships: payload.relationships,

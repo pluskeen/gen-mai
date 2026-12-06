@@ -71,6 +71,7 @@
             <el-checkbox v-model="newHiddenFields" value="deathDate">去世日期</el-checkbox>
             <el-checkbox v-model="newHiddenFields" value="avatar">头像</el-checkbox>
             <el-checkbox v-model="newHiddenFields" value="notes">备注</el-checkbox>
+            <el-checkbox v-model="newHiddenFields" value="birthStatus">出身（嫡庶 / 非婚生）</el-checkbox>
           </div>
         </div>
         <div class="share-config-row">
@@ -110,7 +111,8 @@ const emit = defineEmits(['update:modelValue'])
 
 const shareInfo       = ref(null)   // { token, expiresAt, hiddenFields } | null
 const newExpiresIn    = ref(30)     // null | 7 | 30 | 90；默认 30 天
-const newHiddenFields = ref(['phones']) // 默认隐藏手机号
+const DEFAULT_HIDDEN_FIELDS = ['phones', 'birthStatus']
+const newHiddenFields = ref([...DEFAULT_HIDDEN_FIELDS])
 const newPassword     = ref('')
 const shareLoading    = ref(false)
 const shareGenerating = ref(false)
@@ -129,7 +131,7 @@ const shareExpiryLabel = computed(() => {
 })
 
 const shareHiddenLabel = computed(() => {
-  const MAP = { phones: '手机号', birthDate: '出生日期', deathDate: '去世日期', avatar: '头像', notes: '备注' }
+  const MAP = { phones: '手机号', birthDate: '出生日期', deathDate: '去世日期', avatar: '头像', notes: '备注', birthStatus: '出身' }
   return (shareInfo.value?.hiddenFields ?? []).map(f => MAP[f] ?? f).join('、')
 })
 
@@ -142,7 +144,7 @@ watch(() => props.modelValue, async visible => {
   if (!visible) return
   shareInfo.value       = null
   newExpiresIn.value    = 30
-  newHiddenFields.value = ['phones']
+  newHiddenFields.value = [...DEFAULT_HIDDEN_FIELDS]
   newPassword.value     = ''
   shareLoading.value    = true
   try {

@@ -135,6 +135,29 @@ describe("syncService", () => {
       expect(deleteCall.args[1]).toEqual([10]);
     });
 
+    it("relationships 携带 attrs、trees 携带 marriage_policy 推送", async () => {
+      await pushTree(
+        "t1",
+        "u1",
+        "族谱",
+        {
+          members: [{ id: 1, name: "A", gender: "male" }, { id: 2, name: "B", gender: "female" }],
+          relationships: [
+            { id: 10, memberId: 1, relatedId: 2, relationType: "spouse", attrs: { orderBy: { 1: 1, 2: 1 } } },
+            { id: 11, memberId: 2, relatedId: 1, relationType: "partner" },
+          ],
+          kinshipMode: "default",
+          marriagePolicy: "monogamy",
+        },
+        null
+      );
+
+      const relUpsert = mock.calls.find((c) => c.table === "relationships" && c.name === "upsert");
+      expect(relUpsert.args[0].map((r) => r.attrs)).toEqual([{ orderBy: { 1: 1, 2: 1 } }, {}]);
+      const treeUpsert = mock.calls.find((c) => c.table === "trees" && c.name === "upsert");
+      expect(treeUpsert.args[0].marriage_policy).toBe("monogamy");
+    });
+
     it("members 为空数组时跳过 upsert，但仍清理云端多余成员", async () => {
       mock.setResponse("members", "select", { data: [{ id: 1 }], error: null });
 

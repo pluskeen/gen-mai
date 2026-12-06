@@ -268,7 +268,7 @@ function buildSampleData(generations, targetCount) {
                 customName: makeSpouseName(Gender.FEMALE, gen, fatherSurname),
                 isSpouseMember: true,
               })
-              addRel(childId, rmWifeId, RelationType.REMARRIED)
+              addRel(childId, rmWifeId, RelationType.SPOUSE)
               nextPairs.push({ fatherId: childId, motherId: rmWifeId, fatherBirth: childBirth, fatherSurname })
             } else {
               nextPairs.push({ fatherId: childId, motherId: null, fatherBirth: childBirth, fatherSurname })
@@ -295,7 +295,7 @@ function buildSampleData(generations, targetCount) {
               const rmHusbBirth = childBirth + randInt(-3, 5)
               const rmHusbSurname = rand([...SURNAMES, ...FEMALE_SURNAMES].filter(s => s !== fatherSurname))
               const rmHusbId = makeMember(Gender.MALE, gen, rmHusbBirth, { customSurname: rmHusbSurname, isSpouseMember: true })
-              addRel(childId, rmHusbId, RelationType.REMARRIED)
+              addRel(childId, rmHusbId, RelationType.SPOUSE)
               activeHusbId = rmHusbId
               activeHusbSurname = rmHusbSurname
             }

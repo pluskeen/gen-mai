@@ -296,23 +296,28 @@ function onSave() {
     const isAdopted = String(choice).startsWith("adopted_");
     const targetType = relationTypeForChild(child.gender, isAdopted);
 
-    const rel = treeStore.relationships.find(
-      (r) => r.id === child.relationId,
-    );
-    if (rel && rel.relationType !== targetType) {
-      treeStore.updateRelationship(rel.id, { relationType: targetType });
-    }
-
+    let spouseId = null;
     if (
       String(choice).startsWith("born_with_") ||
       String(choice).startsWith("adopted_with_")
     ) {
-      const spouseId = Number(String(choice).split("_").pop());
-      if (!Number.isNaN(spouseId)) {
+      const parsed = Number(String(choice).split("_").pop());
+      if (!Number.isNaN(parsed)) {
+        spouseId = parsed;
         if (!claimsBySpouseId.has(spouseId))
           claimsBySpouseId.set(spouseId, new Set());
         claimsBySpouseId.get(spouseId).add(child.id);
       }
+    }
+
+    const rel = treeStore.relationships.find(
+      (r) => r.id === child.relationId,
+    );
+    if (rel && (rel.relationType !== targetType || rel.attrs?.otherParentId !== spouseId)) {
+      treeStore.updateRelationship(rel.id, {
+        relationType: targetType,
+        attrs: { otherParentId: spouseId },
+      });
     }
 
     for (const partner of child.optionPartners ?? []) {

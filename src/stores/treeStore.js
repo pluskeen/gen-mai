@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { Gender, PARENT_FIRST_TYPES, SIBLING_TYPES, SPOUSE_TYPES } from '../config/relationTypes'
+import { Gender, PARENT_FIRST_TYPES, SIBLING_TYPES, UNION_TYPES } from '../config/relationTypes'
 import { memberName, relationSentence, relationTypeLabel } from '../utils/relationLabels'
 import { coerceRelationTypeByGender } from '../utils/relationGenderSync'
 import { listParentIds, repairAllSiblingTreeLinks, syncSiblingOntoParents } from '../domain/siblingTreeLink'
+import { attrsOf, listUnionRelations, normalizeUnionData, partnerIdOf, withUnionDefaults } from '../domain/unionAttrs'
 
 // members/relationships 的 id 在 Supabase 中是 bigint，需保持数字类型（不能用 crypto.randomUUID()）。
 // 用单调递增序列代替裸 Date.now()，避免同一毫秒内批量创建（如循环建立多条兄弟关系）产生重复 id。
@@ -187,17 +188,18 @@ export const useTreeStore = defineStore('tree', () => {
       memberId: parentId,
       relatedId: childId,
       relationType,
+      attrs: {},
       createdAt: new Date().toISOString(),
     })
   }
 
   /** 新增一条成员间关系；直接同辈边会自动挂到已有父母下，保证进入族谱树 */
   function addRelationship(relationData) {
-    const next = {
+    const next = withUnionDefaults({
       id: nextId(),
       ...relationData,
       createdAt: new Date().toISOString()
-    }
+    }, relationships.value, memberMap.value)
     relationships.value.push(next)
     lastActionDesc.value = `新增关系：${relationSentence(memberMap.value, next)}`
 
@@ -226,12 +228,13 @@ export const useTreeStore = defineStore('tree', () => {
     relationships.value = relationships.value.filter(r => r.id !== id)
   }
 
-  /** 更新一条关系的字段（如关系类型） */
+  /** 更新一条关系的字段（如关系类型）；data.attrs 与原 attrs 浅合并 */
   function updateRelationship(id, data) {
     const idx = relationships.value.findIndex(r => r.id === id)
     if (idx !== -1) {
       const prev = relationships.value[idx]
       const next = { ...prev, ...data }
+      if (data.attrs) next.attrs = { ...attrsOf(prev), ...data.attrs }
       relationships.value[idx] = next
       if (prev.relationType !== next.relationType) {
         lastActionDesc.value = `修改关系：${relationSentence(memberMap.value, prev)} -> 【${relationTypeLabel(next.relationType)}】`
@@ -241,23 +244,33 @@ export const useTreeStore = defineStore('tree', () => {
     }
   }
 
-  // 对某成员的配偶关系，在配偶条目内部上移/下移
+  /** 调整某成员视角的婚序（写入 attrs.orderBy，并按新顺序重排为 1..n） */
   function moveSpouseRelationship(memberId, relId, direction) {
-    const rels = relationships.value
-    const indices = rels.reduce((acc, r, i) => {
-      if (SPOUSE_TYPES.has(r.relationType) && (r.memberId === memberId || r.relatedId === memberId))
-        acc.push(i)
-      return acc
-    }, [])
-    const pos = indices.findIndex(i => rels[i].id === relId)
+    const ordered = listUnionRelations(memberId, relationships.value, UNION_TYPES)
+    const pos = ordered.findIndex(r => r.id === relId)
     if (pos === -1) return
     const targetPos = direction === 'up' ? pos - 1 : pos + 1
-    if (targetPos < 0 || targetPos >= indices.length) return
-    ;[rels[indices[pos]], rels[indices[targetPos]]] = [rels[indices[targetPos]], rels[indices[pos]]]
+    if (targetPos < 0 || targetPos >= ordered.length) return
+    ;[ordered[pos], ordered[targetPos]] = [ordered[targetPos], ordered[pos]]
 
-    const moved = rels[indices[targetPos]]
-    const otherId = moved.memberId === memberId ? moved.relatedId : moved.memberId
+    const key = String(memberId)
+    const orderById = new Map(ordered.map((r, i) => [r.id, i + 1]))
+    relationships.value = relationships.value.map(r => {
+      if (!orderById.has(r.id)) return r
+      const attrs = attrsOf(r)
+      if (attrs.orderBy?.[key] === orderById.get(r.id)) return r
+      return { ...r, attrs: { ...attrs, orderBy: { ...(attrs.orderBy ?? {}), [key]: orderById.get(r.id) } } }
+    })
+
+    const otherId = partnerIdOf(ordered[targetPos], memberId)
     lastActionDesc.value = `调整婚姻顺序：将【${memberName(memberMap.value, otherId)}】${direction === 'up' ? '上移' : '下移'}为第${targetPos + 1}婚`
+  }
+
+  /** 旧数据归一化（remarried、婚序、名分、另一方亲生父母），有变化时替换关系数组 */
+  function normalizeUnions() {
+    const { relationships: next, changed } = normalizeUnionData(members.value, relationships.value)
+    if (changed) relationships.value = next
+    return changed
   }
 
   /** 设为当前选中成员（作为称呼计算与高亮的基准点） */
@@ -288,6 +301,7 @@ export const useTreeStore = defineStore('tree', () => {
     members.value = [...members.value, ...newMembers]
     relationships.value = [...relationships.value, ...newRelationships]
     repairSiblingTreeLinks()
+    normalizeUnions()
   }
 
   // ── 多族谱支持 ──────────────────────────────────────────────
@@ -302,6 +316,7 @@ export const useTreeStore = defineStore('tree', () => {
         recycleBin.value    = data.recycleBin    ?? []
         kinshipMode.value   = data.kinshipMode   ?? 'default'
         repairSiblingTreeLinks()
+        normalizeUnions()
       } catch {
         members.value = []; relationships.value = []; recycleBin.value = []
         kinshipMode.value = 'default'
@@ -350,6 +365,7 @@ export const useTreeStore = defineStore('tree', () => {
     saveTree,
     consumeActionDesc,
     repairSiblingTreeLinks,
+    normalizeUnions,
     listParentIdsFor: (memberId) => listParentIds(memberId, relationships.value, memberMap.value),
   }
 })

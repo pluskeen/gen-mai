@@ -25,6 +25,9 @@ CREATE TABLE public.trees (
   kinship_mode            text        NOT NULL DEFAULT 'default',
   date_calendar           text        NOT NULL DEFAULT 'solar'
                           CHECK (date_calendar IN ('solar', 'lunar')),
+  marriage_policy         text        NOT NULL DEFAULT 'plural'
+                          CONSTRAINT trees_marriage_policy_check
+                          CHECK (marriage_policy IN ('plural', 'monogamy')),
   -- 只读分享（由 Edge Function share-tree 消费；前端经 RLS 仅所有者可改）
   share_token             text        UNIQUE,
   share_expires_at        timestamptz,
@@ -40,6 +43,7 @@ CREATE TABLE public.trees (
 
 COMMENT ON COLUMN public.trees.kinship_mode IS '称呼显示模式';
 COMMENT ON COLUMN public.trees.date_calendar IS '族谱日期显示/输入偏好：solar=公历，lunar=农历';
+COMMENT ON COLUMN public.trees.marriage_policy IS '婚姻制度：plural=允许多段并存，monogamy=严格一夫一妻';
 COMMENT ON COLUMN public.trees.share_token IS '只读分享 token；NULL 表示未开启分享';
 COMMENT ON COLUMN public.trees.share_expires_at IS '分享过期时间；NULL 表示永久';
 COMMENT ON COLUMN public.trees.hidden_fields IS '分享时隐藏字段，如 phones/birthDate/notes';
@@ -95,8 +99,13 @@ CREATE TABLE public.relationships (
   member_id     bigint      NOT NULL REFERENCES public.members(id) ON DELETE CASCADE,
   related_id    bigint      NOT NULL REFERENCES public.members(id) ON DELETE CASCADE,
   relation_type text        NOT NULL,
+  attrs         jsonb       NOT NULL DEFAULT '{}'
+                CONSTRAINT relationships_attrs_object_check
+                CHECK (jsonb_typeof(attrs) = 'object'),
   created_at    timestamptz NOT NULL DEFAULT now()
 );
+
+COMMENT ON COLUMN public.relationships.attrs IS '关系附加属性：婚姻边存名分/婚序/起止，亲子边存另一方亲生父母/婚生性';
 
 CREATE INDEX relationships_tree_id_idx ON public.relationships (tree_id);
 CREATE INDEX relationships_user_id_idx ON public.relationships (user_id);
@@ -156,6 +165,7 @@ BEGIN
   content_changed :=
        OLD.name IS DISTINCT FROM NEW.name
     OR OLD.kinship_mode IS DISTINCT FROM NEW.kinship_mode
+    OR OLD.marriage_policy IS DISTINCT FROM NEW.marriage_policy
     OR OLD.user_id IS DISTINCT FROM NEW.user_id
     OR NEW.updated_at IS DISTINCT FROM OLD.updated_at;
 

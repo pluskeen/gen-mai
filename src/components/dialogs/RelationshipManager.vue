@@ -95,7 +95,6 @@
             <el-option-group v-if="!isSpouseMember" label="配偶">
               <el-option label="配偶" :value="RelationType.SPOUSE" />
               <el-option label="前配偶" :value="RelationType.DIVORCED" />
-              <el-option label="再婚配偶" :value="RelationType.REMARRIED" />
             </el-option-group>
           </el-select>
         </el-form-item>
@@ -140,6 +139,7 @@ import { Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { computed, ref } from 'vue'
 import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, Gender, RELATION_TYPE_LABEL, RelationType, SIBLING_TYPES, SPOUSE_TYPES } from '../../config/relationTypes'
+import { listUnionRelations } from '../../domain/unionAttrs'
 import { useTreeStore } from '../../stores/treeStore'
 import { isSpousePerspective } from '../../utils/kinship/perspectiveResolver.js'
 import { formatDateWithLunar } from '../../utils/lunarDate'
@@ -165,13 +165,10 @@ function memberLabel(m) {
   return `${m.name} (${gender}${birth})`
 }
 
-// 当前成员的配偶关系，按 relationships 数组顺序
+// 当前成员的配偶关系，按其视角婚序
 const spouseRelations = computed(() => {
   if (!props.member) return []
-  return treeStore.relationships.filter(
-    r => SPOUSE_TYPES.has(r.relationType) &&
-         (r.memberId === props.member.id || r.relatedId === props.member.id)
-  )
+  return listUnionRelations(props.member.id, treeStore.relationships, SPOUSE_TYPES)
 })
 
 function moveRel(relId, direction) {

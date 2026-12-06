@@ -104,12 +104,15 @@ function toShareMember(row: any, hiddenFields: string[], birthRankMap: Map<strin
   };
 }
 
-function toShareRelationship(row: any) {
+function toShareRelationship(row: any, hiddenFields: string[]) {
+  const attrs = row.attrs && typeof row.attrs === "object" ? { ...row.attrs } : {};
+  if (hiddenFields.includes("birthStatus")) delete attrs.legitimacy;
   return {
     id: row.id,
     memberId: row.member_id,
     relatedId: row.related_id,
     relationType: row.relation_type,
+    attrs,
     createdAt: row.created_at,
   };
 }
@@ -138,7 +141,7 @@ Deno.serve(async (req) => {
 
     const { data: tree, error: treeErr } = await supabaseAdmin
       .from("trees")
-      .select("id, name, kinship_mode, date_calendar, share_expires_at, hidden_fields, share_password_hash, share_failed_attempts, share_blocked_until, share_access_count")
+      .select("id, name, kinship_mode, date_calendar, marriage_policy, share_expires_at, hidden_fields, share_password_hash, share_failed_attempts, share_blocked_until, share_access_count")
       .eq("share_token", token)
       .maybeSingle();
 
@@ -206,7 +209,7 @@ Deno.serve(async (req) => {
         .eq("tree_id", tree.id),
       supabaseAdmin
         .from("relationships")
-        .select("id, member_id, related_id, relation_type, created_at")
+        .select("id, member_id, related_id, relation_type, attrs, created_at")
         .eq("tree_id", tree.id),
     ]);
 
@@ -222,9 +225,10 @@ Deno.serve(async (req) => {
       name: tree.name,
       kinshipMode: tree.kinship_mode ?? "default",
       dateCalendar: tree.date_calendar === "lunar" ? "lunar" : "solar",
+      marriagePolicy: tree.marriage_policy === "monogamy" ? "monogamy" : "plural",
       hiddenFields,
       members: memberRows.map((row) => toShareMember(row, hiddenFields, birthRankMap)),
-      relationships: (relationshipsRes.data ?? []).map(toShareRelationship),
+      relationships: (relationshipsRes.data ?? []).map((row) => toShareRelationship(row, hiddenFields)),
     });
   } catch (err) {
     return errorResponse(500, "INTERNAL_ERROR", err?.message ?? "Unknown error");

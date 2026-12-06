@@ -1,5 +1,6 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { watch } from 'vue'
+import { normalizeMarriagePolicy } from '../config/relationTypes'
 import { pushSnapshot } from '../services/historyService'
 import { fetchCloudTrees, getCloudUpdatedAt, getLocalCloudTs, pullTree, pushTree, setLocalCloudTs, SyncConflictError, updateTreeMeta } from '../services/syncService'
 import { useAuthStore } from '../stores/authStore'
@@ -22,15 +23,20 @@ export function useCloudSync({ onTreeChanged } = {}) {
     return tree?.dateCalendar === 'lunar' ? 'lunar' : 'solar'
   }
 
-  /** 从 localStorage 读出族谱 payload，并补上 trees 表需要的 dateCalendar */
+  function marriagePolicyOf(treeId) {
+    return normalizeMarriagePolicy(treeListStore.trees.find(t => t.id === treeId)?.marriagePolicy)
+  }
+
+  /** 从 localStorage 读出族谱 payload，并补上 trees 表需要的 dateCalendar / marriagePolicy */
   function readFamilyData(treeId) {
     const raw = localStorage.getItem(`zu_pu_tree_${treeId}`)
     const fd = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
     return {
-      members:       fd.members ?? [],
-      relationships: fd.relationships ?? [],
-      kinshipMode:   fd.kinshipMode ?? 'default',
-      dateCalendar:  dateCalendarOf(treeId),
+      members:        fd.members ?? [],
+      relationships:  fd.relationships ?? [],
+      kinshipMode:    fd.kinshipMode ?? 'default',
+      dateCalendar:   dateCalendarOf(treeId),
+      marriagePolicy: marriagePolicyOf(treeId),
     }
   }
 
@@ -43,6 +49,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
     treeListStore.updateTreeSettings(treeId, {
       name: data.name,
       dateCalendar: data.dateCalendar === 'lunar' ? 'lunar' : 'solar',
+      marriagePolicy: data.marriagePolicy,
     })
     setLocalCloudTs(treeId, data.updatedAt)
   }
@@ -63,6 +70,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
         relationships: treeStore.relationships,
         kinshipMode:   treeStore.kinshipMode,
         dateCalendar:  dateCalendarOf(treeId),
+        marriagePolicy: marriagePolicyOf(treeId),
       }, force ? null : localTs)
       setLocalCloudTs(treeId, updatedAt)
       authStore.setSyncSuccess()
@@ -223,6 +231,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
           if (localIds.has(ct.id)) continue
           treeListStore.addTreeIfAbsent(ct.id, ct.name, ct.created_at, {
             dateCalendar: ct.date_calendar === 'lunar' ? 'lunar' : 'solar',
+            marriagePolicy: ct.marriage_policy,
           })
           try {
             const data = await pullTree(ct.id)
@@ -236,19 +245,22 @@ export function useCloudSync({ onTreeChanged } = {}) {
           const localTs = getLocalCloudTs(ct.id)
           const treeName = treeListStore.trees.find(t => t.id === ct.id)?.name ?? ct.name
 
-          // 时间戳已对齐：若本地日期偏好与云端不同，只补推元数据（迁移后云端默认 solar）
+          // 时间戳已对齐：若本地日期偏好/婚姻制度与云端不同，只补推元数据（迁移后云端为列默认值）
           if (localTs && !(new Date(ct.updated_at) > new Date(localTs))) {
             const localCal = dateCalendarOf(ct.id)
             const cloudCal = ct.date_calendar === 'lunar' ? 'lunar' : 'solar'
-            if (localCal !== cloudCal) {
+            const localPolicy = marriagePolicyOf(ct.id)
+            const cloudPolicy = normalizeMarriagePolicy(ct.marriage_policy)
+            if (localCal !== cloudCal || localPolicy !== cloudPolicy) {
               try {
                 const { updatedAt } = await updateTreeMeta(ct.id, {
                   name: treeName,
                   dateCalendar: localCal,
+                  marriagePolicy: localPolicy,
                 })
                 setLocalCloudTs(ct.id, updatedAt)
               } catch (e) {
-                console.warn('[login sync] align date_calendar', ct.id, e)
+                console.warn('[login sync] align tree meta', ct.id, e)
               }
             }
             continue
