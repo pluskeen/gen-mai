@@ -81,7 +81,19 @@ export function checkRelationRules(ctx, members, relationships) {
 
     if ('otherParentId' in attrs) {
       const other = attrs.otherParentId
-      if (other != null && !partners.has(other)) {
+      if (other != null && !memberMap.has(other)) {
+        pushIssue({
+          code: 'W5',
+          severity: 'warning',
+          category: 'relationship',
+          memberId: pc.childId,
+          relatedMemberId: pc.parentId,
+          relationId: r.id,
+          message: `「${memberName(pc.childId)}」记录的另一方父/母已不存在（可能已被删除）`,
+          detail: '另一方成员被删除后，子女归属仍指向该成员；从回收站恢复后会自动生效。',
+          suggestion: '请从回收站恢复该成员，或在「子女归属」中重新选择另一方 / 标为不详。',
+        })
+      } else if (other != null && !partners.has(other)) {
         pushIssue({
           code: 'W5',
           severity: 'warning',

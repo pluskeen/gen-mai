@@ -11,7 +11,9 @@
  *
  * PathObject 格式（供 resultCorrector 消费）：
  * {
- *   _isStepChild:         boolean,       // 外来配偶视角下未认领的配偶直接子女
+ *   _isStepChild:         boolean,       // 旧数据（无 otherParentId）下，外来配偶未认领的配偶直接子女
+ *   _titleOverride:       string[]|null, // 直接给定的称谓（嫡母/庶母/继母/继父/庶子/继子/伴侣等），跳过 relationship.js
+ *   _tags:                {text, sensitive}[], // 附加标签（名分、同夫等），由 index.js 汇总到 UIResult.tags
  *   pathType:             string,        // 'self'|'spouse'|'child'|'descendant'|'parent'|'ancestor'|
  *                                        //   'sibling'|'peer-of-anchor'|'descendant-of-anchor'|
  *                                        //   'in-law'|'ex-in-law'
@@ -27,7 +29,8 @@
  *
  * baseId 类型判断（主线 vs 外来配偶）：
  *   childMemberIds.has(baseId) || childrenByParentId.has(baseId) → 主线成员，从 baseId 走血亲 BFS
- *   否则 + 有存续配偶           → 外来配偶，以存续配偶为 BFS 起点，路径加配偶前缀
+ *   否则 + 有存续配偶           → 外来配偶，依次以每位存续配偶为 BFS 起点（一妻多夫时每位丈夫都走），
+ *                                 路径加配偶前缀；亲子边写明为己出的子女先登记
  *   否则 + 无存续配偶           → 外来配偶（无存续），只走自己的子女及后代
  *
  * childMemberIds：在图谱中有"作为子女"记录的成员 id 集合。

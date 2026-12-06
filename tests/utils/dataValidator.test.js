@@ -93,6 +93,16 @@ describe("婚姻制度相关校验", () => {
     expect(validateFamilyData(members, rels).warnings.some((w) => w.code === "W5")).toBe(true);
   });
 
+  it("另一方成员已被删除：W5 提示「已不存在」而非显示成员 id", () => {
+    const rels = [
+      { id: "r1", memberId: "h", relatedId: "w1", relationType: "spouse" },
+      { id: "r3", memberId: "h", relatedId: "c1", relationType: "son", attrs: { otherParentId: "gone" } },
+    ];
+    const w5 = validateFamilyData(members, rels).warnings.filter((w) => w.code === "W5");
+    expect(w5).toHaveLength(1);
+    expect(w5[0].message).toContain("已不存在");
+  });
+
   it("非婚伴侣可作为另一方且不触发 W5", () => {
     const rels = [
       { id: "r1", memberId: "h", relatedId: "w1", relationType: "partner" },

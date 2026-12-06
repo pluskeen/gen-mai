@@ -76,7 +76,7 @@ CREATE TABLE public.members (
   phones                jsonb       NOT NULL DEFAULT '[]',
   notes                 text,
   is_spouse_member      boolean     NOT NULL DEFAULT false,
-  biological_child_ids  jsonb       NOT NULL DEFAULT '[]',
+  biological_child_ids  jsonb       NOT NULL DEFAULT '[]',  -- 已弃用：仅兼容旧数据，客户端改用 relationships.attrs.otherParentId
   created_at            timestamptz NOT NULL DEFAULT now(),
   updated_at            timestamptz NOT NULL DEFAULT now()
 );
