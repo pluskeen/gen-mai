@@ -59,7 +59,11 @@
     <div v-else-if="card.isCurrent" class="ft-card-kinship">本人</div>
     <!-- 角标：精简模式隐藏婚次，保留本人印 / 领 / 故 -->
     <div v-if="card.isCurrent" class="ft-seal" title="本人">本</div>
-    <div v-if="card.spouseBadge && chrome !== 'minimal'" class="ft-badge ft-badge-marriage">{{ card.spouseBadge }}</div>
+    <div
+      v-if="card.spouseBadge && chrome !== 'minimal'"
+      class="ft-badge ft-badge-marriage"
+      :class="{ 'ft-badge-partner': card.isPartner }"
+    >{{ card.spouseBadge }}</div>
     <div v-if="card.isAdopted" class="ft-badge ft-badge-adopted">领</div>
     <div
       v-if="card.isDeceased"
@@ -408,6 +412,11 @@ onBeforeUnmount(clearPress);
   background: rgba(243, 238, 228, 0.95);
   border: 1px solid #c9b49a;
   color: #7a5230;
+}
+.ft-badge-partner {
+  border-color: #b9ad94;
+  color: #6b5d3d;
+  border-style: dashed;
 }
 .ft-card.is-current .ft-badge-marriage {
   top: 22px;

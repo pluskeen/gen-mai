@@ -1,10 +1,13 @@
 import {
   ADOPTED_TYPES,
   Gender,
+  MarriageKind,
+  MARRIAGE_KIND_LABEL,
   PARENT_FIRST_TYPES,
   RelationType,
-  SPOUSE_TYPES,
+  UNION_TYPES,
 } from "../../config/relationTypes";
+import { attrsOf, parentChildOf } from "../../domain/unionAttrs";
 
 /** 水墨色板：浅纸底 + 性别强调色（侧边条 / 头像） */
 const COLOR = {
@@ -47,17 +50,38 @@ const COLOR = {
 
 const CINNABAR = "#a63d32";
 
-function spouseBadge(relType, marriageNum, totalMarriages) {
-  if (!relType) return "";
-  if (relType === RelationType.DIVORCED) return `${marriageNum}婚·离`;
-  if (totalMarriages <= 1) return "";
-  return `${marriageNum}婚`;
+/** 按婚序推断的默认名分：第一段为原配/正室，其后为继室/后夫 */
+function defaultKindFor(marriageNum) {
+  return marriageNum <= 1 ? MarriageKind.PRINCIPAL : MarriageKind.SUCCESSOR;
 }
 
-function makeCard(member, cardIndex, adoptedIds, currentMemberId, relType, marriageNum, totalMarriages) {
+/**
+ * 配偶角标：
+ *   伴侣            -> 「伴侣」
+ *   多段婚姻 / 非默认名分 -> 「名分·n婚·离」（名分按配偶性别取词）
+ *   单段默认名分        -> 空；单段已离婚 -> 「1婚·离」
+ */
+function spouseBadge({ relType, kind, marriageNum, totalMarriages, gender }) {
+  if (!relType) return "";
+  if (relType === RelationType.PARTNER) return "伴侣";
+  const divorced = relType === RelationType.DIVORCED;
+  const showKind = !!kind && (totalMarriages > 1 || kind !== defaultKindFor(marriageNum));
+  const kindText = showKind
+    ? MARRIAGE_KIND_LABEL[kind]?.[gender === Gender.MALE ? "male" : "female"] ?? ""
+    : "";
+  const parts = [];
+  if (kindText) parts.push(kindText);
+  if (totalMarriages > 1 || divorced) parts.push(`${marriageNum}婚`);
+  if (divorced) parts.push("离");
+  return parts.join("·");
+}
+
+function makeCard(member, cardIndex, adoptedIds, currentMemberId, entry, marriageNum, totalMarriages) {
+  const relType = entry.relType;
   const isDeceased = !!member.isDeceased || !!member.deathDate;
   const isCurrent = member.id === currentMemberId;
   const isEx = relType === RelationType.DIVORCED;
+  const isPartner = relType === RelationType.PARTNER;
   const scheme = isDeceased
     ? member.gender === Gender.MALE
       ? COLOR.male_deceased
@@ -76,8 +100,15 @@ function makeCard(member, cardIndex, adoptedIds, currentMemberId, relType, marri
     isCurrent,
     isDeceased,
     isDivorced: isEx,
+    isPartner,
     isAdopted: adoptedIds.has(member.id),
-    spouseBadge: spouseBadge(relType, marriageNum, totalMarriages),
+    spouseBadge: spouseBadge({
+      relType,
+      kind: entry.kind,
+      marriageNum,
+      totalMarriages,
+      gender: member.gender,
+    }),
     fill: scheme.fill,
     stroke: isCurrent ? CINNABAR : scheme.stroke,
     accent: scheme.accent,
@@ -102,6 +133,38 @@ function buildParentChips(members, relationships, rawUnits) {
   const chipAdded = new Set();
   const explicitlyClaimed = new Set();
 
+  // 1) 新数据：亲子边 attrs.otherParentId 指明另一方，外来另一方以芯片标在子女卡上。
+  //    父/母只有一段婚姻或伴侣时无歧义，不标。已有 attrs 的子女不再走旧规则。
+  const unionCount = new Map();
+  for (const r of relationships) {
+    if (!UNION_TYPES.has(r.relationType)) continue;
+    unionCount.set(r.memberId, (unionCount.get(r.memberId) ?? 0) + 1);
+    unionCount.set(r.relatedId, (unionCount.get(r.relatedId) ?? 0) + 1);
+  }
+  const resolvedByAttrs = new Set();
+  for (const r of relationships) {
+    const pc = parentChildOf(r);
+    if (!pc) continue;
+    const attrs = attrsOf(r);
+    if (!("otherParentId" in attrs)) continue;
+    resolvedByAttrs.add(pc.childId);
+    const other = memberMap.get(attrs.otherParentId);
+    if (!other?.isSpouseMember) continue;
+    if (memberMap.get(pc.parentId)?.isSpouseMember) continue;
+    if ((unionCount.get(pc.parentId) ?? 0) <= 1) continue;
+    const cu = idToUnit.get(pc.childId);
+    if (cu === undefined || pc.childId !== rawUnits[cu].mainId) continue;
+    const chipKey = `${cu}_${other.id}`;
+    if (chipAdded.has(chipKey)) continue;
+    chipAdded.add(chipKey);
+    chips[cu].push({
+      id: other.id,
+      name: other.name,
+      avatar: other.avatar || "",
+      gender: other.gender || "male",
+    });
+  }
+
   for (const m of members) {
     if (!m.isSpouseMember || !m.biologicalChildIds?.length) continue;
     for (const cid of m.biologicalChildIds) explicitlyClaimed.add(cid);
@@ -112,7 +175,7 @@ function buildParentChips(members, relationships, rawUnits) {
 
     let mainSpouseId = null;
     for (const r of relationships) {
-      if (!SPOUSE_TYPES.has(r.relationType)) continue;
+      if (!UNION_TYPES.has(r.relationType)) continue;
       if (r.memberId === m.id || r.relatedId === m.id) {
         const otherId = r.memberId === m.id ? r.relatedId : r.memberId;
         if (!memberMap.get(otherId)?.isSpouseMember) {
@@ -126,7 +189,7 @@ function buildParentChips(members, relationships, rawUnits) {
     const smSpouseCount = relationships
       .filter(
         (r) =>
-          SPOUSE_TYPES.has(r.relationType) &&
+          UNION_TYPES.has(r.relationType) &&
           (r.memberId === mainSpouseId || r.relatedId === mainSpouseId),
       )
       .filter((r) => {
@@ -150,6 +213,7 @@ function buildParentChips(members, relationships, rawUnits) {
     }
 
     for (const cid of effectiveChildIds) {
+      if (resolvedByAttrs.has(cid)) continue;
       const cu = idToUnit.get(cid);
       if (cu === undefined) continue;
       if (cid !== rawUnits[cu].mainId) continue;
@@ -177,18 +241,23 @@ export function buildUnitCards({ members, relationships, rawUnits, currentMember
   );
 
   const cardsByUnit = rawUnits.map((u) => {
-    const totalMarriages = u.allSpouseEntries.length;
+    // 婚次只统计婚姻，非婚伴侣不占婚次
+    const totalMarriages = u.allSpouseEntries.filter((e) => e.relType !== RelationType.PARTNER).length;
+    let marriageCounter = 0;
     const allEntries = [
-      { id: u.mainId, relType: null, marriageNum: 0 },
-      ...u.allSpouseEntries.map((e, i) => ({ ...e, marriageNum: i + 1 })),
+      { entry: { id: u.mainId, relType: null }, marriageNum: 0 },
+      ...u.allSpouseEntries.map((e) => ({
+        entry: e,
+        marriageNum: e.relType === RelationType.PARTNER ? 0 : ++marriageCounter,
+      })),
     ];
 
     const cards = [];
-    allEntries.forEach(({ id, relType, marriageNum }, cardIndex) => {
-      const m = memberMap.get(id);
+    allEntries.forEach(({ entry, marriageNum }, cardIndex) => {
+      const m = memberMap.get(entry.id);
       if (!m) return;
       cards.push(
-        makeCard(m, cardIndex, adoptedIds, currentMemberId, relType, marriageNum, totalMarriages),
+        makeCard(m, cardIndex, adoptedIds, currentMemberId, entry, marriageNum, totalMarriages),
       );
     });
     return cards;

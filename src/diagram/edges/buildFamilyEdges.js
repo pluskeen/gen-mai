@@ -1,5 +1,6 @@
 import { EdgeStyle } from "../../config/edgeStyles";
 import { ADOPTED_TYPES } from "../../config/relationTypes";
+import { LayoutMode } from "../../config/layoutModes";
 import { EdgeTheme } from "../../config/viewSchemes";
 import { collectUnitLinks } from "./unitAdjacency";
 import { routeCurve } from "./routers/curve";
@@ -90,9 +91,14 @@ export function buildFamilyEdges({
 
   return links
     .map((link) => {
-      const source = unitMap.get(link.sourceId);
+      const baseSource = unitMap.get(link.sourceId);
       const target = unitMap.get(link.targetId);
-      if (!source || !target) return null;
+      if (!baseSource || !target) return null;
+      // 纵向布局下，亲子线从对应夫妻的中点出线；横向布局沿用整组锚点
+      const source =
+        layoutMode !== LayoutMode.HORIZONTAL && link.sourceAnchorX !== undefined
+          ? { ...baseSource, coupleCX: link.sourceAnchorX }
+          : baseSource;
 
       const isAdopted = ADOPTED_TYPES.has(link.relationType);
       const isHighlighted = highlightedEdgeKeys ? highlightedEdgeKeys.has(link.key) : false;

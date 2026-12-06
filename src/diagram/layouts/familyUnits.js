@@ -1,9 +1,9 @@
 import {
   CHILD_TYPES,
   PARENT_FIRST_TYPES,
-  SPOUSE_TYPES,
+  UNION_TYPES,
 } from "../../config/relationTypes";
-import { listUnionRelations } from "../../domain/unionAttrs";
+import { attrsOf, listUnionRelations, parentChildOf } from "../../domain/unionAttrs";
 
 function buildRawUnits(members, relationships) {
   const assigned = new Set();
@@ -11,12 +11,13 @@ function buildRawUnits(members, relationships) {
 
   for (const m of members) {
     if (assigned.has(m.id)) continue;
-    const spRels = listUnionRelations(m.id, relationships, SPOUSE_TYPES);
+    // 婚姻与非婚伴侣都并入同一家庭单元，按婚序排列
+    const spRels = listUnionRelations(m.id, relationships, UNION_TYPES);
     const allSpouseEntries = [];
     for (const r of spRels) {
       const oid = r.memberId === m.id ? r.relatedId : r.memberId;
       if (assigned.has(oid)) continue;
-      allSpouseEntries.push({ id: oid, relType: r.relationType });
+      allSpouseEntries.push({ id: oid, relType: r.relationType, kind: attrsOf(r).kind ?? null });
     }
     assigned.add(m.id);
     allSpouseEntries.forEach(({ id }) => assigned.add(id));
@@ -36,24 +37,42 @@ function buildUnitParentChildDag(rawUnits, relationships) {
   const unitChildren = rawUnits.map(() => new Set());
   const unitParents = rawUnits.map(() => new Set());
 
+  // 单元内成员 -> 卡片序号（0 为主成员，其后为配偶/伴侣）
+  const cardIndexOf = new Map();
+  rawUnits.forEach((u) => {
+    cardIndexOf.set(u.mainId, 0);
+    u.allSpouseEntries.forEach(({ id }, i) => cardIndexOf.set(id, i + 1));
+  });
+  // 子女单元按「属于哪一对夫妻」分组排序的键：另一方的卡片序号；未标注 / 不详排在已标注之后
+  const coupleKey = rawUnits.map(() => new Map());
+
   for (const r of relationships) {
     if (!CHILD_TYPES.has(r.relationType)) continue;
 
-    let parentMId;
-    let childMId;
-    if (PARENT_FIRST_TYPES.has(r.relationType)) {
-      parentMId = r.memberId;
-      childMId = r.relatedId;
-    } else {
-      childMId = r.memberId;
-      parentMId = r.relatedId;
-    }
+    const { parentId: parentMId, childId: childMId } = parentChildOf(r);
     const pu = idToUnit.get(parentMId);
     const cu = idToUnit.get(childMId);
     if (pu === undefined || cu === undefined || pu === cu) continue;
     unitChildren[pu].add(cu);
     unitParents[cu].add(pu);
+
+    const otherId = attrsOf(r).otherParentId;
+    if (otherId != null && idToUnit.get(otherId) === pu) {
+      const key = Math.max(cardIndexOf.get(parentMId) ?? 0, cardIndexOf.get(otherId) ?? 0);
+      const prev = coupleKey[pu].get(cu);
+      if (prev === undefined || key < prev) coupleKey[pu].set(cu, key);
+    }
   }
+
+  // 同一单元的子女按夫妻分组（稳定排序，未标注者保持原有顺序）
+  unitChildren.forEach((set, pu) => {
+    if (coupleKey[pu].size === 0) return;
+    const sorted = [...set]
+      .map((cu, i) => ({ cu, i, key: coupleKey[pu].get(cu) ?? Infinity }))
+      .sort((a, b) => (a.key - b.key) || (a.i - b.i))
+      .map((x) => x.cu);
+    unitChildren[pu] = new Set(sorted);
+  });
 
   return { idToUnit, unitChildren, unitParents };
 }

@@ -1,4 +1,25 @@
-import { ADOPTED_TYPES, CHILD_TYPES, PARENT_FIRST_TYPES } from "../../config/relationTypes";
+import { ADOPTED_TYPES, CHILD_TYPES } from "../../config/relationTypes";
+import { attrsOf, parentChildOf } from "../../domain/unionAttrs";
+
+/**
+ * 亲子线在父单元内的出线锚点（相对单元左缘）：
+ *   另一方在同一单元内 -> 该对夫妻两卡中点
+ *   另一方不详 (null)  -> 父/母本人卡片中心
+ *   未标注 / 不在单元内 -> undefined（沿用整组卡片中心）
+ */
+function coupleAnchorX(rel, parentMId, sourceUnit) {
+  const centers = sourceUnit?.cardCenters;
+  if (!centers?.length) return undefined;
+  const attrs = attrsOf(rel);
+  if (!("otherParentId" in attrs)) return undefined;
+  const idx = (id) => sourceUnit.cards.findIndex((c) => c.id === id);
+  const parentIdx = idx(parentMId);
+  if (parentIdx < 0) return undefined;
+  if (attrs.otherParentId == null) return centers[parentIdx];
+  const otherIdx = idx(attrs.otherParentId);
+  if (otherIdx < 0) return undefined;
+  return (centers[parentIdx] + centers[otherIdx]) / 2;
+}
 
 export function collectUnitLinks(layoutUnits, relationships) {
   const unitMap = new Map(layoutUnits.map((u) => [u.id, u]));
@@ -14,15 +35,7 @@ export function collectUnitLinks(layoutUnits, relationships) {
   for (const r of relationships) {
     if (!CHILD_TYPES.has(r.relationType)) continue;
 
-    let parentMId;
-    let childMId;
-    if (PARENT_FIRST_TYPES.has(r.relationType)) {
-      parentMId = r.memberId;
-      childMId = r.relatedId;
-    } else {
-      childMId = r.memberId;
-      parentMId = r.relatedId;
-    }
+    const { parentId: parentMId, childId: childMId } = parentChildOf(r);
 
     const sourceId = memberToUnit.get(parentMId);
     const targetId = memberToUnit.get(childMId);
@@ -45,6 +58,7 @@ export function collectUnitLinks(layoutUnits, relationships) {
       sourceId,
       targetId,
       relationType: r.relationType,
+      sourceAnchorX: coupleAnchorX(r, parentMId, unitMap.get(sourceId)),
     });
   }
 

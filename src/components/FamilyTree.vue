@@ -60,10 +60,11 @@
               class="ft-marriage-link"
               :class="{
                 'is-divorced': card.isDivorced,
+                'is-partner': card.isPartner,
                 'is-path': isMarriageLinkOnPath(u.cards[cardIdx - 1], card),
                 'is-dimmed': !!hoveredPathInfo && !isMarriageLinkOnPath(u.cards[cardIdx - 1], card),
               }"
-              :title="card.isDivorced ? '离异' : '配偶'"
+              :title="card.isPartner ? '非婚伴侣' : card.isDivorced ? '离异' : '配偶'"
             />
             <FamilyTreeCard
               :card="card"
@@ -467,13 +468,20 @@ defineExpose({
   height: 0;
   opacity: 0.7;
 }
+.ft-marriage-link.is-partner {
+  background: transparent;
+  border-top: 2px dotted var(--gm-marriage-line, #5f7a86);
+  height: 0;
+  opacity: 0.8;
+}
 .ft-marriage-link.is-path {
   background: var(--gm-path, #9a6b3f);
   height: 2.5px;
   opacity: 1;
   box-shadow: 0 0 0 1px var(--gm-path-soft, rgba(154, 107, 63, 0.25));
 }
-.ft-marriage-link.is-divorced.is-path {
+.ft-marriage-link.is-divorced.is-path,
+.ft-marriage-link.is-partner.is-path {
   background: transparent;
   border-top-color: var(--gm-path, #9a6b3f);
   border-top-width: 2px;
