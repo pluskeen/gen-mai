@@ -43,6 +43,19 @@ export const MarriageKind = Object.freeze({
   COHABIT:    'cohabit',     // 事实婚姻（未登记 / 未行礼）
 })
 
+// ── 子女出身标注（亲子边 attrs.legitimacy，缺省 = 按双方结合关系自动判定）──
+export const Legitimacy = Object.freeze({
+  LEGITIMATE:   'legitimate',    // 婚生（不显示出身标签）
+  SECONDARY:    'secondary',     // 庶出
+  ILLEGITIMATE: 'illegitimate',  // 非婚生
+})
+
+export const LEGITIMACY_LABEL = Object.freeze({
+  [Legitimacy.LEGITIMATE]:   '婚生',
+  [Legitimacy.SECONDARY]:    '庶出',
+  [Legitimacy.ILLEGITIMATE]: '非婚生',
+})
+
 /** 名分 -> 展示文案，按配偶一方性别区分 */
 export const MARRIAGE_KIND_LABEL = Object.freeze({
   [MarriageKind.PRINCIPAL]:  { female: '正室', male: '原配' },

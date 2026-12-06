@@ -7,7 +7,7 @@
  *
  * 约定：otherParentId 缺省（hasOther=false）= 尚未确认，一律保持旧行为，不做继亲判定。
  */
-import { MarriageKind, RelationType } from '../../config/relationTypes.js'
+import { Legitimacy, MarriageKind, RelationType } from '../../config/relationTypes.js'
 import { attrsOf, marriageKindLabel, unionOrderOf } from '../../domain/unionAttrs.js'
 
 export function pairKey(a, b) {
@@ -108,7 +108,12 @@ export function halfSiblingTag(indexes, baseId, targetId) {
 export function originTags(indexes, childId) {
   const tags = []
   for (const link of indexes.parentLinksByChild.get(childId) ?? []) {
-    if (link.adopted || !link.hasOther || link.otherParentId == null) continue
+    if (link.adopted) continue
+    // 手动标注优先于自动判定（含「另一方不详」的情形）
+    if (link.legitimacy === Legitimacy.SECONDARY) { tags.push(tag('庶出', true)); continue }
+    if (link.legitimacy === Legitimacy.ILLEGITIMATE) { tags.push(tag('非婚生', true)); continue }
+    if (link.legitimacy === Legitimacy.LEGITIMATE) continue
+    if (!link.hasOther || link.otherParentId == null) continue
     const rel = unionBetween(indexes, link.parentId, link.otherParentId)
     if (!rel) continue
     if (rel.relationType === RelationType.PARTNER) tags.push(tag('非婚生', true))

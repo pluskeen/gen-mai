@@ -174,6 +174,22 @@ describe("称谓标签", () => {
     expect(tags(t, "c1")).toEqual([]);
   });
 
+  it("手动出身标注优先于自动判定（含另一方不详）；婚生可抹掉自动标签", () => {
+    const withLegit = (edgeId, legitimacy) =>
+      relationships.map((r) => (r.id === edgeId ? { ...r, attrs: { ...r.attrs, legitimacy } } : r));
+    // 五子另一方不详：手动标非婚生 / 庶出
+    expect(tags(titles("c1", withLegit("e5", "illegitimate")), "c5")).toContain("非婚生");
+    expect(tags(titles("c1", withLegit("e5", "secondary")), "c5")).toContain("庶出");
+    // 次子本是侧室所生（自动庶出），标为婚生后不再带标签
+    expect(tags(titles("c1", withLegit("e2", "legitimate")), "c2")).not.toContain("庶出");
+    // 四女非婚生，改标庶出
+    const t = titles("c1", withLegit("e4", "secondary"));
+    expect(tags(t, "c4")).toContain("庶出");
+    expect(tags(t, "c4")).not.toContain("非婚生");
+    // 未标注时保持原样
+    expect(tags(titles("c1"), "c5")).not.toContain("非婚生");
+  });
+
   it("本人的配偶：多段婚姻标名分，伴侣称「伴侣」", () => {
     const t = titles("f");
     expect(title(t, "w1")).toBe("老婆");
