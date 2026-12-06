@@ -10,3 +10,12 @@ export function stripSensitiveTags(root) {
     if (!node.querySelector('.ft-tag')) node.remove()
   })
 }
+
+/**
+ * 分享页是否展示「庶出 / 非婚生」等敏感标签：
+ * 分享者在分享设置里勾选隐藏「出身」(birthStatus) 时不展示；其余情况展示。
+ * 注意这只是界面层隐藏，亲子与婚姻结构本身仍随分享数据下发。
+ */
+export function shouldShowSensitiveTags(hiddenFields) {
+  return !(Array.isArray(hiddenFields) && hiddenFields.includes('birthStatus'))
+}

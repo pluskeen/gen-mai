@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { Gender, PARENT_FIRST_TYPES, SIBLING_TYPES, UNION_TYPES } from '../config/relationTypes'
+import { Gender, MarriageKind, PARENT_FIRST_TYPES, SIBLING_TYPES, UNION_TYPES } from '../config/relationTypes'
 import { memberName, relationSentence, relationTypeLabel } from '../utils/relationLabels'
 import { coerceRelationTypeByGender } from '../utils/relationGenderSync'
 import { listParentIds, repairAllSiblingTreeLinks, syncSiblingOntoParents } from '../domain/siblingTreeLink'
@@ -250,15 +250,30 @@ export const useTreeStore = defineStore('tree', () => {
     if (pos === -1) return
     const targetPos = direction === 'up' ? pos - 1 : pos + 1
     if (targetPos < 0 || targetPos >= ordered.length) return
-    ;[ordered[pos], ordered[targetPos]] = [ordered[targetPos], ordered[pos]]
+    const a = ordered[pos]
+    const b = ordered[targetPos]
+    // 正室 / 继室是由先后推出的默认名分：互换位置时名分跟着换，避免「先娶的反成继室」
+    const kindA = attrsOf(a).kind
+    const kindB = attrsOf(b).kind
+    const swapKinds =
+      (kindA === MarriageKind.PRINCIPAL && kindB === MarriageKind.SUCCESSOR) ||
+      (kindA === MarriageKind.SUCCESSOR && kindB === MarriageKind.PRINCIPAL)
+    ;[ordered[pos], ordered[targetPos]] = [b, a]
 
     const key = String(memberId)
     const orderById = new Map(ordered.map((r, i) => [r.id, i + 1]))
     relationships.value = relationships.value.map(r => {
       if (!orderById.has(r.id)) return r
       const attrs = attrsOf(r)
-      if (attrs.orderBy?.[key] === orderById.get(r.id)) return r
-      return { ...r, attrs: { ...attrs, orderBy: { ...(attrs.orderBy ?? {}), [key]: orderById.get(r.id) } } }
+      const nextOrder = orderById.get(r.id)
+      const nextKind = swapKinds && (r.id === a.id || r.id === b.id)
+        ? (r.id === a.id ? kindB : kindA)
+        : attrs.kind
+      if (attrs.orderBy?.[key] === nextOrder && attrs.kind === nextKind) return r
+      return {
+        ...r,
+        attrs: { ...attrs, ...(nextKind ? { kind: nextKind } : {}), orderBy: { ...(attrs.orderBy ?? {}), [key]: nextOrder } },
+      }
     })
 
     const otherId = partnerIdOf(ordered[targetPos], memberId)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stripSensitiveTags } from "../../src/utils/posterPrivacy.js";
+import { shouldShowSensitiveTags, stripSensitiveTags } from "../../src/utils/posterPrivacy.js";
 
 /** 极简 DOM 替身：节点带 class 与子节点，支持 querySelectorAll / querySelector / remove */
 function node(cls, children = []) {
@@ -51,5 +51,14 @@ describe("stripSensitiveTags", () => {
 
   it("没有标签时不报错", () => {
     expect(() => stripSensitiveTags(node("root"))).not.toThrow();
+  });
+});
+
+describe("shouldShowSensitiveTags（分享页）", () => {
+  it("隐藏「出身」时不展示，其余情况展示", () => {
+    expect(shouldShowSensitiveTags(["phones", "birthStatus"])).toBe(false);
+    expect(shouldShowSensitiveTags(["phones"])).toBe(true);
+    expect(shouldShowSensitiveTags([])).toBe(true);
+    expect(shouldShowSensitiveTags(undefined)).toBe(true);
   });
 });

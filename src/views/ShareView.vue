@@ -71,6 +71,7 @@
         :edge-theme="viewSchemeStore.currentScheme.edgeTheme"
         :chrome="viewSchemeStore.currentScheme.chrome"
         :kinship-mode="treeStore.kinshipMode"
+        :show-sensitive-tags="shouldShowSensitiveTags(hiddenFields)"
         @member-click="m => currentMember = m"
       />
 
@@ -98,6 +99,7 @@ import { normalizeUnionData } from '../domain/unionAttrs'
 import { getTreeByShareToken } from '../services/syncService'
 import { useTreeStore } from '../stores/treeStore'
 import { useViewSchemeStore } from '../stores/viewSchemeStore'
+import { shouldShowSensitiveTags } from '../utils/posterPrivacy'
 
 const route = useRoute()
 const treeStore = useTreeStore()
