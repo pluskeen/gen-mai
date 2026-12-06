@@ -20,6 +20,8 @@ import { useTreeStore } from "../stores/treeStore";
 
 /** 子女「另一方」选项：明确不详（如私生子、生母不明） */
 export const UNKNOWN_PARENT = "__unknown__";
+/** 子女「另一方」选项：当场新建一位外来配偶 / 伴侣作为另一方 */
+export const NEW_PARENT = "__new__";
 
 /** 结合方式：婚姻 / 非婚伴侣 */
 const UnionMode = { MARRIAGE: "marriage", PARTNER: "partner" };
@@ -60,6 +62,9 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     unionMode: UnionMode.MARRIAGE,
     marriageKind: "auto",
     otherParentId: null,
+    newParentName: "",
+    newParentUnion: UnionMode.MARRIAGE,
+    newParentKind: "auto",
   });
 
   const rulesChild = { name: [{ required: true, message: "请输入姓名", trigger: "blur" }] };
@@ -182,6 +187,12 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       .join("、"),
   );
   const otherParentOptions = computed(() => existingMarriages.value);
+  const isNewOtherParent = computed(() => form.otherParentId === NEW_PARENT);
+  /** 新建另一方的性别：与锚点相反（锚点性别未知时按女性） */
+  const newParentGender = computed(() =>
+    getAnchorMember()?.gender === Gender.FEMALE ? Gender.MALE : Gender.FEMALE,
+  );
+  const newParentKindOptions = computed(() => marriageKindOptions(newParentGender.value));
   const needSelectOtherParent = computed(() => otherParentOptions.value.length > 1);
 
   const contextInfo = computed(() => {
@@ -245,6 +256,9 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     form.marriageKind = "auto";
     form.otherParentId =
       otherParentOptions.value.length === 1 ? otherParentOptions.value[0].spouseId : null;
+    form.newParentName = "";
+    form.newParentUnion = UnionMode.MARRIAGE;
+    form.newParentKind = "auto";
 
     if (mode === "parent") {
       if (!alreadyHasFather.value) form.parentType = RelationType.FATHER;
@@ -310,6 +324,18 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       ElMessage.warning("该成员有多段婚姻/伴侣，请选择此子女的另一方父/母（或选「不详」）");
       return;
     }
+    if (selectedMode.value === "child" && isNewOtherParent.value) {
+      if (!form.newParentName.trim()) {
+        ElMessage.warning("请输入新建另一方的姓名");
+        return;
+      }
+      if (form.newParentUnion === UnionMode.MARRIAGE && activeMarriageBlocked.value) {
+        ElMessage.error(
+          `「${anchor.name}」已有存续婚姻（${activeSpouseNames.value}），当前族谱只允许一段存续婚姻。可改选「非婚伴侣」，或先处理现有婚姻。`,
+        );
+        return;
+      }
+    }
 
     try {
       if (!form.birthDate) {
@@ -357,6 +383,9 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       isDeceased,
     });
     const isExternalAnchor = !!anchor.isSpouseMember;
+    if (!isExternalAnchor && isNewOtherParent.value) {
+      form.otherParentId = createOtherParent(anchorId);
+    }
 
     if (isExternalAnchor) {
       const partnerId =
@@ -426,6 +455,23 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     if (rel && rel.attrs?.otherParentId == null) {
       treeStore.updateRelationship(rel.id, { attrs: { otherParentId } });
     }
+  }
+
+  /** 新建外来配偶 / 伴侣并与锚点建立结合，返回其 id（用作子女的另一方） */
+  function createOtherParent(anchorId) {
+    const isPartner = form.newParentUnion === UnionMode.PARTNER;
+    const other = treeStore.addMember({
+      name: form.newParentName.trim(),
+      gender: newParentGender.value,
+      isSpouseMember: true,
+    });
+    treeStore.addRelationship({
+      memberId: anchorId,
+      relatedId: other.id,
+      relationType: isPartner ? RelationType.PARTNER : RelationType.SPOUSE,
+      ...(!isPartner && form.newParentKind !== "auto" ? { attrs: { kind: form.newParentKind } } : {}),
+    });
+    return other.id;
   }
 
   async function submitParent({ anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
@@ -598,6 +644,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     marriagePolicy,
     otherParentOptions,
     needSelectOtherParent,
+    isNewOtherParent,
+    newParentKindOptions,
     contextInfo,
     dialogTitle,
     toggleMarriageStatus,

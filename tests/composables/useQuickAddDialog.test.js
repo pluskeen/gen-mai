@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Gender, RelationType } from "../../src/config/relationTypes.js";
-import { UNKNOWN_PARENT, useQuickAddDialog } from "../../src/composables/useQuickAddDialog.js";
+import { NEW_PARENT, UNKNOWN_PARENT, useQuickAddDialog } from "../../src/composables/useQuickAddDialog.js";
 import { useTreeListStore } from "../../src/stores/treeListStore.js";
 import { useTreeStore } from "../../src/stores/treeStore.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
@@ -19,7 +19,6 @@ const M = (id, name, gender, extra = {}) => ({
   name,
   gender,
   birthDate: "1980-01-01",
-  biologicalChildIds: [],
   ...extra,
 });
 const ext = (id, name, gender) => M(id, name, gender, { isSpouseMember: true });
@@ -143,7 +142,7 @@ describe("快速添加子女", () => {
     ]);
   });
 
-  it("外来配偶作为锚点：边挂在其配偶名下并指回自己，同时登记亲生子女", async () => {
+  it("外来配偶作为锚点：边挂在其配偶名下并用 otherParentId 指回自己", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: base.slice(0, 2),
       relationships: [union("u1", "f", "w1", "spouse", "principal", 1)],
@@ -177,6 +176,80 @@ describe("快速添加子女", () => {
       anchorId: "w1",
     });
     expect(dialog.visibleModes.value.map((m) => m.value)).toEqual(["child", "spouse"]);
+  });
+
+  describe("新建另一方", () => {
+    it("无配偶时新建侧室：先建外来配偶与婚姻（按所选名分），子女指向她", async () => {
+      const { store, dialog, fill, edgesOf } = setup({
+        members: [M("f", "张父", "male")],
+        relationships: [],
+        anchorId: "f",
+      });
+      fill({ otherParentId: NEW_PARENT, newParentName: " 田氏 ", newParentKind: "concubine" });
+      await dialog.handleSubmit();
+      const other = store.members.find((m) => m.name === "田氏");
+      const child = store.members.find((m) => m.name === "新人");
+      expect(other).toMatchObject({ isSpouseMember: true, gender: Gender.FEMALE });
+      const u = edgesOf((r) => r.relationType === "spouse")[0];
+      expect([u.memberId, u.relatedId]).toEqual(["f", other.id]);
+      expect(u.attrs.kind).toBe("concubine");
+      const edges = edgesOf((r) => r.relatedId === child.id);
+      expect(edges).toHaveLength(1);
+      expect(edges[0]).toMatchObject({ memberId: "f", attrs: { otherParentId: other.id } });
+    });
+
+    it("新建非婚伴侣：结合为 partner，不带名分；锚点为女性时对方为男性", async () => {
+      const { store, dialog, fill, edgesOf } = setup({
+        members: [M("mo", "族内母", "female")],
+        relationships: [],
+        anchorId: "mo",
+        mode: "child",
+      });
+      fill({ childType: RelationType.DAUGHTER, otherParentId: NEW_PARENT, newParentName: "某男", newParentUnion: "partner" });
+      await dialog.handleSubmit();
+      const other = store.members.find((m) => m.name === "某男");
+      expect(other.gender).toBe(Gender.MALE);
+      const u = edgesOf((r) => r.relationType === "partner")[0];
+      expect(u.attrs.kind).toBeUndefined();
+      const child = store.members.find((m) => m.name === "新人");
+      expect(edgesOf((r) => r.relatedId === child.id)[0].attrs.otherParentId).toBe(other.id);
+    });
+
+    it("未填对方姓名：拒绝提交，不产生任何成员", async () => {
+      const { store, dialog, fill } = setup({ members: [M("f", "张父", "male")], anchorId: "f" });
+      fill({ otherParentId: NEW_PARENT, newParentName: "  " });
+      await dialog.handleSubmit();
+      expect(msg.warning).toHaveBeenCalled();
+      expect(store.members).toHaveLength(1);
+    });
+
+    it("严格一夫一妻制且已有存续婚姻：新建婚姻被拒绝，改为伴侣则可以", async () => {
+      const opts = {
+        policy: "monogamy",
+        members: [M("f", "张父", "male"), ext("w1", "王氏", "female")],
+        relationships: [union("u1", "f", "w1", "spouse", "principal", 1)],
+        anchorId: "f",
+      };
+      let { store, dialog, fill } = setup(opts);
+      fill({ otherParentId: NEW_PARENT, newParentName: "李氏" });
+      await dialog.handleSubmit();
+      expect(msg.error).toHaveBeenCalled();
+      expect(store.members).toHaveLength(2);
+
+      ({ store, dialog, fill } = setup(opts));
+      fill({ otherParentId: NEW_PARENT, newParentName: "李氏", newParentUnion: "partner" });
+      await dialog.handleSubmit();
+      expect(store.members.map((m) => m.name)).toEqual(expect.arrayContaining(["李氏", "新人"]));
+    });
+
+    it("切换模式会清空新建另一方的输入", () => {
+      const { dialog, fill } = setup({ members: [M("f", "张父", "male")], anchorId: "f" });
+      fill({ otherParentId: NEW_PARENT, newParentName: "田氏", newParentUnion: "partner" });
+      dialog.switchMode("child");
+      expect(dialog.form.newParentName).toBe("");
+      expect(dialog.form.newParentUnion).toBe("marriage");
+      expect(dialog.isNewOtherParent.value).toBe(false);
+    });
   });
 });
 

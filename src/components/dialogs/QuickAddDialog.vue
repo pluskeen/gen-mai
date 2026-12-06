@@ -64,9 +64,9 @@
       <el-form-item label="死亡日期">
         <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
       </el-form-item>
-      <!-- 有配偶 / 伴侣时选择另一方父/母；多段时必填 -->
+      <!-- 另一方父/母：从已有配偶 / 伴侣中选，或标「不详」、当场新建；多段时必填 -->
       <el-form-item
-        v-if="otherParentOptions.length > 0"
+        v-if="otherParentOptions.length > 0 || !anchorMember?.isSpouseMember"
         label="另一方"
         :required="needSelectOtherParent"
       >
@@ -86,8 +86,30 @@
             :value="UNKNOWN_PARENT"
             label="另一方不详"
           />
+          <el-option
+            v-if="!anchorMember?.isSpouseMember"
+            :value="NEW_PARENT"
+            label="＋ 新建另一方"
+          />
         </el-select>
       </el-form-item>
+      <template v-if="isNewOtherParent">
+        <el-form-item label="对方姓名" required>
+          <el-input v-model="form.newParentName" placeholder="新建的另一方父/母" />
+        </el-form-item>
+        <el-form-item label="结合方式">
+          <el-radio-group v-model="form.newParentUnion">
+            <el-radio-button value="marriage">婚姻</el-radio-button>
+            <el-radio-button value="partner">非婚伴侣</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="form.newParentUnion === 'marriage'" label="名分">
+          <el-select v-model="form.newParentKind" style="width:100%">
+            <el-option value="auto" label="自动（按婚序）" />
+            <el-option v-for="o in newParentKindOptions" :key="o.value" :value="o.value" :label="o.label" />
+          </el-select>
+        </el-form-item>
+      </template>
     </el-form>
 
     <!-- ── 添加父母 ── -->
@@ -273,7 +295,7 @@ import CalendarDateField from '../forms/CalendarDateField.vue'
 import { formatDateWithLunar } from '../../utils/lunarDate'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { Gender, RelationType } from '../../config/relationTypes'
-import { UNKNOWN_PARENT, useQuickAddDialog } from '../../composables/useQuickAddDialog'
+import { NEW_PARENT, UNKNOWN_PARENT, useQuickAddDialog } from '../../composables/useQuickAddDialog'
 
 const props = defineProps({
   modelValue:  { type: Boolean, default: false },
@@ -303,6 +325,8 @@ const {
   spouseKindOptions,
   otherParentOptions,
   needSelectOtherParent,
+  isNewOtherParent,
+  newParentKindOptions,
   contextInfo,
   dialogTitle,
   toggleMarriageStatus,
