@@ -403,10 +403,10 @@ onBeforeUnmount(clearPress);
 }
 /* 性别色条占用 ::before，tooltip 箭头改用 filter 阴影即可，不再画三角 */
 
-/* ── 朱砂「本」印 ── */
+/* ── 朱砂「本」印（右下角；与「故」同排，本人又已故时「故」在其左侧） ── */
 .ft-seal {
   position: absolute;
-  top: 4px;
+  bottom: 4px;
   right: 4px;
   width: 16px;
   height: 16px;
@@ -446,9 +446,6 @@ onBeforeUnmount(clearPress);
   color: #6b5d3d;
   border-style: dashed;
 }
-.ft-card.is-current .ft-badge-marriage {
-  top: 22px;
-}
 .ft-badge-adopted {
   bottom: 4px;
   left: 6px;
@@ -456,10 +453,7 @@ onBeforeUnmount(clearPress);
   border: 1px solid #9bb5ac;
   color: #3a524c;
 }
-/* 「本」印在右上角；本人同时已故时，「故」紧挨在「本」印左侧，与之同排 */
 .ft-card.is-current .ft-badge-deceased {
-  top: 4px;
-  bottom: auto;
   right: 23px;
   height: 16px;
   box-sizing: border-box;
