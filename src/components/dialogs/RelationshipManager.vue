@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="调整关系"
+    title="婚姻与关系"
     width="720px"
     align-center
     draggable
@@ -71,69 +71,10 @@
       </div>
     </el-card>
 
-    <!-- 添加关系 -->
-    <el-card style="margin-bottom: 20px;">
-      <template #header>
-        <h4>添加新关系</h4>
-      </template>
-      <el-alert v-if="isSpouseMember" type="warning" :closable="false" show-icon
-        title="该成员为外来配偶，只允许添加子女关系" style="margin-bottom:12px" />
-      <el-form :model="newRelation" inline>
-        <el-form-item label="关系人">
-          <el-select
-            v-model="newRelation.relatedId"
-            placeholder="选择关系人"
-            filterable
-            style="width: 200px"
-          >
-            <el-option
-              v-for="m in otherMembers"
-              :key="m.id"
-              :label="memberLabel(m)"
-              :value="m.id"
-            />
-          </el-select>
-        </el-form-item>
-
-        <el-form-item label="TA是我">
-          <el-select v-model="newRelation.relationType" style="width: 150px">
-            <el-option-group v-if="!isSpouseMember" label="长辈">
-              <el-option label="爸爸" :value="RelationType.FATHER" />
-              <el-option label="妈妈" :value="RelationType.MOTHER" />
-            </el-option-group>
-            <el-option-group label="晚辈">
-              <el-option label="儿子" :value="RelationType.SON" />
-              <el-option label="女儿" :value="RelationType.DAUGHTER" />
-              <el-option label="养子" :value="RelationType.ADOPTED_SON" />
-              <el-option label="养女" :value="RelationType.ADOPTED_DAUGHTER" />
-            </el-option-group>
-            <el-option-group v-if="!isSpouseMember" label="同辈（无共同父母时）">
-              <el-option label="哥哥" :value="RelationType.ELDER_BROTHER" />
-              <el-option label="弟弟" :value="RelationType.YOUNGER_BROTHER" />
-              <el-option label="姐姐" :value="RelationType.ELDER_SISTER" />
-              <el-option label="妹妹" :value="RelationType.YOUNGER_SISTER" />
-            </el-option-group>
-            <el-option-group v-if="!isSpouseMember" label="配偶">
-              <el-option label="配偶" :value="RelationType.SPOUSE" />
-              <el-option label="前配偶" :value="RelationType.DIVORCED" />
-              <el-option label="伴侣（非婚）" :value="RelationType.PARTNER" />
-            </el-option-group>
-          </el-select>
-        </el-form-item>
-
-        <el-form-item>
-          <el-button type="primary" @click="addRelation">
-            <el-icon><Plus /></el-icon>
-            添加
-          </el-button>
-        </el-form-item>
-      </el-form>
-    </el-card>
-
     <!-- 现有关系列表 -->
     <el-card>
       <template #header>
-        <h4>现有关系</h4>
+        <h4>现有关系（亲子 / 领养 / 兄弟姐妹）</h4>
       </template>
       <div v-if="currentRelations.length === 0" class="rel-empty">暂无关系</div>
       <div v-else class="rel-list">
@@ -157,38 +98,23 @@
 </template>
 
 <script setup>
-import { Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { computed, ref } from 'vue'
-import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, Gender, RELATION_TYPE_LABEL, RelationType, SIBLING_TYPES, UNION_TYPES } from '../../config/relationTypes'
+import { computed } from 'vue'
+import { Gender, RELATION_TYPE_LABEL, RelationType, UNION_TYPES } from '../../config/relationTypes'
 import { checkActiveMarriageAllowed } from '../../domain/marriageRules'
 import { listUnionRelations, marriageKindOptions } from '../../domain/unionAttrs'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
-import { isSpousePerspective } from '../../utils/kinship/perspectiveResolver.js'
-import { formatDateWithLunar } from '../../utils/lunarDate'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   member: { type: Object, default: null }
 })
 
-const emit = defineEmits(['update:modelValue'])
+defineEmits(['update:modelValue'])
 
 const treeStore = useTreeStore()
 const treeListStore = useTreeListStore()
-
-const isSpouseMember = computed(() =>
-  props.member ? isSpousePerspective(props.member.id, treeStore.memberMap) : false
-)
-
-function memberLabel(m) {
-  const gender = m.gender === Gender.MALE ? '男' : '女'
-  const birth = (m.birthDate || m.birthDateLunar)
-    ? '·' + formatDateWithLunar(m.birthDate, { compact: true, lunarText: m.birthDateLunar })
-    : ''
-  return `${m.name} (${gender}${birth})`
-}
 
 const marriagePolicy = computed(() => treeListStore.activeMarriagePolicy)
 
@@ -231,17 +157,6 @@ function toggleMarriageStatus(row) {
     treeStore.updateRelationship(row.id, { relationType: RelationType.DIVORCED })
   }
 }
-
-const newRelation = ref({
-  relatedId: null,
-  relationType: null
-})
-
-// 获取除当前成员外的其他成员
-const otherMembers = computed(() => {
-  if (!props.member) return []
-  return treeStore.members.filter(m => m.id !== props.member.id)
-})
 
 // 获取当前成员的所有非配偶关系（配偶关系在"婚姻管理"卡片中单独展示）
 const currentRelations = computed(() => {
@@ -296,110 +211,6 @@ function getDisplayRelationText(row) {
   if (!props.member) return getRelationTypeText(row.relationType)
   if (row.memberId === props.member.id) return getRelationTypeText(row.relationType)
   return getRelationTypeText(inverseRelationType(row.relationType, related))
-}
-
-function hasDirectParentRelation(memberId, parentType) {
-  const member = treeStore.memberMap.get(memberId)
-  const expectGender = parentType === RelationType.MOTHER ? Gender.FEMALE : Gender.MALE
-  return treeStore.relationships.some(r => {
-    // child-first：member -> parent
-    if (r.memberId === memberId && r.relationType === parentType) return true
-
-    // parent-first：parent -> member（通过 son/daughter 等）
-    if (
-      r.relatedId === memberId &&
-      (ADOPTED_TYPES.has(r.relationType) ||
-       r.relationType === RelationType.SON || r.relationType === RelationType.DAUGHTER)
-    ) {
-      const possibleParent = treeStore.memberMap.get(r.memberId)
-      return (possibleParent?.gender ?? member?.gender) === expectGender
-    }
-    return false
-  })
-}
-
-async function addRelation() {
-  if (!newRelation.value.relatedId) {
-    ElMessage.warning('请选择关系人')
-    return
-  }
-  if (!newRelation.value.relationType) {
-    ElMessage.warning('请选择关系类型')
-    return
-  }
-
-  if (newRelation.value.relationType === RelationType.MOTHER && hasDirectParentRelation(props.member.id, RelationType.MOTHER)) {
-    ElMessage.warning('该成员已存在妈妈关系，请先删除后再调整')
-    return
-  }
-  if (newRelation.value.relationType === RelationType.FATHER && hasDirectParentRelation(props.member.id, RelationType.FATHER)) {
-    ElMessage.warning('该成员已存在爸爸关系，请先删除后再调整')
-    return
-  }
-
-  if (ACTIVE_SPOUSE_TYPES.has(newRelation.value.relationType)) {
-    const self = checkActiveMarriageAllowed(marriagePolicy.value, props.member.id, treeStore.relationships)
-    if (!self.ok) {
-      ElMessage.error('已有存续婚姻，请先将现有婚姻标为离婚后再添加（或在族谱设置中改为「多段婚姻并存」）')
-      return
-    }
-    const otherId = newRelation.value.relatedId
-    const other = checkActiveMarriageAllowed(marriagePolicy.value, otherId, treeStore.relationships)
-    if (!other.ok) {
-      const otherName = treeStore.memberMap.get(otherId)?.name ?? '对方'
-      ElMessage.error(`「${otherName}」已有存续婚姻，不允许再添加存续婚姻`)
-      return
-    }
-  }
-
-  if (SIBLING_TYPES.has(newRelation.value.relationType)) {
-    const other = treeStore.memberMap.get(newRelation.value.relatedId)
-    const expectMale = newRelation.value.relationType === RelationType.ELDER_BROTHER
-      || newRelation.value.relationType === RelationType.YOUNGER_BROTHER
-    if (expectMale && other?.gender !== Gender.MALE) {
-      ElMessage.warning('哥哥/弟弟只能关联男性成员')
-      return
-    }
-    if (!expectMale && other?.gender !== Gender.FEMALE) {
-      ElMessage.warning('姐姐/妹妹只能关联女性成员')
-      return
-    }
-    const selfParents = treeStore.listParentIdsFor(props.member.id)
-    const otherParents = treeStore.listParentIdsFor(newRelation.value.relatedId)
-    if (selfParents.length === 0 && otherParents.length === 0) {
-      ElMessage.error('双方都没有父母记录，无法放入族谱树。请先添加父母。')
-      return
-    }
-  }
-
-  // 检查是否已存在相同关系
-  const exists = treeStore.relationships.some(r =>
-    r.relationType === newRelation.value.relationType &&
-    ((r.memberId === props.member.id && r.relatedId === newRelation.value.relatedId) ||
-     (r.memberId === newRelation.value.relatedId && r.relatedId === props.member.id))
-  )
-  if (exists) {
-    ElMessage.warning('该关系已存在，无需重复添加')
-    return
-  }
-
-  try {
-    await treeStore.addRelationship({
-      memberId: props.member.id,
-      relatedId: newRelation.value.relatedId,
-      relationType: newRelation.value.relationType
-    })
-
-    ElMessage.success('添加关系成功')
-    
-    // 重置表单
-    newRelation.value = {
-      relatedId: null,
-      relationType: null
-    }
-  } catch (error) {
-    ElMessage.error('添加关系失败')
-  }
 }
 
 async function deleteRelation(relationId) {

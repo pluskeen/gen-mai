@@ -230,7 +230,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     }
     if (!canHaveActiveMarriage(anchor.id, m.id)) {
       ElMessage.error(
-        `「${anchor.name}」已有存续婚姻，请先在「调整关系」中处理后再恢复`,
+        `「${anchor.name}」已有存续婚姻，请先在「婚姻与关系」中处理后再恢复`,
       );
       return;
     }
@@ -393,7 +393,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         existingMarriages.value.find((m) => m.isActive)?.spouseId ||
         existingMarriages.value[0]?.spouseId;
       if (!partnerId) {
-        ElMessage.error("该外来配偶尚未关联主线成员，请先在「调整关系」中添加配偶关系");
+        ElMessage.error("该外来配偶没有关联的主线成员（数据不完整），无法为其添加子女；请先删除后，从主线成员处重新「添加配偶」");
         treeStore.deleteMember(child.id);
         return;
       }
@@ -521,7 +521,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       if (spouseRelType === RelationType.DIVORCED) {
         const otherName = treeStore.memberMap.get(otherParentId)?.name ?? "对方";
         ElMessage.warning(
-          `「${otherName}」已有存续婚姻，与新添加的父/母已标为离婚，可在「调整关系」中再调整`,
+          `「${otherName}」已有存续婚姻，与新添加的父/母已标为离婚，可在「婚姻与关系」中再调整`,
         );
       }
       const siblingIds = new Set();
@@ -593,7 +593,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     const isPartner = form.unionMode === UnionMode.PARTNER;
     if (!isPartner && form.marriageStatus === "active" && activeMarriageBlocked.value) {
       ElMessage.error(
-        `「${anchor.name}」已有存续婚姻（${activeSpouseNames.value}），当前族谱只允许一段存续婚姻。请先在「调整关系」中将现有婚姻标为离婚，或在族谱设置中改为「多段婚姻并存」。`,
+        `「${anchor.name}」已有存续婚姻（${activeSpouseNames.value}），当前族谱只允许一段存续婚姻。请先在「婚姻与关系」中将现有婚姻标为离婚，或在族谱设置中改为「多段婚姻并存」。`,
       );
       return;
     }

@@ -2,7 +2,7 @@
   <Teleport to="body">
     <div v-if="visible" class="ft-ctx" :style="{ left: x + 'px', top: y + 'px' }">
       <div class="ft-ctx-item" @click="$emit('edit')">编辑信息</div>
-      <div class="ft-ctx-item" @click="$emit('manage-relation')">调整关系</div>
+      <div class="ft-ctx-item" @click="$emit('manage-relation')">婚姻与关系</div>
       <div
         v-if="canManageChildren"
         class="ft-ctx-item"

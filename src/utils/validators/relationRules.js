@@ -224,7 +224,7 @@ export function checkRelationRules(ctx, members, relationships) {
         relationId: r.id,
         message: `关系类型与性别不一致：${memberName(r.relatedId)}(${target.gender === 'female' ? '女' : '男'})`,
         detail: `当前关系类型为 ${r.relationType}。`,
-        suggestion: '请在关系管理中调整为匹配性别的关系类型。',
+        suggestion: '请在「婚姻与关系」中删除该关系，再通过「添加父母 / 子女」重新建立。',
       })
     }
   }
