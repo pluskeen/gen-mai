@@ -75,6 +75,8 @@
       v-model:show-kinship-review="dialogs.showKinshipReview"
       :quick-add-anchor-member="dialogs.quickAddAnchorMember"
       :quick-add-mode="dialogs.quickAddMode"
+      :quick-add-preset-other-parent="dialogs.quickAddPresetOtherParent"
+      @add-child="({ member, otherParentId }) => dialogs.openChildOfUnion(member, otherParentId)"
       :editing-member="dialogs.editingMember"
       :spouse-member="dialogs.spouseMember"
       :marriage-member="dialogs.marriageMember"
@@ -94,7 +96,7 @@ import HomeDialogs from "../components/home/HomeDialogs.vue";
 import BottomActions from "../components/panels/BottomActions.vue";
 import { useCloudSync } from "../composables/useCloudSync";
 import { useDataValidation } from "../composables/useDataValidation";
-import { useHomeDialogs } from "../composables/useHomeDialogs";
+import { parentlessWarning, useHomeDialogs } from "../composables/useHomeDialogs";
 import { useIssueNavigation } from "../composables/useIssueNavigation";
 import { useSelectMode } from "../composables/useSelectMode";
 import { exportPosterPng } from "../services/posterExportService";
@@ -208,7 +210,7 @@ async function handleBatchDelete() {
     .join("、");
   try {
     await ElMessageBox.confirm(
-      `确定删除已选的 ${ids.length} 位成员吗？\n（${names}）\n相关关系数据也将一并删除。`,
+      `确定删除已选的 ${ids.length} 位成员吗？\n（${names}）\n相关关系数据也将一并删除。${parentlessWarning(treeStore, ids)}`,
       "批量删除",
       {
         confirmButtonText: "确认删除",

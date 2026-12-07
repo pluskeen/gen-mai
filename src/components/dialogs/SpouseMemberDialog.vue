@@ -9,7 +9,7 @@
     @closed="onClosed"
   >
     <div class="section-note">
-      每位子女请选择一种归属表达，保存后会同步更新本地关系数据。
+      用于调整每位子女是亲生还是领养，以及归属哪位配偶。只想指定尚未确认归属的子女的另一方，可在「管理婚姻」中直接选择。
     </div>
 
     <div v-if="childRows.length === 0" class="empty-hint">

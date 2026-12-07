@@ -46,7 +46,6 @@ describe("多段婚姻 / 伴侣布局", () => {
     const root = units.find((u) => u.id === "f");
     expect(root.cards.map((c) => c.id)).toEqual(["f", "w1", "w2", "p1"]);
     expect(units.some((u) => u.id === "p1")).toBe(false);
-    expect(root.cardCenters).toHaveLength(4);
   });
 
   it("角标：一婚 / 二婚，离婚加「·离」；伴侣单独标注且不占婚次", () => {
@@ -86,27 +85,28 @@ describe("多段婚姻 / 伴侣布局", () => {
     expect(chips("c4")).toEqual([]);
   });
 
-  it("纵向布局：亲子线从对应夫妻中点出线；不详则从本人卡中心出线", () => {
+  it.each([
+    [EdgeStyle.POLYLINE],
+    [EdgeStyle.ELBOW],
+    [EdgeStyle.CURVE],
+  ])("纵向布局（%s）：同一婚姻卡组的所有亲子线共用唯一起点（整组中心）", (edgeStyle) => {
     const { units, relationships } = layout();
     const edges = buildFamilyEdges({
       layoutUnits: units,
       relationships,
       layoutMode: LayoutMode.VERTICAL,
-      edgeStyle: EdgeStyle.POLYLINE,
+      edgeStyle,
     });
     const root = units.find((u) => u.id === "f");
-    const startX = (childId) => {
-      const e = edges.find((x) => x.key === `f->${childId}`);
-      return Number(e.d.match(/^M([\d.-]+),/)[1]);
-    };
-    const [c0, c1, c2, c3] = root.cardCenters;
-    expect(startX("c1")).toBeCloseTo(root.x + (c0 + c1) / 2); // 张父 + 王氏
-    expect(startX("c2")).toBeCloseTo(root.x + (c0 + c2) / 2); // 张父 + 李氏
-    expect(startX("c3")).toBeCloseTo(root.x + (c0 + c3) / 2); // 张父 + 赵姑
-    expect(startX("c4")).toBeCloseTo(root.x + c0); // 另一方不详
+    expect(edges).toHaveLength(4);
+    const starts = new Set(edges.map((e) => e.d.match(/^M([\d.-]+),([\d.-]+)/).slice(1, 3).join(",")));
+    expect(starts.size).toBe(1);
+    const [sx, sy] = [...starts][0].split(",").map(Number);
+    expect(sx).toBeCloseTo(root.x + root.coupleCX);
+    expect(sy).toBeCloseTo(root.y + root.h);
   });
 
-  it("横向布局：沿用整组锚点，不受按夫妻出线影响", () => {
+  it("横向布局：同样只有唯一起点", () => {
     const { units, relationships } = layout("horizontal");
     const edges = buildFamilyEdges({
       layoutUnits: units,

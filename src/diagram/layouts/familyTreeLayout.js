@@ -77,12 +77,6 @@ export function buildFamilyTreeLayout({
     // 亲子线锚在整组卡片中心（夫妻中缝），避免多配偶时误从主成员单点出线
     const coupleCX = PAD_X + coupleSpan / 2;
     const coupleCY = PAD_Y + CARD_H / 2;
-    // 各卡片中心（相对单元左缘），供按夫妻出线锚点使用
-    const cardCenters = Array.from(
-      { length: cardCount },
-      (_, i) => PAD_X + i * (CARD_W + SPOUSE_GAP) + CARD_W / 2,
-    );
-
     return {
       id: u.mainId,
       x: isVertical ? spread : bandStart + centerOffset,
@@ -96,7 +90,6 @@ export function buildFamilyTreeLayout({
       mainCY: PAD_Y + CARD_H / 2,
       coupleCX,
       coupleCY,
-      cardCenters,
     };
   });
 }

@@ -1,6 +1,17 @@
 import { ElMessage, ElMessageBox } from "element-plus";
 import { ref } from "vue";
+import { siblingsLeftParentless } from "../domain/siblingTreeLink";
 import { useQuickAdd } from "./useQuickAdd";
+
+/** 删除这些成员后会失去父母的兄弟姐妹名单，用于删除确认框的提醒文案 */
+export function parentlessWarning(treeStore, ids) {
+  const names = siblingsLeftParentless(ids, treeStore.relationships)
+    .map((id) => treeStore.memberMap.get(id)?.name)
+    .filter(Boolean);
+  return names.length
+    ? `\n⚠ 删除后，「${names.join("、")}」将没有父母，兄弟姐妹关系将无法在族谱树中显示。`
+    : "";
+}
 
 /**
  * 主应用对话框状态与打开入口，从 Home 编排中抽离。
@@ -21,6 +32,8 @@ export function useHomeDialogs(treeStore, { onAfterSample } = {}) {
     quickAddDialogVisible,
     quickAddMode,
     quickAddAnchorMember,
+    quickAddPresetOtherParent,
+    openChildOfUnion,
     handleFamilyTreeQuickAdd,
     handleSideQuickAdd,
   } = useQuickAdd(treeStore);
@@ -80,7 +93,7 @@ export function useHomeDialogs(treeStore, { onAfterSample } = {}) {
   async function handleDeleteMember(member) {
     try {
       await ElMessageBox.confirm(
-        `确定要删除「${member.name}」吗？相关关系数据也将一并删除。`,
+        `确定要删除「${member.name}」吗？相关关系数据也将一并删除。${parentlessWarning(treeStore, [member.id])}`,
         "删除成员",
         {
           confirmButtonText: "确认删除",
@@ -110,6 +123,8 @@ export function useHomeDialogs(treeStore, { onAfterSample } = {}) {
     quickAddDialogVisible,
     quickAddMode,
     quickAddAnchorMember,
+    quickAddPresetOtherParent,
+    openChildOfUnion,
     handleFamilyTreeQuickAdd,
     handleSideQuickAdd,
     showAddMemberDialog,

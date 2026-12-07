@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RelationType } from '../../src/config/relationTypes.js'
-import { listParentIds, syncSiblingOntoParents } from '../../src/domain/siblingTreeLink.js'
+import { listParentIds, siblingsLeftParentless, syncSiblingOntoParents } from '../../src/domain/siblingTreeLink.js'
 
 function memberMapOf(members) {
   return new Map(members.map(m => [m.id, m]))
@@ -183,5 +183,43 @@ describe('siblingTreeLink', () => {
       },
     })
     expect(n).toBe(0)
+  })
+
+  describe('siblingsLeftParentless（删除父母前的兜底提醒）', () => {
+    const sib = { id: 's', memberId: 'me', relatedId: 'sis', relationType: RelationType.SIBLING, attrs: { elderId: 'me' } }
+
+    it('删除唯一的父亲：两个兄妹都会失去父母', () => {
+      const relationships = [
+        { id: 1, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD },
+        { id: 2, memberId: 'f', relatedId: 'sis', relationType: RelationType.CHILD },
+        sib,
+      ]
+      expect(siblingsLeftParentless(['f'], relationships).sort()).toEqual(['me', 'sis'])
+    })
+
+    it('另一位父母还在：兄妹仍有父母，不提醒', () => {
+      const relationships = [
+        { id: 1, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD },
+        { id: 2, memberId: 'mo', relatedId: 'me', relationType: RelationType.CHILD },
+        { id: 3, memberId: 'f', relatedId: 'sis', relationType: RelationType.CHILD },
+        { id: 4, memberId: 'mo', relatedId: 'sis', relationType: RelationType.CHILD },
+        sib,
+      ]
+      expect(siblingsLeftParentless(['f'], relationships)).toEqual([])
+    })
+
+    it('失去父母但没有同辈关系的孤子：不在此列', () => {
+      const relationships = [{ id: 1, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD }]
+      expect(siblingsLeftParentless(['f'], relationships)).toEqual([])
+    })
+
+    it('同辈的另一方也被删除时，不算失去父母的兄弟', () => {
+      const relationships = [
+        { id: 1, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD },
+        { id: 2, memberId: 'f', relatedId: 'sis', relationType: RelationType.CHILD },
+        sib,
+      ]
+      expect(siblingsLeftParentless(['f', 'sis'], relationships)).toEqual([])
+    })
   })
 })

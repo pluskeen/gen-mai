@@ -119,9 +119,6 @@
         label-width="80px"
         class="qa-form"
       >
-        <el-form-item label="姓名" prop="name">
-          <el-input v-model="form.name" placeholder="请输入姓名" />
-        </el-form-item>
         <el-form-item label="称谓" prop="parentType">
           <el-radio-group v-model="form.parentType">
             <el-radio-button :value="AddRole.FATHER" :disabled="alreadyHasFather">
@@ -132,12 +129,40 @@
             </el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="出生日期">
-          <CalendarDateField v-model="form.birthDate" v-model:lunar-text="form.birthDateLunar" :default-calendar="dateCalendar" placeholder="选择出生日期" />
+        <!-- 另一方父/母已有配偶 / 伴侣时：可直接选其中一位，避免重复建人 -->
+        <el-form-item
+          v-if="parentCandidates.length"
+          :label="`${form.parentType === AddRole.FATHER ? '爸爸' : '妈妈'}是`"
+          required
+        >
+          <el-select
+            v-model="form.parentPick"
+            style="width:100%"
+            :placeholder="parentCandidates.length > 1 ? '请选择（必填）' : '请选择'"
+          >
+            <el-option
+              v-for="c in parentCandidates"
+              :key="c.id"
+              :value="c.id"
+              :label="c.label"
+            />
+            <el-option :value="NEW_PARENT" label="＋ 新建" />
+          </el-select>
+          <div class="qa-field-hint">
+            从「{{ existingCoParent?.name }}」的婚姻 / 伴侣中选择；都不是时选「新建」
+          </div>
         </el-form-item>
-        <el-form-item label="死亡日期">
-          <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
-        </el-form-item>
+        <template v-if="!isExistingParentPick">
+          <el-form-item label="姓名" prop="name">
+            <el-input v-model="form.name" placeholder="请输入姓名" />
+          </el-form-item>
+          <el-form-item label="出生日期">
+            <CalendarDateField v-model="form.birthDate" v-model:lunar-text="form.birthDateLunar" :default-calendar="dateCalendar" placeholder="选择出生日期" />
+          </el-form-item>
+          <el-form-item label="死亡日期">
+            <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
+          </el-form-item>
+        </template>
       </el-form>
     </template>
 
@@ -204,6 +229,7 @@ const props = defineProps({
   modelValue:  { type: Boolean, default: false },
   anchorMember:{ type: Object,  default: null },
   initialMode: { type: String,  default: 'child' },
+  presetOtherParentId: { type: [String, Number], default: null },
 })
 const emit = defineEmits(['update:modelValue'])
 const treeListStore = useTreeListStore()
@@ -221,6 +247,9 @@ const {
   alreadyHasMother,
   parentBothExist,
   canAddSibling,
+  existingCoParent,
+  parentCandidates,
+  isExistingParentPick,
   otherParentOptions,
   needSelectOtherParent,
   isNewOtherParent,
@@ -233,6 +262,7 @@ const {
 } = useQuickAddDialog({
   getAnchorMember: () => props.anchorMember,
   getInitialMode: () => props.initialMode,
+  getPresetOtherParent: () => props.presetOtherParentId,
   getVisible: toRef(props, 'modelValue'),
   close: (v) => emit('update:modelValue', v),
 })
@@ -294,6 +324,13 @@ const {
 }
 
 .qa-form { padding-top: 4px; }
+.qa-field-hint {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--gm-text-muted, #888);
+}
 
 .qa-blocked {
   padding: 20px 0;

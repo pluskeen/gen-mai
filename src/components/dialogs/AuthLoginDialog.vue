@@ -69,7 +69,7 @@
 </template>
 
 <script setup>
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useTurnstile } from '../../composables/useTurnstile'
 import { useAuthStore } from '../../stores/authStore'
@@ -165,8 +165,15 @@ async function handleSubmit() {
       emit('update:modelValue', false)
     } else {
       await authStore.signUp(form.email.trim(), form.password)
-      formSuccess.value = '注册成功！请检查邮箱完成验证后再登录。'
+      form.email = ''
+      form.password = ''
       resetTurnstile()
+      activeTab.value = 'login'
+      ElMessageBox.alert(
+        '注册成功！请检查邮箱完成验证后再登录。',
+        '提示',
+        { confirmButtonText: '知道了', type: 'success' },
+      ).catch(() => {})
     }
   } catch (e) {
     formError.value = e.message ?? '操作失败，请重试'

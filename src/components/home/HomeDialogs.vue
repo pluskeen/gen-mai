@@ -6,11 +6,17 @@
     :model-value="quickAddDialogVisible"
     :anchor-member="quickAddAnchorMember"
     :initial-mode="quickAddMode"
+    :preset-other-parent-id="quickAddPresetOtherParent"
     @update:model-value="emit('update:quickAddDialogVisible', $event)"
   />
   <MemberEditDialog :model-value="editDialogVisible" :member="editingMember" @update:model-value="emit('update:editDialogVisible', $event)" />
   <SpouseMemberDialog :model-value="spouseMemberDialogVisible" :member="spouseMember" @update:model-value="emit('update:spouseMemberDialogVisible', $event)" />
-  <MarriageManagerDialog :model-value="marriageManagerVisible" :member="marriageMember" @update:model-value="emit('update:marriageManagerVisible', $event)" />
+  <MarriageManagerDialog
+    :model-value="marriageManagerVisible"
+    :member="marriageMember"
+    @update:model-value="emit('update:marriageManagerVisible', $event)"
+    @add-child="emit('add-child', $event)"
+  />
   <KinshipReview :model-value="showKinshipReview" @update:model-value="emit('update:showKinshipReview', $event)" />
 </template>
 
@@ -31,6 +37,7 @@ defineProps({
   quickAddDialogVisible: { type: Boolean, default: false },
   quickAddAnchorMember: { type: Object, default: null },
   quickAddMode: { type: String, default: "child" },
+  quickAddPresetOtherParent: { type: [String, Number], default: null },
   editDialogVisible: { type: Boolean, default: false },
   editingMember: { type: Object, default: null },
   spouseMemberDialogVisible: { type: Boolean, default: false },
@@ -51,5 +58,6 @@ const emit = defineEmits([
   "update:showKinshipReview",
   "history-restored",
   "sample-generated",
+  "add-child",
 ]);
 </script>

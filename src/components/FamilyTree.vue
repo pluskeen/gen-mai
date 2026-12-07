@@ -128,6 +128,7 @@ import {
 } from "../config/viewSchemes";
 import { buildFamilyLayout } from "../diagram";
 import { buildFamilyEdges, findHighlightedPath } from "../diagram/edges";
+import { findSpouseChildHighlight, mergeHighlight } from "../diagram/edges/spouseHighlight";
 import FamilyTreeCard from "./FamilyTreeCard.vue";
 import FamilyTreeContextMenu from "./FamilyTreeContextMenu.vue";
 import FamilyTreeEdges from "./FamilyTreeEdges.vue";
@@ -270,15 +271,22 @@ const canvas = computed(() => {
 const hoveredMemberId = ref(null);
 let _hoverTimer = null;
 
-// 当前 hover 路径信息（为 null 表示无可高亮路径）
+// 当前 hover 高亮信息（为 null 表示无可高亮内容）：路径高亮 + 悬停配偶时其子女线
 const hoveredPathInfo = computed(() =>
-  findHighlightedPath({
-    layoutUnits: layoutUnits.value,
-    relationships: props.relationships,
-    members: props.members,
-    currentMemberId: props.currentMember?.id ?? null,
-    hoveredMemberId: hoveredMemberId.value,
-  }),
+  mergeHighlight(
+    findHighlightedPath({
+      layoutUnits: layoutUnits.value,
+      relationships: props.relationships,
+      members: props.members,
+      currentMemberId: props.currentMember?.id ?? null,
+      hoveredMemberId: hoveredMemberId.value,
+    }),
+    findSpouseChildHighlight({
+      layoutUnits: layoutUnits.value,
+      relationships: props.relationships,
+      hoveredMemberId: hoveredMemberId.value,
+    }),
+  ),
 );
 
 function onCardHover(cardId) {

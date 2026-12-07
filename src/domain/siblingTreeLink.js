@@ -85,6 +85,36 @@ function attachParentsTo(sourceId, targetId, ctx) {
  *   addParentChild: (parentId, childId, relationType, attrs?) => void
  * }} ctx
  */
+/**
+ * 删除 removedIds 后，会失去全部父母、却仍有同辈关系（兄弟姐妹）的成员 id。
+ * 这些人在族谱树里会变成孤立的根节点，兄弟关系也画不出来，删除前需要提醒。
+ * 只有同辈边的成员才算；无同辈关系的孤子不在此列。
+ */
+export function siblingsLeftParentless(removedIds, relationships) {
+  const removed = new Set(removedIds)
+  const candidates = new Set()
+  for (const r of relationships) {
+    if (CHILD_TYPES.has(r.relationType) && removed.has(r.memberId) && !removed.has(r.relatedId)) {
+      candidates.add(r.relatedId)
+    }
+  }
+
+  const result = []
+  for (const childId of candidates) {
+    const hasParentLeft = listParentIds(childId, relationships).some(pid => !removed.has(pid))
+    if (hasParentLeft) continue
+    const hasSibling = relationships.some(
+      r =>
+        r.relationType === RelationType.SIBLING &&
+        (r.memberId === childId || r.relatedId === childId) &&
+        !removed.has(r.memberId) &&
+        !removed.has(r.relatedId),
+    )
+    if (hasSibling) result.push(childId)
+  }
+  return result
+}
+
 export function syncSiblingOntoParents(memberId, relatedId, ctx) {
   const { relationships } = ctx
   // 先快照双方「原本是否有父母」，避免第一轮写入的边又被第二轮当作来源回灌
