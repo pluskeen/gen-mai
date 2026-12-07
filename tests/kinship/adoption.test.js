@@ -14,7 +14,7 @@ const samples = [
       m("s", "养子", "male", "2000-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "s", relationType: "adopted_son" },
+      { id: "r1", memberId: "me", relatedId: "s", relationType: "adopted_child" },
     ],
   },
   {
@@ -31,7 +31,7 @@ const samples = [
         id: "r1",
         memberId: "me",
         relatedId: "d",
-        relationType: "adopted_daughter",
+        relationType: "adopted_child",
       },
     ],
   },
@@ -55,7 +55,7 @@ describe("kinship 养子", () => {
       m("me", "我", "male", "1975-01-01"),
       m("s", "养子", "male", "2000-01-01"),
     ];
-    const rels = [rel("r1", "me", "s", "adopted_son")];
+    const rels = [rel("r1", "me", "s", "adopted_child")];
     expect(getTitle(calcAllTitles("me", members, rels), "s")).toBe("儿子");
   });
 
@@ -64,7 +64,7 @@ describe("kinship 养子", () => {
       m("me", "我", "female", "1975-01-01"),
       m("d", "养女", "female", "2002-01-01"),
     ];
-    const rels = [rel("r1", "me", "d", "adopted_daughter")];
+    const rels = [rel("r1", "me", "d", "adopted_child")];
     expect(getTitle(calcAllTitles("me", members, rels), "d")).toBe("女儿");
   });
 });

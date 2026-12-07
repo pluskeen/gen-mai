@@ -15,7 +15,7 @@ const samples = [
       m("dil", "儿媳", "female", "1992-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "s", "son"),
+      rel("r1", "me", "s", "child"),
       rel("r2", "s", "dil", "spouse"),
     ],
   },
@@ -31,7 +31,7 @@ const samples = [
       m("sil", "女婿", "male", "1990-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "d", "daughter"),
+      rel("r1", "me", "d", "child"),
       rel("r2", "d", "sil", "spouse"),
     ],
   },
@@ -47,7 +47,7 @@ const samples = [
       m("xdil", "前儿媳", "female", "1992-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "s", "son"),
+      rel("r1", "me", "s", "child"),
       rel("r2", "s", "xdil", "divorced"),
     ],
   },
@@ -64,8 +64,8 @@ const samples = [
       m("gsw", "孙媳", "female", "2002-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "s", "son"),
-      rel("r2", "s", "gs", "son"),
+      rel("r1", "me", "s", "child"),
+      rel("r2", "s", "gs", "child"),
       rel("r3", "gs", "gsw", "spouse"),
     ],
   },
@@ -82,8 +82,8 @@ const samples = [
       m("gdh", "孙女婿", "male", "2000-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "s", "son"),
-      rel("r2", "s", "gd", "daughter"),
+      rel("r1", "me", "s", "child"),
+      rel("r2", "s", "gd", "child"),
       rel("r3", "gd", "gdh", "spouse"),
     ],
   },
@@ -101,9 +101,9 @@ const samples = [
       m("ggsw", "曾孙媳", "female", "2006-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "s", "son"),
-      rel("r2", "s", "gs", "son"),
-      rel("r3", "gs", "ggs", "son"),
+      rel("r1", "me", "s", "child"),
+      rel("r2", "s", "gs", "child"),
+      rel("r3", "gs", "ggs", "child"),
       rel("r4", "ggs", "ggsw", "spouse"),
     ],
   },
@@ -120,8 +120,8 @@ const samples = [
       m("sistaw", "嫂", "female", "1993-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "bro", "f", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "f", "bro", "child"),
       rel("r3", "bro", "sistaw", "spouse"),
     ],
   },
@@ -138,8 +138,8 @@ const samples = [
       m("dilaw", "弟媳", "female", "1996-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "bro", "f", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "f", "bro", "child"),
       rel("r3", "bro", "dilaw", "spouse"),
     ],
   },
@@ -156,8 +156,8 @@ const samples = [
       m("broinlaw", "姐夫", "male", "1991-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "sis", "f", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "f", "sis", "child"),
       rel("r3", "sis", "broinlaw", "spouse"),
     ],
   },
@@ -174,8 +174,8 @@ const samples = [
       m("broinlaw", "妹夫", "male", "1994-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "sis", "f", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "f", "sis", "child"),
       rel("r3", "sis", "broinlaw", "spouse"),
     ],
   },
@@ -193,9 +193,9 @@ const samples = [
       m("uncle", "姑父", "male", "1966-01-01"),
     ],
     relationships: [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "f", "gf", "father"),
-      rel("r3", "aunt", "gf", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "gf", "f", "child"),
+      rel("r3", "gf", "aunt", "child"),
       rel("r4", "aunt", "uncle", "spouse"),
     ],
   },
@@ -214,7 +214,7 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "w", "wf", "father"),
+      rel("r2", "wf", "w", "child"),
     ],
   },
 
@@ -230,7 +230,7 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "w", "wm", "mother"),
+      rel("r2", "wm", "w", "child"),
     ],
   },
 
@@ -247,8 +247,8 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "w", "wf", "father"),
-      rel("r3", "bro", "wf", "father"),
+      rel("r2", "wf", "w", "child"),
+      rel("r3", "wf", "bro", "child"),
     ],
   },
 
@@ -265,8 +265,8 @@ const samples = [
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "hf", "father"),
-      rel("r3", "sis", "hf", "father"),
+      rel("r2", "hf", "h", "child"),
+      rel("r3", "hf", "sis", "child"),
     ],
   },
 
@@ -284,8 +284,8 @@ const samples = [
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "hf", "father"),
-      rel("r3", "sis", "hf", "father"),
+      rel("r2", "hf", "h", "child"),
+      rel("r3", "hf", "sis", "child"),
       rel("r4", "sis", "sish", "spouse"),
     ],
   },
@@ -305,8 +305,8 @@ const samples = [
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "s", "son"),
-      rel("r3", "h", "hf", "father"),
+      rel("r2", "h", "s", "child"),
+      rel("r3", "hf", "h", "child"),
     ],
   },
 
@@ -325,8 +325,8 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "w", "wf", "father"),
-      rel("r3", "wf", "wgf", "father"),
+      rel("r2", "wf", "w", "child"),
+      rel("r3", "wgf", "wf", "child"),
     ],
   },
 
@@ -343,8 +343,8 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "wf", "w", "daughter"),
-      rel("r3", "wgm", "wf", "son"),
+      rel("r2", "wf", "w", "child"),
+      rel("r3", "wgm", "wf", "child"),
     ],
   },
 
@@ -362,9 +362,9 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "w", "wf", "father"),
-      rel("r3", "wf", "wgf", "father"),
-      rel("r4", "wgf", "wggf", "father"),
+      rel("r2", "wf", "w", "child"),
+      rel("r3", "wgf", "wf", "child"),
+      rel("r4", "wggf", "wgf", "child"),
     ],
   },
 
@@ -384,11 +384,11 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "w", "wf", "father"),
-      rel("r3", "wf", "wgf", "father"),
-      rel("r4", "wgf", "wggf", "father"),
-      rel("r5", "wggf", "wgggf", "father"),
-      rel("r6", "wggfsis", "wgggf", "father"),
+      rel("r2", "wf", "w", "child"),
+      rel("r3", "wgf", "wf", "child"),
+      rel("r4", "wggf", "wgf", "child"),
+      rel("r5", "wgggf", "wggf", "child"),
+      rel("r6", "wgggf", "wggfsis", "child"),
     ],
   },
 
@@ -409,11 +409,11 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "w", "wf", "father"),
-      rel("r3", "wf", "wgf", "father"),
-      rel("r4", "wgf", "wggf", "father"),
-      rel("r5", "wggf", "wgggf", "father"),
-      rel("r6", "wggfsis", "wgggf", "father"),
+      rel("r2", "wf", "w", "child"),
+      rel("r3", "wgf", "wf", "child"),
+      rel("r4", "wggf", "wgf", "child"),
+      rel("r5", "wgggf", "wggf", "child"),
+      rel("r6", "wgggf", "wggfsis", "child"),
       rel("r7", "wggfsis", "wggfsish", "spouse"),
     ],
   },
@@ -432,8 +432,8 @@ const samples = [
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "hf", "father"),
-      rel("r3", "sis", "hf", "father"),
+      rel("r2", "hf", "h", "child"),
+      rel("r3", "hf", "sis", "child"),
     ],
   },
 
@@ -451,8 +451,8 @@ const samples = [
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "hf", "father"),
-      rel("r3", "bro", "hf", "father"),
+      rel("r2", "hf", "h", "child"),
+      rel("r3", "hf", "bro", "child"),
     ],
   },
 
@@ -471,9 +471,9 @@ const samples = [
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "hf", "father"),
-      rel("r3", "b1", "hf", "father"),
-      rel("r4", "b2", "hf", "father"),
+      rel("r2", "hf", "h", "child"),
+      rel("r3", "hf", "b1", "child"),
+      rel("r4", "hf", "b2", "child"),
     ],
   },
 
@@ -492,9 +492,9 @@ const samples = [
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "hf", "father"),
-      rel("r3", "b1", "hf", "father"),
-      rel("r4", "b2", "hf", "father"),
+      rel("r2", "hf", "h", "child"),
+      rel("r3", "hf", "b1", "child"),
+      rel("r4", "hf", "b2", "child"),
     ],
   },
 
@@ -513,9 +513,9 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "w", "wf", "father"),
-      rel("r3", "s1", "wf", "father"),
-      rel("r4", "s2", "wf", "father"),
+      rel("r2", "wf", "w", "child"),
+      rel("r3", "wf", "s1", "child"),
+      rel("r4", "wf", "s2", "child"),
     ],
   },
 
@@ -534,9 +534,9 @@ const samples = [
     ],
     relationships: [
       rel("r1", "h", "w", "spouse"),
-      rel("r2", "w", "wf", "father"),
-      rel("r3", "s1", "wf", "father"),
-      rel("r4", "s2", "wf", "father"),
+      rel("r2", "wf", "w", "child"),
+      rel("r3", "wf", "s1", "child"),
+      rel("r4", "wf", "s2", "child"),
     ],
   },
 
@@ -555,8 +555,8 @@ const samples = [
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "hf", "father"),
-      rel("r3", "w", "wf", "father"), // w 有父亲记录，但 isSpouseMember 优先
+      rel("r2", "hf", "h", "child"),
+      rel("r3", "wf", "w", "child"), // w 有父亲记录，但 isSpouseMember 优先
     ],
   },
 
@@ -574,45 +574,45 @@ const samples = [
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "hf", "father"),
-      rel("r3", "w", "wf", "father"),
+      rel("r2", "hf", "h", "child"),
+      rel("r3", "wf", "w", "child"),
     ],
   },
 
   {
-    // 显式认领名单非空：未认领的配偶子女 → 继子
-    name: "继子女-未认领显示继子",
+    // 配偶的子女中另一方父母不是本人 → 继子
+    name: "继子女-另一方父母不是本人时显示继子",
     fromId: "w",
     toId: "step",
     expected: "继子",
     members: [
-      { ...m("w", "妻子", "female", "1993-01-01"), isSpouseMember: true, biologicalChildIds: ["own"] },
+      { ...m("w", "妻子", "female", "1993-01-01"), isSpouseMember: true },
       m("h", "丈夫", "male", "1990-01-01"),
       m("own", "亲生子", "male", "2015-01-01"),
       m("step", "继子", "male", "2012-01-01"),
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "own", "son"),
-      rel("r3", "h", "step", "son"),
+      rel("r2", "h", "own", "child", { otherParentId: "w" }),
+      rel("r3", "h", "step", "child", { otherParentId: null }),
     ],
   },
   {
-    // 同上场景，已认领子女仍显示儿子
-    name: "继子女-已认领仍显示儿子",
+    // 同上场景，另一方父母是本人的子女仍显示儿子
+    name: "继子女-亲生子女仍显示儿子",
     fromId: "w",
     toId: "own",
     expected: "儿子",
     members: [
-      { ...m("w", "妻子", "female", "1993-01-01"), isSpouseMember: true, biologicalChildIds: ["own"] },
+      { ...m("w", "妻子", "female", "1993-01-01"), isSpouseMember: true },
       m("h", "丈夫", "male", "1990-01-01"),
       m("own", "亲生子", "male", "2015-01-01"),
       m("step", "继子", "male", "2012-01-01"),
     ],
     relationships: [
       rel("r1", "w", "h", "spouse"),
-      rel("r2", "h", "own", "son"),
-      rel("r3", "h", "step", "son"),
+      rel("r2", "h", "own", "child", { otherParentId: "w" }),
+      rel("r3", "h", "step", "child", { otherParentId: null }),
     ],
   },
 ];
@@ -639,7 +639,7 @@ describe("kinship 配偶入族", () => {
     ];
     const rels = [
       rel("r1", "hub", "wife", "spouse"),
-      rel("r2", "hub", "fil", "father"),
+      rel("r2", "fil", "hub", "child"),
     ];
     expect(getTitle(calcAllTitles("wife", members, rels), "fil")).toBe("公公");
   });
@@ -652,7 +652,7 @@ describe("kinship 配偶入族", () => {
     ];
     const rels = [
       rel("r1", "hub", "wife", "spouse"),
-      rel("r2", "hub", "mil", "mother"),
+      rel("r2", "mil", "hub", "child"),
     ];
     expect(getTitle(calcAllTitles("wife", members, rels), "mil")).toBe("婆婆");
   });
@@ -666,8 +666,8 @@ describe("kinship 配偶入族", () => {
     ];
     const rels = [
       rel("r1", "hub", "wife", "spouse"),
-      rel("r2", "hub", "f", "father"),
-      rel("r3", "bro", "f", "father"),
+      rel("r2", "f", "hub", "child"),
+      rel("r3", "f", "bro", "child"),
     ];
     // 老公的哥哥对老婆来说是"大伯"
     const title = getTitle(calcAllTitles("wife", members, rels), "bro");
@@ -682,8 +682,8 @@ describe("kinship 配偶入族", () => {
     ];
     const rels = [
       rel("r1", "hub", "wife", "spouse"),
-      rel("r2", "hub", "child", "son"),
-      rel("r3", "wife", "child", "son"),
+      rel("r2", "hub", "child", "child"),
+      rel("r3", "wife", "child", "child"),
     ];
     expect(getTitle(calcAllTitles("wife", members, rels), "child")).toBe(
       "儿子",
@@ -700,9 +700,9 @@ describe("kinship 配偶入族", () => {
     ];
     const rels = [
       rel("r1", "hub", "ex", "divorced"),
-      rel("r2", "hub", "child", "son"),
-      rel("r3", "ex", "child", "son"),
-      rel("r4", "hub", "fil", "father"),
+      rel("r2", "hub", "child", "child"),
+      rel("r3", "ex", "child", "child"),
+      rel("r4", "fil", "hub", "child"),
     ];
     // 子女可达
     expect(getTitle(calcAllTitles("ex", members, rels), "child")).toBe("儿子");

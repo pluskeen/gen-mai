@@ -1,24 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { buildSampleData } from "../../src/domain/sampleTree.js";
 import { normalizeUnionData, parentChildOf } from "../../src/domain/unionAttrs.js";
-import { PARENT_FIRST_TYPES, RelationType } from "../../src/config/relationTypes.js";
+import { CHILD_TYPES, RelationType } from "../../src/config/relationTypes.js";
 
 const run = (opts, times = 30) =>
   Array.from({ length: times }, () => buildSampleData(4, 40, opts));
 
 describe("buildSampleData（示例族谱生成）", () => {
-  it("不再写 biologicalChildIds；外来配偶不直接连亲子边", () => {
+  it("外来配偶不直接连亲子边", () => {
     for (const { members, rels } of run({ includeFolk: true }, 10)) {
       const sm = new Set(members.filter(m => m.isSpouseMember).map(m => m.id));
-      expect(members.some(m => m.biologicalChildIds?.length)).toBe(false);
-      expect(rels.some(r => PARENT_FIRST_TYPES.has(r.relationType) && sm.has(r.memberId))).toBe(false);
+      expect(rels.some(r => CHILD_TYPES.has(r.relationType) && sm.has(r.memberId))).toBe(false);
     }
   });
 
   it("族人亲子边都带 attrs.otherParentId（有则指向外来配偶，无则为 null）", () => {
     for (const { members, rels } of run({ includeFolk: true }, 10)) {
       const ids = new Set(members.map(m => m.id));
-      const edges = rels.filter(r => PARENT_FIRST_TYPES.has(r.relationType));
+      const edges = rels.filter(r => CHILD_TYPES.has(r.relationType));
       expect(edges.length).toBeGreaterThan(0);
       for (const e of edges) {
         expect(e.attrs && "otherParentId" in e.attrs).toBe(true);
@@ -47,18 +46,18 @@ describe("buildSampleData（示例族谱生成）", () => {
         if (r.relationType === RelationType.PARTNER) partners++; else concubines++;
         // 该父亲与此外来女子至少应有一个孩子指向她
         const pointed = rels.some(e => {
-          if (!PARENT_FIRST_TYPES.has(e.relationType)) return false;
+          if (!CHILD_TYPES.has(e.relationType)) return false;
           const { parentId } = parentChildOf(e);
           return parentId === r.memberId && e.attrs.otherParentId === r.relatedId;
         });
         // 末代没有后代时可无子女，故仅在她有孩子时校验
-        const hasKids = rels.some(e => PARENT_FIRST_TYPES.has(e.relationType) && e.attrs?.otherParentId === r.relatedId);
+        const hasKids = rels.some(e => CHILD_TYPES.has(e.relationType) && e.attrs?.otherParentId === r.relatedId);
         if (hasKids) expect(pointed).toBe(true);
       }
       // 归一化不会改写已显式给出的 otherParentId
       const { relationships } = normalizeUnionData(members, rels);
       rels.forEach((r, i) => {
-        if (PARENT_FIRST_TYPES.has(r.relationType)) {
+        if (CHILD_TYPES.has(r.relationType)) {
           expect(relationships[i].attrs.otherParentId).toBe(r.attrs.otherParentId);
         }
       });

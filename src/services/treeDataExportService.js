@@ -4,9 +4,10 @@
  * 导出：{ exportedAt, trees: [{ id, name, dateCalendar, marriagePolicy, kinshipMode, members, relationships }] }
  * 导入冲突策略：skip | overwrite | duplicate（由调用方决策）。
  * members 可含 birthDateLunar / deathDateLunar（农历原文兜底，本地/导出保留）。
- * relationships 可含 attrs（婚序、名分、另一方亲生父母），旧文件缺失时由加载归一化补齐。
+ * relationships 可含 attrs（婚序、名分、另一方父母、长幼）。
+ * 关系类型不在当前支持列表中的文件（旧版本导出）整体拒绝导入。
  */
-import { normalizeMarriagePolicy } from '../config/relationTypes'
+import { normalizeMarriagePolicy, RELATION_TYPES } from '../config/relationTypes'
 
 /**
  * 将指定族谱导出为 JSON 文件并触发下载。
@@ -63,6 +64,11 @@ export function parseImportFile(jsonText, treeListStore) {
   if (!Array.isArray(payload?.trees) || payload.trees.length === 0) {
     throw new Error('无效的族谱数据文件')
   }
+
+  const unsupported = payload.trees.some(t =>
+    (t.relationships ?? []).some(r => !RELATION_TYPES.has(r?.relationType)),
+  )
+  if (unsupported) throw new Error('该备份来自旧版本，关系格式已不再支持，无法导入')
 
   const localIds  = new Set(treeListStore.trees.map(t => t.id))
   const toImport  = []

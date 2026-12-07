@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Gender, RelationType } from "../../src/config/relationTypes.js";
-import { NEW_PARENT, UNKNOWN_PARENT, useQuickAddDialog } from "../../src/composables/useQuickAddDialog.js";
+import { AddRole, NEW_PARENT, UNKNOWN_PARENT, useQuickAddDialog } from "../../src/composables/useQuickAddDialog.js";
 import { useTreeListStore } from "../../src/stores/treeListStore.js";
 import { useTreeStore } from "../../src/stores/treeStore.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
@@ -56,7 +56,7 @@ beforeEach(() => {
 describe("快速添加子女", () => {
   const base = [M("f", "张父", "male"), ext("w1", "王氏", "female"), ext("w2", "李氏", "female"), M("mo", "族内母", "female")];
 
-  it("只有一位配偶：另一方自动选中，写入 otherParentId（不再写 biologicalChildIds）", async () => {
+  it("只有一位配偶：另一方自动选中，写入 otherParentId", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: base.slice(0, 2),
       relationships: [union("u1", "f", "w1", "spouse", "principal", 1)],
@@ -64,14 +64,13 @@ describe("快速添加子女", () => {
     });
     expect(dialog.needSelectOtherParent.value).toBe(false);
     expect(dialog.form.otherParentId).toBe("w1");
-    fill({ childType: RelationType.SON });
+    fill({ childType: AddRole.SON });
     await dialog.handleSubmit();
 
     const child = store.members.find((m) => m.name === "新人");
     const edge = edgesOf((r) => r.relatedId === child.id)[0];
     expect(edge.memberId).toBe("f");
     expect(edge.attrs.otherParentId).toBe("w1");
-    expect(store.memberMap.get("w1").biologicalChildIds ?? []).not.toContain(child.id);
   });
 
   it("多位配偶：未选另一方时拒绝提交，不产生任何成员", async () => {
@@ -107,8 +106,6 @@ describe("快速添加子女", () => {
     const edges = edgesOf((r) => r.relatedId === child.id);
     expect(edges).toHaveLength(1);
     expect(edges[0].attrs).toEqual({ otherParentId: null });
-    expect(store.memberMap.get("w1").biologicalChildIds ?? []).toEqual([]);
-    expect(store.memberMap.get("w2").biologicalChildIds ?? []).toEqual([]);
   });
 
   it("另一方为族内成员：双方各有一条亲子边且互相指向", async () => {
@@ -117,7 +114,7 @@ describe("快速添加子女", () => {
       relationships: [union("u1", "f", "mo", "spouse", "principal", 1)],
       anchorId: "f",
     });
-    fill({ childType: RelationType.DAUGHTER });
+    fill({ childType: AddRole.DAUGHTER });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     const edges = edgesOf((r) => r.relatedId === child.id);
@@ -133,12 +130,12 @@ describe("快速添加子女", () => {
       relationships: [union("u1", "f", "mo", "spouse", "principal", 1)],
       anchorId: "f",
     });
-    fill({ childType: RelationType.ADOPTED_SON });
+    fill({ childType: AddRole.ADOPTED_SON });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     expect(edgesOf((r) => r.relatedId === child.id).map((r) => r.relationType)).toEqual([
-      RelationType.ADOPTED_SON,
-      RelationType.ADOPTED_DAUGHTER,
+      RelationType.ADOPTED_CHILD,
+      RelationType.ADOPTED_CHILD,
     ]);
   });
 
@@ -148,13 +145,12 @@ describe("快速添加子女", () => {
       relationships: [union("u1", "f", "w1", "spouse", "principal", 1)],
       anchorId: "w1",
     });
-    fill({ childType: RelationType.SON });
+    fill({ childType: AddRole.SON });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     const edge = edgesOf((r) => r.relatedId === child.id)[0];
     expect(edge.memberId).toBe("f");
     expect(edge.attrs.otherParentId).toBe("w1");
-    expect(store.memberMap.get("w1").biologicalChildIds ?? []).not.toContain(child.id);
   });
 
   it("外来配偶尚无配偶关系：报错并回滚刚创建的成员", async () => {
@@ -205,7 +201,7 @@ describe("快速添加子女", () => {
         anchorId: "mo",
         mode: "child",
       });
-      fill({ childType: RelationType.DAUGHTER, otherParentId: NEW_PARENT, newParentName: "某男", newParentUnion: "partner" });
+      fill({ childType: AddRole.DAUGHTER, otherParentId: NEW_PARENT, newParentName: "某男", newParentUnion: "partner" });
       await dialog.handleSubmit();
       const other = store.members.find((m) => m.name === "某男");
       expect(other.gender).toBe(Gender.MALE);
@@ -254,20 +250,20 @@ describe("快速添加子女", () => {
 });
 
 describe("快速添加父母", () => {
-  it("已有父亲再添加母亲：母亲边指向父亲，父亲到本人的边补记另一方，并建立婚姻", async () => {
+  it("已有父亲再添加母亲：母亲到本人的亲子边记另一方为父亲，父亲到本人的边补记另一方，并建立婚姻", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("me", "我", "male"), M("f", "父", "male")],
-      relationships: [R("e1", "me", "f", RelationType.FATHER)],
+      relationships: [R("e1", "f", "me", RelationType.CHILD)],
       anchorId: "me",
       mode: "parent",
     });
-    expect(dialog.form.parentType).toBe(RelationType.MOTHER);
+    expect(dialog.form.parentType).toBe(AddRole.MOTHER);
     fill({ gender: Gender.FEMALE });
     await dialog.handleSubmit();
 
     const mother = store.members.find((m) => m.name === "新人");
-    const motherEdge = edgesOf((r) => r.relatedId === mother.id && r.memberId === "me")[0];
-    expect(motherEdge.relationType).toBe(RelationType.MOTHER);
+    const motherEdge = edgesOf((r) => r.memberId === mother.id && r.relatedId === "me")[0];
+    expect(motherEdge.relationType).toBe(RelationType.CHILD);
     expect(motherEdge.attrs.otherParentId).toBe("f");
     expect(edgesOf((r) => r.id === "e1")[0].attrs.otherParentId).toBe(mother.id);
     const marriage = edgesOf((r) => r.relationType === RelationType.SPOUSE);
@@ -280,7 +276,7 @@ describe("快速添加父母", () => {
       policy: "monogamy",
       members: [M("me", "我", "male"), M("f", "父", "male"), ext("old", "原配", "female")],
       relationships: [
-        R("e1", "me", "f", RelationType.FATHER),
+        R("e1", "f", "me", RelationType.CHILD),
         union("u1", "f", "old", "spouse", "principal", 1),
       ],
       anchorId: "me",
@@ -300,7 +296,7 @@ describe("快速添加父母", () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("me", "我", "male"), M("f", "父", "male"), ext("old", "原配", "female")],
       relationships: [
-        R("e1", "me", "f", RelationType.FATHER),
+        R("e1", "f", "me", RelationType.CHILD),
         union("u1", "f", "old", "spouse", "principal", 1),
       ],
       anchorId: "me",
@@ -317,11 +313,11 @@ describe("快速添加父母", () => {
   it("已有父亲时不能重复添加父亲", async () => {
     const { store, dialog, fill } = setup({
       members: [M("me", "我", "male"), M("f", "父", "male")],
-      relationships: [R("e1", "me", "f", RelationType.FATHER)],
+      relationships: [R("e1", "f", "me", RelationType.CHILD)],
       anchorId: "me",
       mode: "parent",
     });
-    fill({ parentType: RelationType.FATHER });
+    fill({ parentType: AddRole.FATHER });
     const before = store.members.length;
     await dialog.handleSubmit();
     expect(store.members).toHaveLength(before);
@@ -338,7 +334,7 @@ describe("快速添加兄弟姐妹", () => {
       mode: "sibling",
     });
     expect(dialog.canAddSibling.value).toBe(false);
-    fill({ siblingType: RelationType.YOUNGER_BROTHER });
+    fill({ siblingType: AddRole.YOUNGER_BROTHER });
     await dialog.handleSubmit();
     expect(store.members).toHaveLength(1);
     expect(msg.error).toHaveBeenCalled();
@@ -349,19 +345,22 @@ describe("快速添加兄弟姐妹", () => {
       members: [M("me", "我", "male"), M("f", "父", "male"), M("mo", "母", "female")],
       relationships: [
         union("u1", "f", "mo", "spouse", "principal", 1),
-        R("e1", "f", "me", RelationType.SON, { otherParentId: "mo" }),
-        R("e2", "mo", "me", RelationType.SON, { otherParentId: "f" }),
+        R("e1", "f", "me", RelationType.CHILD, { otherParentId: "mo" }),
+        R("e2", "mo", "me", RelationType.CHILD, { otherParentId: "f" }),
       ],
       anchorId: "me",
       mode: "sibling",
     });
-    fill({ siblingType: RelationType.YOUNGER_BROTHER });
+    fill({ siblingType: AddRole.YOUNGER_BROTHER });
     await dialog.handleSubmit();
     const sib = store.members.find((m) => m.name === "新人");
-    const parentEdges = edgesOf((r) => r.relatedId === sib.id && [RelationType.SON, RelationType.DAUGHTER].includes(r.relationType));
+    const parentEdges = edgesOf((r) => r.relatedId === sib.id && r.relationType === RelationType.CHILD);
     expect(parentEdges.map((r) => [r.memberId, r.attrs.otherParentId]).sort()).toEqual([
       ["f", "mo"],
       ["mo", "f"],
+    ]);
+    expect(edgesOf((r) => r.relationType === RelationType.SIBLING)).toEqual([
+      expect.objectContaining({ memberId: "me", relatedId: sib.id, attrs: { elderId: "me" } }),
     ]);
   });
 });

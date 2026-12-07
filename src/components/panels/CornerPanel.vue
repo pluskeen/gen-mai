@@ -34,7 +34,7 @@
 <script setup>
 import { ElMessage } from 'element-plus'
 import { ref } from 'vue'
-import { Gender, PARENT_FIRST_TYPES, RelationType } from '../../config/relationTypes'
+import { CHILD_TYPES, Gender } from '../../config/relationTypes'
 import { formatDateWithLunar } from '../../utils/lunarDate'
 import AdvancedSearchDialog from '../dialogs/AdvancedSearchDialog.vue'
 
@@ -48,26 +48,12 @@ const emit = defineEmits(['found', 'clear'])
 const searchName = ref('')
 const advancedVisible = ref(false)
 
-const PARENT_TYPES = [RelationType.FATHER, RelationType.MOTHER]
-
 function getParent(memberId) {
-  // 方式1: 该成员的关系中有 father/mother 条目
-  const direct = props.relationships.find(
-    r => r.memberId === memberId && PARENT_TYPES.includes(r.relationType)
+  const link = props.relationships.find(
+    r => r.relatedId === memberId && CHILD_TYPES.has(r.relationType)
   )
-  if (direct) {
-    const p = props.members.find(m => m.id === direct.relatedId)
-    if (p) return { name: p.name, role: direct.relationType === RelationType.FATHER ? '父' : '母' }
-  }
-  // 方式2: 其他成员以 son/daughter 等指向该成员（父节点的性别判断）
-  const reverse = props.relationships.find(
-    r => r.relatedId === memberId && PARENT_FIRST_TYPES.has(r.relationType)
-  )
-  if (reverse) {
-    const p = props.members.find(m => m.id === reverse.memberId)
-    if (p) return { name: p.name, role: p.gender === Gender.MALE ? '父' : '母' }
-  }
-  return null
+  const p = link && props.members.find(m => m.id === link.memberId)
+  return p ? { name: p.name, role: p.gender === Gender.MALE ? '父' : '母' } : null
 }
 
 function memberLabel(m) {

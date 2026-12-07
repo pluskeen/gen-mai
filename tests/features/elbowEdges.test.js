@@ -44,12 +44,12 @@ describe("buildFamilyEdges elbow + relation theme", () => {
     { id: "u3", x: 200, y: 200, w: 100, h: 120, coupleCX: 50, cards: [{ id: "adopted" }] },
   ];
   const relationships = [
-    { id: "r1", memberId: "dad", relatedId: "son", relationType: RelationType.SON },
+    { id: "r1", memberId: "dad", relatedId: "son", relationType: RelationType.CHILD },
     {
       id: "r2",
       memberId: "dad",
       relatedId: "adopted",
-      relationType: RelationType.ADOPTED_SON,
+      relationType: RelationType.ADOPTED_CHILD,
     },
   ];
 

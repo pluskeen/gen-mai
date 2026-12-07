@@ -14,8 +14,8 @@ describe('siblingTreeLink', () => {
       { id: 'mo', name: '母', gender: 'female' },
     ]
     const relationships = [
-      { id: 1, memberId: 'me', relatedId: 'f', relationType: RelationType.FATHER },
-      { id: 2, memberId: 'mo', relatedId: 'me', relationType: RelationType.DAUGHTER },
+      { id: 1, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD },
+      { id: 2, memberId: 'mo', relatedId: 'me', relationType: RelationType.CHILD },
     ]
     expect(listParentIds('me', relationships, memberMapOf(members)).sort()).toEqual(['f', 'mo'])
   })
@@ -28,9 +28,9 @@ describe('siblingTreeLink', () => {
       { id: 'mo', name: '母', gender: 'female' },
     ]
     const relationships = [
-      { id: 1, memberId: 'me', relatedId: 'f', relationType: RelationType.FATHER },
-      { id: 2, memberId: 'me', relatedId: 'mo', relationType: RelationType.MOTHER },
-      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.YOUNGER_BROTHER },
+      { id: 1, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD },
+      { id: 2, memberId: 'mo', relatedId: 'me', relationType: RelationType.CHILD },
+      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.SIBLING, attrs: { elderId: 'me' } },
     ]
     const added = []
     const n = syncSiblingOntoParents('me', 'bro', {
@@ -48,8 +48,8 @@ describe('siblingTreeLink', () => {
     })
     expect(n).toBe(2)
     expect(added).toEqual([
-      { parentId: 'f', childId: 'bro', relationType: RelationType.SON },
-      { parentId: 'mo', childId: 'bro', relationType: RelationType.SON },
+      { parentId: 'f', childId: 'bro', relationType: RelationType.CHILD },
+      { parentId: 'mo', childId: 'bro', relationType: RelationType.CHILD },
     ])
   })
 
@@ -62,8 +62,8 @@ describe('siblingTreeLink', () => {
     ]
     const relationships = [
       { id: 1, memberId: 'f', relatedId: 'mo', relationType: RelationType.SPOUSE },
-      { id: 2, memberId: 'f', relatedId: 'me', relationType: RelationType.SON },
-      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.YOUNGER_BROTHER },
+      { id: 2, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD },
+      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.SIBLING, attrs: { elderId: 'me' } },
     ]
     const added = []
     syncSiblingOntoParents('me', 'bro', {
@@ -80,8 +80,8 @@ describe('siblingTreeLink', () => {
       },
     })
     expect(added).toEqual([
-      { parentId: 'f', childId: 'bro', relationType: RelationType.SON },
-      { parentId: 'mo', childId: 'bro', relationType: RelationType.SON },
+      { parentId: 'f', childId: 'bro', relationType: RelationType.CHILD },
+      { parentId: 'mo', childId: 'bro', relationType: RelationType.CHILD },
     ])
   })
 
@@ -96,8 +96,8 @@ describe('siblingTreeLink', () => {
     const relationships = [
       { id: 1, memberId: 'f', relatedId: 'w1', relationType: RelationType.SPOUSE },
       { id: 2, memberId: 'f', relatedId: 'w2', relationType: RelationType.SPOUSE },
-      { id: 3, memberId: 'f', relatedId: 'me', relationType: RelationType.SON, attrs: { otherParentId: 'w1' } },
-      { id: 4, memberId: 'me', relatedId: 'sis', relationType: RelationType.YOUNGER_SISTER },
+      { id: 3, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD, attrs: { otherParentId: 'w1' } },
+      { id: 4, memberId: 'me', relatedId: 'sis', relationType: RelationType.SIBLING, attrs: { elderId: 'me' } },
     ]
     const added = []
     const n = syncSiblingOntoParents('me', 'sis', {
@@ -110,7 +110,7 @@ describe('siblingTreeLink', () => {
     })
     expect(n).toBe(1)
     expect(added).toEqual([
-      { parentId: 'f', childId: 'sis', relationType: RelationType.DAUGHTER, attrs: { otherParentId: 'w1' } },
+      { parentId: 'f', childId: 'sis', relationType: RelationType.CHILD, attrs: { otherParentId: 'w1' } },
     ])
   })
 
@@ -123,8 +123,8 @@ describe('siblingTreeLink', () => {
     ]
     const relationships = [
       { id: 1, memberId: 'f', relatedId: 'mo', relationType: RelationType.SPOUSE },
-      { id: 2, memberId: 'f', relatedId: 'me', relationType: RelationType.SON, attrs: { otherParentId: 'mo' } },
-      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.YOUNGER_BROTHER },
+      { id: 2, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD, attrs: { otherParentId: 'mo' } },
+      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.SIBLING, attrs: { elderId: 'me' } },
     ]
     const added = []
     syncSiblingOntoParents('me', 'bro', {
@@ -136,8 +136,8 @@ describe('siblingTreeLink', () => {
       },
     })
     expect(added).toEqual([
-      { parentId: 'f', childId: 'bro', relationType: RelationType.SON, attrs: { otherParentId: 'mo' } },
-      { parentId: 'mo', childId: 'bro', relationType: RelationType.SON, attrs: { otherParentId: 'f' } },
+      { parentId: 'f', childId: 'bro', relationType: RelationType.CHILD, attrs: { otherParentId: 'mo' } },
+      { parentId: 'mo', childId: 'bro', relationType: RelationType.CHILD, attrs: { otherParentId: 'f' } },
     ])
   })
 
@@ -150,8 +150,8 @@ describe('siblingTreeLink', () => {
     ]
     const relationships = [
       { id: 1, memberId: 'f', relatedId: 'w1', relationType: RelationType.SPOUSE },
-      { id: 2, memberId: 'f', relatedId: 'me', relationType: RelationType.SON, attrs: { otherParentId: null } },
-      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.YOUNGER_BROTHER },
+      { id: 2, memberId: 'f', relatedId: 'me', relationType: RelationType.CHILD, attrs: { otherParentId: null } },
+      { id: 3, memberId: 'me', relatedId: 'bro', relationType: RelationType.SIBLING, attrs: { elderId: 'me' } },
     ]
     const added = []
     syncSiblingOntoParents('me', 'bro', {
@@ -163,7 +163,7 @@ describe('siblingTreeLink', () => {
       },
     })
     expect(added).toEqual([
-      { parentId: 'f', childId: 'bro', relationType: RelationType.SON, attrs: { otherParentId: null } },
+      { parentId: 'f', childId: 'bro', relationType: RelationType.CHILD, attrs: { otherParentId: null } },
     ])
   })
 
@@ -173,7 +173,7 @@ describe('siblingTreeLink', () => {
       { id: 'b', name: '乙', gender: 'male' },
     ]
     const relationships = [
-      { id: 1, memberId: 'a', relatedId: 'b', relationType: RelationType.YOUNGER_BROTHER },
+      { id: 1, memberId: 'a', relatedId: 'b', relationType: RelationType.SIBLING, attrs: { elderId: 'a' } },
     ]
     const n = syncSiblingOntoParents('a', 'b', {
       relationships,

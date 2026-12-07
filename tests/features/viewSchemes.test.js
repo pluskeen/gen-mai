@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { EdgeStyle } from "../../src/config/edgeStyles";
-import { LayoutMode } from "../../src/config/layoutModes";
 import {
   Density,
   EdgeTheme,
-  findSchemeByLayoutEdge,
   findSchemeIndexById,
   getDensityMetrics,
   getViewScheme,
@@ -35,11 +33,6 @@ describe("viewSchemes", () => {
       chrome: "minimal",
     });
     expect(getViewScheme("relation-color").edgeTheme).toBe(EdgeTheme.RELATION);
-  });
-
-  it("findSchemeByLayoutEdge 匹配默认疏密的经典组合", () => {
-    const matched = findSchemeByLayoutEdge(LayoutMode.VERTICAL, EdgeStyle.CURVE);
-    expect(matched?.id).toBe("classic-curve");
   });
 
   it("疏密度量：海报更大、精简更紧", () => {

@@ -1,8 +1,4 @@
-import {
-  CHILD_TYPES,
-  PARENT_FIRST_TYPES,
-  UNION_TYPES,
-} from "../../config/relationTypes";
+import { CHILD_TYPES, UNION_TYPES } from "../../config/relationTypes";
 import { attrsOf, listUnionRelations, parentChildOf } from "../../domain/unionAttrs";
 
 function buildRawUnits(members, relationships) {

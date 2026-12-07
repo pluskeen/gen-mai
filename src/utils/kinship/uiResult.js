@@ -10,7 +10,6 @@ const FIX_SUMMARY_MAP = {
   'ex-spouse-override':                       '前配偶称呼强制补全',
   'ex-in-law':                                '前姻亲（离婚后）',
   'adopted-child-normalized':                 '领养子女统一为儿子/女儿',
-  'step-child-override':                      '未认领子女标为继子/继女',
   'traditional-title':                        '按名分取传统称谓（嫡/庶/继）',
   'multi-result-retained':                    '保留多候选结果',
   'age-disambiguated-self-generation':        '按同辈参照人生日收窄长幼',

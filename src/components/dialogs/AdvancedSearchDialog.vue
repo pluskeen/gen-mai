@@ -91,7 +91,7 @@
             <el-option
               v-for="item in relationTypeOptions"
               :key="item.value"
-              :label="item.label + ' (' + item.value + ')'"
+              :label="item.label"
               :value="item.value"
             />
           </el-select>

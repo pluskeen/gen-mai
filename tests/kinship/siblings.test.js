@@ -16,8 +16,8 @@ const samples = [
       m("f", "父", "male", "1965-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "bro", relatedId: "f", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "f", relatedId: "bro", relationType: "child" },
     ],
   },
   {
@@ -31,8 +31,8 @@ const samples = [
       m("f", "父", "male", "1965-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "sis", relatedId: "f", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "f", relatedId: "sis", relationType: "child" },
     ],
   },
   // 有生日：全部有生日时按同性排行，rank=1 elder → '大哥'
@@ -47,8 +47,8 @@ const samples = [
       m("f", "父", "male", "1970-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "bro", relatedId: "f", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "f", relatedId: "bro", relationType: "child" },
     ],
   },
   {
@@ -63,8 +63,8 @@ const samples = [
       m("f", "父", "male", "1965-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "bro", relatedId: "f", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "f", relatedId: "bro", relationType: "child" },
     ],
   },
   {
@@ -78,8 +78,8 @@ const samples = [
       m("f", "父", "male", "1970-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "sis", relatedId: "f", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "f", relatedId: "sis", relationType: "child" },
     ],
   },
 ];
@@ -104,8 +104,8 @@ describe("kinship 兄弟姐妹", () => {
       m("f", "父", "male", "1970-01-01"),
     ];
     const rels = [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "bro", "f", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "f", "bro", "child"),
     ];
     expect(getTitle(calcAllTitles("me", members, rels), "bro")).toBe("大哥");
   });
@@ -117,8 +117,8 @@ describe("kinship 兄弟姐妹", () => {
       m("f", "父", "male", "1965-01-01"),
     ];
     const rels = [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "bro", "f", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "f", "bro", "child"),
     ];
     // 只有两兄弟都有生日，但父亲无生日不影响
     const title = getTitle(calcAllTitles("me", members, rels), "bro");
@@ -132,8 +132,8 @@ describe("kinship 兄弟姐妹", () => {
       m("f", "父", "male", "1965-01-01"),
     ];
     const rels = [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "bro", "f", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "f", "bro", "child"),
     ];
     const title = getTitle(calcAllTitles("me", members, rels), "bro");
     expect(title).toMatch(/哥哥|弟弟/);

@@ -2,23 +2,14 @@
  * 兄弟姐妹 → 父母树链接（域规则）。
  * 兄弟关系落库后，把双方挂到相同父母节点上。
  */
-import { ACTIVE_SPOUSE_TYPES, Gender, PARENT_FIRST_TYPES, RelationType, SIBLING_TYPES } from '../config/relationTypes'
+import { ACTIVE_SPOUSE_TYPES, CHILD_TYPES, RelationType } from '../config/relationTypes'
 import { attrsOf, findParentChildRelation } from './unionAttrs'
 
-/**
- * 收集成员已有的父母 id（兼容 child→parent / parent→child 两种落库方向）。
- */
-export function listParentIds(memberId, relationships, memberMap) {
+/** 收集成员已有的父母 id（有亲子边的一方，不含只在 otherParentId 中出现的外来配偶） */
+export function listParentIds(memberId, relationships) {
   const ids = new Set()
   for (const r of relationships) {
-    if (r.memberId === memberId && (r.relationType === RelationType.FATHER || r.relationType === RelationType.MOTHER)) {
-      ids.add(r.relatedId)
-      continue
-    }
-    if (r.relatedId === memberId && PARENT_FIRST_TYPES.has(r.relationType)) {
-      const parent = memberMap.get(r.memberId)
-      if (parent) ids.add(parent.id)
-    }
+    if (r.relatedId === memberId && CHILD_TYPES.has(r.relationType)) ids.add(r.memberId)
   }
   return [...ids]
 }
@@ -37,19 +28,7 @@ export function expandParentsWithSpouses(parentIds, relationships) {
 }
 
 function hasParentChildLink(parentId, childId, relationships) {
-  return relationships.some(r => {
-    if (PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === parentId && r.relatedId === childId) return true
-    if (
-      (r.relationType === RelationType.FATHER || r.relationType === RelationType.MOTHER) &&
-      r.memberId === childId &&
-      r.relatedId === parentId
-    ) return true
-    return false
-  })
-}
-
-function childRelTypeFor(childGender) {
-  return childGender === Gender.FEMALE ? RelationType.DAUGHTER : RelationType.SON
+  return findParentChildRelation(parentId, childId, relationships) != null
 }
 
 /**
@@ -61,9 +40,7 @@ function childRelTypeFor(childGender) {
  */
 function attachParentsTo(sourceId, targetId, ctx) {
   const { relationships, memberMap, addParentChild } = ctx
-  const target = memberMap.get(targetId)
-  const targetRelType = childRelTypeFor(target?.gender)
-  const directParents = listParentIds(sourceId, relationships, memberMap)
+  const directParents = listParentIds(sourceId, relationships)
   const edges = directParents.map(pid => ({ pid, edge: findParentChildRelation(pid, sourceId, relationships) }))
   const hasInfo = edges.some(({ edge }) => edge && 'otherParentId' in attrsOf(edge))
 
@@ -71,7 +48,7 @@ function attachParentsTo(sourceId, targetId, ctx) {
   if (!hasInfo) {
     for (const parentId of expandParentsWithSpouses(directParents, relationships)) {
       if (!hasParentChildLink(parentId, targetId, relationships)) {
-        addParentChild(parentId, targetId, targetRelType)
+        addParentChild(parentId, targetId, RelationType.CHILD)
         added += 1
       }
     }
@@ -82,7 +59,7 @@ function attachParentsTo(sourceId, targetId, ctx) {
     const attrs = attrsOf(edge)
     const hasOther = 'otherParentId' in attrs
     if (!hasParentChildLink(pid, targetId, relationships)) {
-      addParentChild(pid, targetId, targetRelType, hasOther ? { otherParentId: attrs.otherParentId } : {})
+      addParentChild(pid, targetId, RelationType.CHILD, hasOther ? { otherParentId: attrs.otherParentId } : {})
       added += 1
     }
     const otherId = hasOther ? attrs.otherParentId : null
@@ -91,7 +68,7 @@ function attachParentsTo(sourceId, targetId, ctx) {
     if (!other) continue
     // 外来另一方不写镜像边：新边上的 attrs.otherParentId 已足以表达
     if (!other.isSpouseMember && !directParents.includes(otherId) && !hasParentChildLink(otherId, targetId, relationships)) {
-      addParentChild(otherId, targetId, targetRelType, { otherParentId: pid })
+      addParentChild(otherId, targetId, RelationType.CHILD, { otherParentId: pid })
       added += 1
     }
   }
@@ -109,29 +86,13 @@ function attachParentsTo(sourceId, targetId, ctx) {
  * }} ctx
  */
 export function syncSiblingOntoParents(memberId, relatedId, ctx) {
-  const { relationships, memberMap } = ctx
+  const { relationships } = ctx
   // 先快照双方「原本是否有父母」，避免第一轮写入的边又被第二轮当作来源回灌
-  const memberHadParents = listParentIds(memberId, relationships, memberMap).length > 0
-  const relatedHadParents = listParentIds(relatedId, relationships, memberMap).length > 0
+  const memberHadParents = listParentIds(memberId, relationships).length > 0
+  const relatedHadParents = listParentIds(relatedId, relationships).length > 0
 
   let added = 0
   if (memberHadParents) added += attachParentsTo(memberId, relatedId, ctx)
   if (relatedHadParents) added += attachParentsTo(relatedId, memberId, ctx)
   return added
-}
-
-/**
- * 遍历全部直接同辈边，补齐缺失的亲子挂载（用于加载/导入后的树修复）。
- */
-export function repairAllSiblingTreeLinks(relationships, memberMap, addParentChild) {
-  let total = 0
-  const siblingRels = relationships.filter(r => SIBLING_TYPES.has(r.relationType))
-  for (const r of siblingRels) {
-    total += syncSiblingOntoParents(r.memberId, r.relatedId, {
-      relationships,
-      memberMap,
-      addParentChild,
-    })
-  }
-  return total
 }

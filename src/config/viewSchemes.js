@@ -149,21 +149,6 @@ export function findSchemeIndexById(id) {
   return VIEW_SCHEMES.findIndex((s) => s.id === id);
 }
 
-/** 兼容旧持久化：仅有 layout+edge 时粗匹配到方案 */
-export function findSchemeByLayoutEdge(layoutMode, edgeStyle) {
-  const edge = edgeStyle === EdgeStyle.AUTO ? EdgeStyle.CURVE : edgeStyle;
-  return (
-    VIEW_SCHEMES.find(
-      (s) =>
-        s.layoutMode === layoutMode &&
-        s.edgeStyle === edge &&
-        s.density === Density.DEFAULT &&
-        s.edgeTheme === EdgeTheme.INK &&
-        s.chrome === ChromeMode.FULL,
-    ) ?? null
-  );
-}
-
 export function getDensityMetrics(density) {
   return DENSITY_METRICS[density] ?? DENSITY_METRICS[Density.DEFAULT];
 }

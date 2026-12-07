@@ -52,10 +52,10 @@
       </el-form-item>
       <el-form-item label="称谓" prop="childType">
         <el-radio-group v-model="form.childType">
-          <el-radio-button :value="RelationType.SON">儿子</el-radio-button>
-          <el-radio-button :value="RelationType.DAUGHTER">女儿</el-radio-button>
-          <el-radio-button :value="RelationType.ADOPTED_SON">养子</el-radio-button>
-          <el-radio-button :value="RelationType.ADOPTED_DAUGHTER">养女</el-radio-button>
+          <el-radio-button :value="AddRole.SON">儿子</el-radio-button>
+          <el-radio-button :value="AddRole.DAUGHTER">女儿</el-radio-button>
+          <el-radio-button :value="AddRole.ADOPTED_SON">养子</el-radio-button>
+          <el-radio-button :value="AddRole.ADOPTED_DAUGHTER">养女</el-radio-button>
         </el-radio-group>
       </el-form-item>
       <el-form-item label="出生日期">
@@ -130,10 +130,10 @@
         </el-form-item>
         <el-form-item label="称谓" prop="parentType">
           <el-radio-group v-model="form.parentType">
-            <el-radio-button :value="RelationType.FATHER" :disabled="alreadyHasFather">
+            <el-radio-button :value="AddRole.FATHER" :disabled="alreadyHasFather">
               爸爸{{ alreadyHasFather ? '（已有）' : '' }}
             </el-radio-button>
-            <el-radio-button :value="RelationType.MOTHER" :disabled="alreadyHasMother">
+            <el-radio-button :value="AddRole.MOTHER" :disabled="alreadyHasMother">
               妈妈{{ alreadyHasMother ? '（已有）' : '' }}
             </el-radio-button>
           </el-radio-group>
@@ -168,10 +168,10 @@
         </el-form-item>
         <el-form-item label="称谓" prop="siblingType">
           <el-radio-group v-model="form.siblingType">
-            <el-radio-button :value="RelationType.ELDER_BROTHER">哥哥</el-radio-button>
-            <el-radio-button :value="RelationType.YOUNGER_BROTHER">弟弟</el-radio-button>
-            <el-radio-button :value="RelationType.ELDER_SISTER">姐姐</el-radio-button>
-            <el-radio-button :value="RelationType.YOUNGER_SISTER">妹妹</el-radio-button>
+            <el-radio-button :value="AddRole.ELDER_BROTHER">哥哥</el-radio-button>
+            <el-radio-button :value="AddRole.YOUNGER_BROTHER">弟弟</el-radio-button>
+            <el-radio-button :value="AddRole.ELDER_SISTER">姐姐</el-radio-button>
+            <el-radio-button :value="AddRole.YOUNGER_SISTER">妹妹</el-radio-button>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="出生日期">
@@ -294,8 +294,8 @@ import { computed, toRef } from 'vue'
 import CalendarDateField from '../forms/CalendarDateField.vue'
 import { formatDateWithLunar } from '../../utils/lunarDate'
 import { useTreeListStore } from '../../stores/treeListStore'
-import { Gender, RelationType } from '../../config/relationTypes'
-import { NEW_PARENT, UNKNOWN_PARENT, useQuickAddDialog } from '../../composables/useQuickAddDialog'
+import { Gender } from '../../config/relationTypes'
+import { AddRole, NEW_PARENT, UNKNOWN_PARENT, useQuickAddDialog } from '../../composables/useQuickAddDialog'
 
 const props = defineProps({
   modelValue:  { type: Boolean, default: false },

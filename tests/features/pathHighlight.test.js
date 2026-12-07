@@ -3,15 +3,21 @@ import { RelationType } from '../../src/config/relationTypes'
 import { findHighlightedPath } from '../../src/diagram/edges/pathHighlight'
 
 const m = (id, name) => ({ id, name })
-const rel = (id, memberId, relatedId, relationType) => ({ id, memberId, relatedId, relationType })
+const rel = (id, memberId, relatedId, relationType, attrs) => ({
+  id,
+  memberId,
+  relatedId,
+  relationType,
+  ...(attrs ? { attrs } : {}),
+})
 const unit = (id, cardIds) => ({ id, cards: cardIds.map((cid) => ({ id: cid })) })
 
 describe('findHighlightedPath', () => {
   const members = [m('dad', '张父'), m('me', '张三'), m('spouse', '李四'), m('stranger', '陌生人')]
 
   const relationships = [
-    // 张父是张三的父亲：memberId=父辈，relatedId=子辈（SON 属于 PARENT_FIRST_TYPES）
-    rel('r1', 'dad', 'me', RelationType.SON),
+    // 张父是张三的父亲：亲子边 memberId=父母，relatedId=子女
+    rel('r1', 'dad', 'me', RelationType.CHILD),
   ]
 
   const layoutUnits = [

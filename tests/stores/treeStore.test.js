@@ -21,7 +21,6 @@ describe("treeStore", () => {
       expect(m.name).toBe("张三");
       expect(m.isDeceased).toBe(false);
       expect(m.phones).toEqual([]);
-      expect(m.biologicalChildIds).toBeUndefined(); // 已弃用，新成员不再带该字段
       expect(typeof m.createdAt).toBe("string");
       expect(store.members).toHaveLength(1);
       expect(store.consumeActionDesc()).toContain("张三");
@@ -76,21 +75,23 @@ describe("treeStore", () => {
       expect(store.consumeActionDesc()).toContain("name");
     });
 
-    it("性别变更时联动修正指向该成员的关系类型", () => {
+    it("性别变更不改写关系数据（父 / 母由成员性别推导）", () => {
       const store = useTreeStore();
       const child = store.addMember({ name: "子", gender: Gender.MALE });
       const parent = store.addMember({ name: "父", gender: Gender.MALE });
-      // relationType 描述 relatedId 相对 memberId 的关系：parent 是 child 的 father
       store.addRelationship({
-        memberId: child.id,
-        relatedId: parent.id,
-        relationType: RelationType.FATHER,
+        memberId: parent.id,
+        relatedId: child.id,
+        relationType: RelationType.CHILD,
       });
 
       store.updateMember(parent.id, { gender: Gender.FEMALE });
 
-      expect(store.relationships[0].relationType).toBe(RelationType.MOTHER);
-      expect(store.consumeActionDesc()).toContain("同步修正");
+      expect(store.relationships[0]).toMatchObject({
+        memberId: parent.id,
+        relatedId: child.id,
+        relationType: RelationType.CHILD,
+      });
     });
   });
 
@@ -99,7 +100,7 @@ describe("treeStore", () => {
       const store = useTreeStore();
       const a = store.addMember({ name: "A", gender: Gender.MALE });
       const b = store.addMember({ name: "B", gender: Gender.MALE });
-      store.addRelationship({ memberId: a.id, relatedId: b.id, relationType: RelationType.FATHER });
+      store.addRelationship({ memberId: b.id, relatedId: a.id, relationType: RelationType.CHILD });
 
       store.deleteMember(b.id);
 
@@ -114,7 +115,7 @@ describe("treeStore", () => {
       const store = useTreeStore();
       const a = store.addMember({ name: "A", gender: Gender.MALE });
       const b = store.addMember({ name: "B", gender: Gender.MALE });
-      store.addRelationship({ memberId: a.id, relatedId: b.id, relationType: RelationType.FATHER });
+      store.addRelationship({ memberId: b.id, relatedId: a.id, relationType: RelationType.CHILD });
       store.deleteMember(b.id);
       const recycleId = store.recycleBin[0].recycleId;
 
@@ -171,12 +172,12 @@ describe("treeStore", () => {
       const a = store.addMember({ name: "A", gender: Gender.MALE });
       const b = store.addMember({ name: "B", gender: Gender.MALE });
 
-      store.addRelationship({ memberId: a.id, relatedId: b.id, relationType: RelationType.FATHER });
+      store.addRelationship({ memberId: b.id, relatedId: a.id, relationType: RelationType.CHILD });
       expect(store.relationships).toHaveLength(1);
       const relId = store.relationships[0].id;
 
-      store.updateRelationship(relId, { relationType: RelationType.MOTHER });
-      expect(store.relationships[0].relationType).toBe(RelationType.MOTHER);
+      store.updateRelationship(relId, { relationType: RelationType.ADOPTED_CHILD });
+      expect(store.relationships[0].relationType).toBe(RelationType.ADOPTED_CHILD);
 
       store.deleteRelationship(relId);
       expect(store.relationships).toHaveLength(0);
@@ -246,7 +247,7 @@ describe("treeStore", () => {
       const store = useTreeStore();
       const p = store.addMember({ name: "P", gender: Gender.MALE });
       const c = store.addMember({ name: "C", gender: Gender.MALE });
-      store.addRelationship({ memberId: p.id, relatedId: c.id, relationType: RelationType.SON, attrs: { foo: 1 } });
+      store.addRelationship({ memberId: p.id, relatedId: c.id, relationType: RelationType.CHILD, attrs: { foo: 1 } });
       const relId = store.relationships[0].id;
 
       store.updateRelationship(relId, { attrs: { otherParentId: 42 } });
@@ -254,18 +255,18 @@ describe("treeStore", () => {
       expect(store.relationships[0].attrs).toEqual({ foo: 1, otherParentId: 42 });
     });
 
-    it("loadTree 归一化旧数据：remarried 合并为 spouse，并按认领名单补另一方亲生父母", () => {
+    it("loadTree 为缺失的婚序补默认值，不推断子女的另一方父母", () => {
       localStorage.setItem("zu_pu_tree_t1", JSON.stringify({
         members: [
           { id: 1, name: "夫", gender: "male" },
-          { id: 2, name: "前妻", gender: "female", isSpouseMember: true, biologicalChildIds: [4] },
-          { id: 3, name: "后妻", gender: "female", isSpouseMember: true, biologicalChildIds: [] },
+          { id: 2, name: "前妻", gender: "female", isSpouseMember: true },
+          { id: 3, name: "后妻", gender: "female", isSpouseMember: true },
           { id: 4, name: "长子", gender: "male" },
         ],
         relationships: [
           { id: 11, memberId: 1, relatedId: 2, relationType: "divorced" },
-          { id: 12, memberId: 1, relatedId: 3, relationType: "remarried" },
-          { id: 13, memberId: 1, relatedId: 4, relationType: "son" },
+          { id: 12, memberId: 1, relatedId: 3, relationType: "spouse" },
+          { id: 13, memberId: 1, relatedId: 4, relationType: "child" },
         ],
       }));
       const store = useTreeStore();
@@ -274,7 +275,7 @@ describe("treeStore", () => {
       const byId = new Map(store.relationships.map((r) => [r.id, r]));
       expect(byId.get(12).relationType).toBe(RelationType.SPOUSE);
       expect(byId.get(12).attrs.orderBy["1"]).toBe(2);
-      expect(byId.get(13).attrs.otherParentId).toBe(2);
+      expect(byId.get(13).attrs?.otherParentId).toBeUndefined();
     });
   });
 
@@ -285,7 +286,7 @@ describe("treeStore", () => {
     store.setCurrentMember(parent);
     expect(store.currentMemberHasChildren).toBe(false);
 
-    store.addRelationship({ memberId: parent.id, relatedId: child.id, relationType: RelationType.SON });
+    store.addRelationship({ memberId: parent.id, relatedId: child.id, relationType: RelationType.CHILD });
     // setCurrentMember 存的是快照引用，重新设置以拿到最新的 computed 依赖
     store.setCurrentMember(store.members.find((m) => m.id === parent.id));
     expect(store.currentMemberHasChildren).toBe(true);
@@ -310,7 +311,7 @@ describe("treeStore", () => {
 
     store.bulkImport(
       [{ id: 1001, name: "新成员", gender: Gender.MALE }],
-      [{ id: 2001, memberId: 1001, relatedId: 1001, relationType: RelationType.FATHER }],
+      [{ id: 2001, memberId: 1001, relatedId: 1001, relationType: RelationType.CHILD }],
       "导入测试"
     );
 

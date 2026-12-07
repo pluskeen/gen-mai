@@ -36,11 +36,11 @@ const relationships = [
   union("u2", "f", "w2", "spouse", "concubine", 2),
   union("u3", "f", "w3", "spouse", "successor", 3),
   union("u4", "f", "p", "partner", undefined, 4),
-  child("e1", "f", "c1", "son", "w1"),
-  child("e2", "f", "c2", "son", "w2"),
-  child("e3", "f", "c3", "son", "w3"),
-  child("e4", "f", "c4", "daughter", "p"),
-  child("e5", "f", "c5", "son", null),
+  child("e1", "f", "c1", "child", "w1"),
+  child("e2", "f", "c2", "child", "w2"),
+  child("e3", "f", "c3", "child", "w3"),
+  child("e4", "f", "c4", "child", "p"),
+  child("e5", "f", "c5", "child", null),
 ];
 
 const titles = (baseId, rels = relationships, mems = members) => calcAllTitles(baseId, mems, rels);
@@ -86,7 +86,7 @@ describe("继亲称谓：父亲的多位妻妾", () => {
     const rels = [
       union("u1", "f", "w1", "spouse", "principal", 1),
       union("u2", "f", "w3", "spouse", "principal", 2),
-      child("e1", "f", "c1", "son", "w1"),
+      child("e1", "f", "c1", "child", "w1"),
     ];
     const mems = members.filter((x) => ["f", "w1", "w3", "c1"].includes(x.id));
     expect(title(titles("c1", rels, mems), "w3")).toBe("继母");
@@ -95,7 +95,7 @@ describe("继亲称谓：父亲的多位妻妾", () => {
   it("旧数据（亲子边无 otherParentId）保持原称呼，不做继亲判定", () => {
     const rels = [
       { id: "u1", memberId: "f", relatedId: "w1", relationType: "spouse" },
-      { id: "e1", memberId: "f", relatedId: "c1", relationType: "son" },
+      { id: "e1", memberId: "f", relatedId: "c1", relationType: "child" },
     ];
     const mems = members.filter((x) => ["f", "w1", "c1"].includes(x.id));
     expect(title(titles("c1", rels, mems), "w1")).toBe("妈妈");
@@ -112,7 +112,7 @@ describe("继亲称谓：母亲的多位丈夫", () => {
   const rels = [
     union("u1", "mo", "h1", "divorced", "principal", 1),
     union("u2", "mo", "h2", "spouse", "successor", 2),
-    child("e1", "mo", "k", "daughter", "h1"),
+    child("e1", "mo", "k", "child", "h1"),
   ];
 
   it("母亲的现任丈夫（非生父）为继父，生父为爸爸", () => {
@@ -150,8 +150,8 @@ describe("继子女 / 庶子女 / 同夫姐妹", () => {
     const rels = [
       union("u1", "f0", "w", "spouse", "principal", 1),
       union("u2", "g", "w", "divorced", "principal", 1),
-      child("e0", "ff", "f0", "son", null),
-      child("e1", "g", "x", "son", "w"),
+      child("e0", "ff", "f0", "child", null),
+      child("e1", "g", "x", "child", "w"),
     ];
     expect(title(titles("f0", rels, mems), "x")).toBe("继子");
   });
@@ -217,12 +217,12 @@ describe("一妻多夫", () => {
     m("k2", "乙子", "male", "1983-01-01"),
   ];
   const rels = [
-    child("e0", "ff", "h1", "son", null),
-    child("e00", "ff", "h2", "son", null),
+    child("e0", "ff", "h1", "child", null),
+    child("e00", "ff", "h2", "child", null),
     union("u1", "h1", "w", "spouse", "principal", 1, 1),
     union("u2", "h2", "w", "spouse", "successor", 1, 2),
-    child("e1", "h1", "k1", "son", "w"),
-    child("e2", "h2", "k2", "son", "w"),
+    child("e1", "h1", "k1", "child", "w"),
+    child("e2", "h2", "k2", "child", "w"),
   ];
 
   it("妻子视角：两位丈夫各自的亲生子女都是儿子", () => {
@@ -253,11 +253,11 @@ describe("一妻多夫", () => {
       m("k2", "乙子", "male"),
     ];
     const rels2 = [
-      child("a", "ff", "h1", "son", null),
-      child("b", "gg", "g", "son", null),
+      child("a", "ff", "h1", "child", null),
+      child("b", "gg", "g", "child", null),
       union("u1", "h1", "w", "spouse", "principal", 1, 1),
       union("u2", "g", "w", "spouse", "successor", 1, 2),
-      child("e2", "g", "k2", "son", "w"),
+      child("e2", "g", "k2", "child", "w"),
     ];
     const t = titles("h1", rels2, mems2);
     expect(title(t, "w")).toBe("老婆");
@@ -271,7 +271,7 @@ describe("名分与称谓的其他组合", () => {
   const withKinds = (kindA, kindB, orderA = 1, orderB = 2) => [
     union("u1", "f", "a", "spouse", kindA, orderA),
     union("u2", "f", "b", "spouse", kindB, orderB),
-    child("e", "f", "c", "son", "a"),
+    child("e", "f", "c", "child", "a"),
   ];
 
   it("平妻视同正室：对非亲生子女为嫡母", () => {
@@ -292,7 +292,7 @@ describe("名分与称谓的其他组合", () => {
     const rels = [
       union("u1", "mo", "h1", "divorced", "principal", 1),
       union("u2", "mo", "h2", "spouse", "uxorilocal", 2),
-      child("e", "mo", "k", "son", "h1"),
+      child("e", "mo", "k", "child", "h1"),
     ];
     expect(title(titles("k", rels, mems), "h2")).toBe("继父");
   });
@@ -307,7 +307,7 @@ describe("名分与称谓的其他组合", () => {
     const rels = [
       union("u1", "mo", "h1", "spouse", "principal", 1),
       union("u2", "mo", "pt", "partner", undefined, 2),
-      child("e", "mo", "k", "son", "h1"),
+      child("e", "mo", "k", "child", "h1"),
     ];
     expect(title(titles("k", rels, mems), "pt")).toBe("母亲的伴侣");
   });
@@ -317,7 +317,7 @@ describe("名分与称谓的其他组合", () => {
     const rels = [
       union("u1", "f", "a", "spouse", "principal", 1),
       union("u2", "f", "b", "spouse", "successor", 2),
-      child("e", "f", "k", "adopted_son", "b"),
+      child("e", "f", "k", "adopted_child", "b"),
     ];
     const t = titles("k", rels, mems);
     expect(title(t, "b")).toBe("妈妈");
@@ -326,7 +326,7 @@ describe("名分与称谓的其他组合", () => {
 
   it("没有任何结合记录的亲子边：不抛错、不产生继亲称谓", () => {
     const mems = [m("f", "父", "male"), m("c", "子", "male")];
-    const rels = [child("e", "f", "c", "son", null)];
+    const rels = [child("e", "f", "c", "child", null)];
     const t = titles("c", rels, mems);
     expect(title(t, "f")).toBe("爸爸");
     expect(tags(t, "f")).toEqual([]);
@@ -344,12 +344,12 @@ describe("一妻多夫：两位丈夫不是兄弟", () => {
     m("k2", "乙子", "male", "1983-01-01"),
   ];
   const rels = [
-    child("a", "ff", "h1", "son", null),
-    child("b", "g", "h2", "son", null),
+    child("a", "ff", "h1", "child", null),
+    child("b", "g", "h2", "child", null),
     union("u1", "h1", "w", "spouse", "principal", 1, 1),
     union("u2", "h2", "w", "spouse", "successor", 1, 2),
-    child("e1", "h1", "k1", "son", "w"),
-    child("e2", "h2", "k2", "son", "w"),
+    child("e1", "h1", "k1", "child", "w"),
+    child("e2", "h2", "k2", "child", "w"),
   ];
 
   it("妻子视角：两边的公公都能称呼，两位丈夫各自的兄弟互不串线", () => {
@@ -387,8 +387,8 @@ describe("祖辈的继配偶 / 庶配偶", () => {
     union("u2", "f", "w2", "spouse", "concubine", 2),
     union("u3", "f", "w3", "spouse", "successor", 3),
     union("u4", "f", "p", "partner", undefined, 4),
-    child("e1", "f", "a", "son", "w1"),
-    child("e2", "a", "g", "son", null),
+    child("e1", "f", "a", "child", "w1"),
+    child("e2", "a", "g", "child", null),
   ];
 
   it("一夫多妻：亲奶奶仍是奶奶，侧室为庶祖母，继室为继祖母，伴侣为祖父的伴侣", () => {
@@ -402,7 +402,7 @@ describe("祖辈的继配偶 / 庶配偶", () => {
   });
 
   it("亲子边未写明另一方的旧数据：保持原称谓，不做继亲判定", () => {
-    const legacy = gRels.map((r) => (r.id === "e1" ? child("e1", "f", "a", "son") : r));
+    const legacy = gRels.map((r) => (r.id === "e1" ? child("e1", "f", "a", "child") : r));
     const t = titles("g", legacy, gMembers);
     expect(title(t, "w2")).toBe("奶奶");
     expect(title(t, "w3")).toBe("奶奶");
@@ -424,15 +424,15 @@ describe("祖辈的继配偶 / 庶配偶", () => {
   ];
   const hRels = [
     union("u0", "gf", "gm", "spouse", "principal", 1),
-    child("p1", "gf", "mei", "daughter", "gm"),
+    child("p1", "gf", "mei", "child", "gm"),
     union("m1", "mei", "h1", "divorced", "principal", 1),
     union("m2", "mei", "h2", "spouse", "successor", 2),
     union("m3", "mei", "h3", "spouse", "uxorilocal", 3),
-    child("k1", "mei", "c1", "son", "h1"),
-    child("k2", "mei", "c2", "daughter", "h2"),
+    child("k1", "mei", "c1", "child", "h1"),
+    child("k2", "mei", "c2", "child", "h2"),
     union("u3", "c2", "zh", "spouse", "principal", 1),
-    child("k5", "c1", "gc", "son", null),
-    child("k6", "c2", "qs", "son", "zh"),
+    child("k5", "c1", "gc", "child", null),
+    child("k6", "c2", "qs", "child", "zh"),
   ];
 
   it("一妻多夫（父系）：亲爷爷仍是爷爷，奶奶的后夫/入赘夫为继祖父", () => {

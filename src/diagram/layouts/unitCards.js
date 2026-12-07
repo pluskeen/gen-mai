@@ -3,7 +3,6 @@ import {
   Gender,
   MarriageKind,
   MARRIAGE_KIND_LABEL,
-  PARENT_FIRST_TYPES,
   RelationType,
   UNION_TYPES,
 } from "../../config/relationTypes";
@@ -131,23 +130,19 @@ function buildParentChips(members, relationships, rawUnits) {
 
   const chips = rawUnits.map(() => []);
   const chipAdded = new Set();
-  const explicitlyClaimed = new Set();
 
-  // 1) 新数据：亲子边 attrs.otherParentId 指明另一方，外来另一方以芯片标在子女卡上。
-  //    父/母只有一段婚姻或伴侣时无歧义，不标。已有 attrs 的子女不再走旧规则。
+  // 亲子边 attrs.otherParentId 指明另一方，外来另一方以芯片标在子女卡上。
   const unionCount = new Map();
   for (const r of relationships) {
     if (!UNION_TYPES.has(r.relationType)) continue;
     unionCount.set(r.memberId, (unionCount.get(r.memberId) ?? 0) + 1);
     unionCount.set(r.relatedId, (unionCount.get(r.relatedId) ?? 0) + 1);
   }
-  const resolvedByAttrs = new Set();
   for (const r of relationships) {
     const pc = parentChildOf(r);
     if (!pc) continue;
     const attrs = attrsOf(r);
     if (!("otherParentId" in attrs)) continue;
-    resolvedByAttrs.add(pc.childId);
     const other = memberMap.get(attrs.otherParentId);
     if (!other?.isSpouseMember) continue;
     if (memberMap.get(pc.parentId)?.isSpouseMember) continue;
@@ -167,69 +162,6 @@ function buildParentChips(members, relationships, rawUnits) {
       name: other.name,
       gender: other.gender || "male",
     });
-  }
-
-  for (const m of members) {
-    if (!m.isSpouseMember || !m.biologicalChildIds?.length) continue;
-    for (const cid of m.biologicalChildIds) explicitlyClaimed.add(cid);
-  }
-
-  for (const m of members) {
-    if (!m.isSpouseMember) continue;
-
-    let mainSpouseId = null;
-    for (const r of relationships) {
-      if (!UNION_TYPES.has(r.relationType)) continue;
-      if (r.memberId === m.id || r.relatedId === m.id) {
-        const otherId = r.memberId === m.id ? r.relatedId : r.memberId;
-        if (!memberMap.get(otherId)?.isSpouseMember) {
-          mainSpouseId = otherId;
-          break;
-        }
-      }
-    }
-    if (!mainSpouseId) continue;
-
-    const smSpouseCount = relationships
-      .filter(
-        (r) =>
-          UNION_TYPES.has(r.relationType) &&
-          (r.memberId === mainSpouseId || r.relatedId === mainSpouseId),
-      )
-      .filter((r) => {
-        const oid = r.memberId === mainSpouseId ? r.relatedId : r.memberId;
-        return memberMap.get(oid)?.isSpouseMember;
-      }).length;
-    if (smSpouseCount <= 1) continue;
-
-    let effectiveChildIds;
-    if (m.biologicalChildIds != null) {
-      effectiveChildIds = m.biologicalChildIds;
-    } else {
-      effectiveChildIds = relationships
-        .filter(
-          (r) =>
-            PARENT_FIRST_TYPES.has(r.relationType) &&
-            r.memberId === mainSpouseId,
-        )
-        .map((r) => r.relatedId)
-        .filter((cid) => !explicitlyClaimed.has(cid));
-    }
-
-    for (const cid of effectiveChildIds) {
-      if (resolvedByAttrs.has(cid)) continue;
-      const cu = idToUnit.get(cid);
-      if (cu === undefined) continue;
-      if (cid !== rawUnits[cu].mainId) continue;
-      const chipKey = `${cu}_${m.id}`;
-      if (chipAdded.has(chipKey)) continue;
-      chipAdded.add(chipKey);
-      chips[cu].push({
-        id: m.id,
-        name: m.name,
-        gender: m.gender || "male",
-      });
-    }
   }
 
   return chips;

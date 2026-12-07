@@ -2,8 +2,8 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import {
   ACTIVE_SPOUSE_TYPES,
+  CHILD_TYPES,
   Gender,
-  PARENT_FIRST_TYPES,
   RelationType,
   UNION_TYPES,
 } from "../config/relationTypes";
@@ -22,6 +22,40 @@ import { useTreeStore } from "../stores/treeStore";
 export const UNKNOWN_PARENT = "__unknown__";
 /** 子女「另一方」选项：当场新建一位外来配偶 / 伴侣作为另一方 */
 export const NEW_PARENT = "__new__";
+
+/** 表单里选的称谓：决定新成员的性别、是否领养、长幼；写库时换算为与性别无关的关系类型 */
+export const AddRole = Object.freeze({
+  FATHER: "father",
+  MOTHER: "mother",
+  SON: "son",
+  DAUGHTER: "daughter",
+  ADOPTED_SON: "adopted_son",
+  ADOPTED_DAUGHTER: "adopted_daughter",
+  ELDER_BROTHER: "elder_brother",
+  YOUNGER_BROTHER: "younger_brother",
+  ELDER_SISTER: "elder_sister",
+  YOUNGER_SISTER: "younger_sister",
+});
+
+const ROLE_LABEL = {
+  [AddRole.FATHER]: "爸爸",
+  [AddRole.MOTHER]: "妈妈",
+  [AddRole.SON]: "儿子",
+  [AddRole.DAUGHTER]: "女儿",
+  [AddRole.ADOPTED_SON]: "养子",
+  [AddRole.ADOPTED_DAUGHTER]: "养女",
+  [AddRole.ELDER_BROTHER]: "哥哥",
+  [AddRole.YOUNGER_BROTHER]: "弟弟",
+  [AddRole.ELDER_SISTER]: "姐姐",
+  [AddRole.YOUNGER_SISTER]: "妹妹",
+};
+const FEMALE_ROLES = new Set([
+  AddRole.MOTHER, AddRole.DAUGHTER, AddRole.ADOPTED_DAUGHTER, AddRole.ELDER_SISTER, AddRole.YOUNGER_SISTER,
+]);
+const genderOfRole = (role) => (FEMALE_ROLES.has(role) ? Gender.FEMALE : Gender.MALE);
+const childRelTypeOf = (role) =>
+  role === AddRole.ADOPTED_SON || role === AddRole.ADOPTED_DAUGHTER ? RelationType.ADOPTED_CHILD : RelationType.CHILD;
+const isElderRole = (role) => role === AddRole.ELDER_BROTHER || role === AddRole.ELDER_SISTER;
 
 /** 结合方式：婚姻 / 非婚伴侣 */
 const UnionMode = { MARRIAGE: "marriage", PARTNER: "partner" };
@@ -50,9 +84,9 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
 
   const form = reactive({
     name: "",
-    childType: RelationType.SON,
-    parentType: RelationType.FATHER,
-    siblingType: RelationType.YOUNGER_BROTHER,
+    childType: AddRole.SON,
+    parentType: AddRole.FATHER,
+    siblingType: AddRole.YOUNGER_BROTHER,
     gender: Gender.FEMALE,
     birthDate: "",
     deathDate: "",
@@ -93,7 +127,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     const anchorId = anchor.id;
     const directIds = new Set(
       treeStore.relationships
-        .filter((r) => PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === anchorId)
+        .filter((r) => CHILD_TYPES.has(r.relationType) && r.memberId === anchorId)
         .map((r) => r.relatedId),
     );
     if (directIds.size === 0) {
@@ -106,44 +140,27 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         .map((r) => (r.memberId === anchorId ? r.relatedId : r.memberId));
       for (const spouseId of spouseIds) {
         treeStore.relationships
-          .filter((r) => PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === spouseId)
+          .filter((r) => CHILD_TYPES.has(r.relationType) && r.memberId === spouseId)
           .forEach((r) => directIds.add(r.relatedId));
       }
     }
     return [...directIds].map((id) => treeStore.memberMap.get(id)).filter(Boolean);
   });
 
-  function hasDirectParent(type) {
-    const anchor = getAnchorMember();
-    if (!anchor) return false;
-    const anchorId = anchor.id;
-    const expectGender = type === RelationType.MOTHER ? Gender.FEMALE : Gender.MALE;
-    return treeStore.relationships.some((r) => {
-      if (r.memberId === anchorId && r.relationType === type) return true;
-      if (r.relatedId === anchorId && PARENT_FIRST_TYPES.has(r.relationType)) {
-        return treeStore.memberMap.get(r.memberId)?.gender === expectGender;
-      }
-      return false;
-    });
-  }
-
-  function getExistingParentId(type) {
+  /** 锚点已有的父（role=FATHER）/ 母（role=MOTHER）的 id，含养父母 */
+  function getExistingParentId(role) {
     const anchor = getAnchorMember();
     if (!anchor) return null;
-    const anchorId = anchor.id;
-    const expectGender = type === RelationType.MOTHER ? Gender.FEMALE : Gender.MALE;
+    const expectGender = genderOfRole(role);
     for (const r of treeStore.relationships) {
-      if (r.memberId === anchorId && r.relationType === type) return r.relatedId;
-      if (r.relatedId === anchorId && PARENT_FIRST_TYPES.has(r.relationType)) {
-        const p = treeStore.memberMap.get(r.memberId);
-        if (p?.gender === expectGender) return p.id;
-      }
+      if (r.relatedId !== anchor.id || !CHILD_TYPES.has(r.relationType)) continue;
+      if (treeStore.memberMap.get(r.memberId)?.gender === expectGender) return r.memberId;
     }
     return null;
   }
 
-  const alreadyHasFather = computed(() => hasDirectParent(RelationType.FATHER));
-  const alreadyHasMother = computed(() => hasDirectParent(RelationType.MOTHER));
+  const alreadyHasFather = computed(() => getExistingParentId(AddRole.FATHER) != null);
+  const alreadyHasMother = computed(() => getExistingParentId(AddRole.MOTHER) != null);
   const parentBothExist = computed(() => alreadyHasFather.value && alreadyHasMother.value);
   const canAddSibling = computed(() => alreadyHasFather.value || alreadyHasMother.value);
 
@@ -248,8 +265,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     form.deathDate = "";
     form.birthDateLunar = "";
     form.deathDateLunar = "";
-    form.childType = RelationType.SON;
-    form.siblingType = RelationType.YOUNGER_BROTHER;
+    form.childType = AddRole.SON;
+    form.siblingType = AddRole.YOUNGER_BROTHER;
     form.gender = anchor?.gender === Gender.MALE ? Gender.FEMALE : Gender.MALE;
     form.marriageStatus = "active";
     form.unionMode = UnionMode.MARRIAGE;
@@ -261,8 +278,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     form.newParentKind = "auto";
 
     if (mode === "parent") {
-      if (!alreadyHasFather.value) form.parentType = RelationType.FATHER;
-      else if (!alreadyHasMother.value) form.parentType = RelationType.MOTHER;
+      if (!alreadyHasFather.value) form.parentType = AddRole.FATHER;
+      else if (!alreadyHasMother.value) form.parentType = AddRole.MOTHER;
       else form.parentType = null;
     } else {
       form.parentType = null;
@@ -369,10 +386,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   }
 
   async function submitChild({ anchor, anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
-    const childGender =
-      form.childType === RelationType.SON || form.childType === RelationType.ADOPTED_SON
-        ? Gender.MALE
-        : Gender.FEMALE;
+    const childGender = genderOfRole(form.childType);
+    const childRelType = childRelTypeOf(form.childType);
     const child = treeStore.addMember({
       name: form.name,
       gender: childGender,
@@ -400,7 +415,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       treeStore.addRelationship({
         memberId: partnerId,
         relatedId: child.id,
-        relationType: form.childType,
+        relationType: childRelType,
         attrs: { otherParentId: anchorId },
       });
     } else {
@@ -409,7 +424,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       treeStore.addRelationship({
         memberId: anchorId,
         relatedId: child.id,
-        relationType: form.childType,
+        relationType: childRelType,
         ...(otherUnknown
           ? { attrs: { otherParentId: null } }
           : otherParentId
@@ -420,32 +435,16 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         const otherParent = treeStore.memberMap.get(otherParentId);
         // 外来配偶不写镜像边：亲子边上的 attrs.otherParentId 已足以表达
         if (!otherParent?.isSpouseMember) {
-          const isAdopted =
-            form.childType === RelationType.ADOPTED_SON ||
-            form.childType === RelationType.ADOPTED_DAUGHTER;
-          const otherRelType = isAdopted
-            ? otherParent?.gender === Gender.FEMALE
-              ? RelationType.ADOPTED_DAUGHTER
-              : RelationType.ADOPTED_SON
-            : otherParent?.gender === Gender.FEMALE
-              ? RelationType.DAUGHTER
-              : RelationType.SON;
           treeStore.addRelationship({
             memberId: otherParentId,
             relatedId: child.id,
-            relationType: otherRelType,
+            relationType: childRelType,
             attrs: { otherParentId: anchorId },
           });
         }
       }
     }
-    const label = {
-      [RelationType.SON]: "儿子",
-      [RelationType.DAUGHTER]: "女儿",
-      [RelationType.ADOPTED_SON]: "养子",
-      [RelationType.ADOPTED_DAUGHTER]: "养女",
-    }[form.childType];
-    ElMessage.success(`已添加${label}「${form.name}」`);
+    ElMessage.success(`已添加${ROLE_LABEL[form.childType]}「${form.name}」`);
     close(false);
   }
 
@@ -479,19 +478,18 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       ElMessage.warning("请选择称谓");
       return;
     }
-    if (form.parentType === RelationType.FATHER && alreadyHasFather.value) {
+    if (form.parentType === AddRole.FATHER && alreadyHasFather.value) {
       ElMessage.warning("已有爸爸，无法重复添加");
       return;
     }
-    if (form.parentType === RelationType.MOTHER && alreadyHasMother.value) {
+    if (form.parentType === AddRole.MOTHER && alreadyHasMother.value) {
       ElMessage.warning("已有妈妈，无法重复添加");
       return;
     }
 
-    const parentGender = form.parentType === RelationType.FATHER ? Gender.MALE : Gender.FEMALE;
     const parent = treeStore.addMember({
       name: form.name,
-      gender: parentGender,
+      gender: genderOfRole(form.parentType),
       birthDate,
       deathDate,
       birthDateLunar,
@@ -499,12 +497,12 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       isDeceased,
     });
     const otherParentType =
-      form.parentType === RelationType.FATHER ? RelationType.MOTHER : RelationType.FATHER;
+      form.parentType === AddRole.FATHER ? AddRole.MOTHER : AddRole.FATHER;
     const otherParentId = getExistingParentId(otherParentType);
     treeStore.addRelationship({
-      memberId: anchorId,
-      relatedId: parent.id,
-      relationType: form.parentType,
+      memberId: parent.id,
+      relatedId: anchorId,
+      relationType: RelationType.CHILD,
       ...(otherParentId ? { attrs: { otherParentId } } : {}),
     });
 
@@ -524,23 +522,19 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
           `「${otherName}」已有存续婚姻，与新添加的父/母已标为离婚，可在「婚姻与关系」中再调整`,
         );
       }
-      const siblingIds = new Set();
+      // 另一方名下的其他子女（锚点的兄弟姐妹）也挂到新父/母下，亲生 / 领养随原边
+      const siblingTypes = new Map();
       for (const r of treeStore.relationships) {
-        if (!PARENT_FIRST_TYPES.has(r.relationType)) continue;
-        if (r.memberId === otherParentId && r.relatedId !== anchorId) siblingIds.add(r.relatedId);
-        if (r.relatedId !== anchorId && r.memberId !== otherParentId) {
-          if (r.relatedId === otherParentId) siblingIds.add(r.memberId);
+        if (CHILD_TYPES.has(r.relationType) && r.memberId === otherParentId && r.relatedId !== anchorId) {
+          siblingTypes.set(r.relatedId, r.relationType);
         }
       }
-      for (const siblingId of siblingIds) {
-        const sibling = treeStore.memberMap.get(siblingId);
-        if (!sibling) continue;
-        const sibRelType =
-          sibling.gender === Gender.FEMALE ? RelationType.DAUGHTER : RelationType.SON;
+      for (const [siblingId, relationType] of siblingTypes) {
+        if (!treeStore.memberMap.get(siblingId)) continue;
         treeStore.addRelationship({
           memberId: parent.id,
           relatedId: siblingId,
-          relationType: sibRelType,
+          relationType,
           attrs: { otherParentId },
         });
         linkOtherParent(otherParentId, siblingId, parent.id);
@@ -548,7 +542,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     }
 
     ElMessage.success(
-      `已添加${form.parentType === RelationType.FATHER ? "爸爸" : "妈妈"}「${form.name}」`,
+      `已添加${ROLE_LABEL[form.parentType]}「${form.name}」`,
     );
     close(false);
   }
@@ -562,12 +556,9 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       ElMessage.error("请先为当前成员添加父母，兄弟姐妹才会出现在族谱树中");
       return;
     }
-    const isMaleSibling =
-      form.siblingType === RelationType.ELDER_BROTHER ||
-      form.siblingType === RelationType.YOUNGER_BROTHER;
     const sibling = treeStore.addMember({
       name: form.name,
-      gender: isMaleSibling ? Gender.MALE : Gender.FEMALE,
+      gender: genderOfRole(form.siblingType),
       birthDate,
       deathDate,
       birthDateLunar,
@@ -577,15 +568,10 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     treeStore.addRelationship({
       memberId: anchorId,
       relatedId: sibling.id,
-      relationType: form.siblingType,
+      relationType: RelationType.SIBLING,
+      attrs: { elderId: isElderRole(form.siblingType) ? sibling.id : anchorId },
     });
-    const sibLabel = {
-      [RelationType.ELDER_BROTHER]: "哥哥",
-      [RelationType.YOUNGER_BROTHER]: "弟弟",
-      [RelationType.ELDER_SISTER]: "姐姐",
-      [RelationType.YOUNGER_SISTER]: "妹妹",
-    }[form.siblingType];
-    ElMessage.success(`已添加${sibLabel}「${form.name}」`);
+    ElMessage.success(`已添加${ROLE_LABEL[form.siblingType]}「${form.name}」`);
     close(false);
   }
 

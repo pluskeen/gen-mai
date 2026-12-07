@@ -1,4 +1,4 @@
-import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, RelationType, SIBLING_TYPES, UNION_TYPES } from '../../config/relationTypes.js'
+import { ACTIVE_SPOUSE_TYPES, ADOPTED_TYPES, CHILD_TYPES, RelationType, UNION_TYPES } from '../../config/relationTypes.js'
 import { attrsOf, parentChildOf } from '../../domain/unionAttrs.js'
 import { pairKey } from './stepFamily.js'
 
@@ -16,67 +16,23 @@ export function buildMemberById(members) {
 
 /**
  * Map<childId, { father, mother, adoptiveFather, adoptiveMother }>
- * 兼容正向（memberId=子, relatedId=父）和反向（memberId=父, relatedId=子）两种落库方向。
+ * 父 / 母按父辈成员的性别归位；同一位置已有人时不覆盖。
  */
-export function buildParentsByChildId(relationships) {
+export function buildParentsByChildId(relationships, memberById) {
   const map = new Map()
-
-  const ensure = (id) => {
-    if (!map.has(id)) map.set(id, { father: null, mother: null, adoptiveFather: null, adoptiveMother: null })
-    return map.get(id)
-  }
-
   for (const r of relationships) {
-    const { memberId, relatedId, relationType } = r
-
-    // 正向：memberId 是子辈，relatedId 是父辈
-    if (relationType === RelationType.FATHER) {
-      ensure(memberId).father = relatedId
-    } else if (relationType === RelationType.MOTHER) {
-      ensure(memberId).mother = relatedId
-    }
-    // 反向：memberId 是父辈，relatedId 是子辈
-    else if (relationType === RelationType.SON || relationType === RelationType.DAUGHTER) {
-      const entry = ensure(relatedId)
-      // 此处暂记 parentId，由 resolveParentsByChildId 结合 gender 推断父/母
-      entry._parentIds = entry._parentIds ?? []
-      if (!entry._parentIds.includes(memberId)) entry._parentIds.push(memberId)
-    } else if (relationType === RelationType.ADOPTED_SON || relationType === RelationType.ADOPTED_DAUGHTER) {
-      const entry = ensure(relatedId)
-      entry._adoptiveParentIds = entry._adoptiveParentIds ?? []
-      if (!entry._adoptiveParentIds.includes(memberId)) entry._adoptiveParentIds.push(memberId)
-    }
+    if (!CHILD_TYPES.has(r.relationType)) continue
+    const gender = memberById.get(r.memberId)?.gender
+    if (gender !== 'male' && gender !== 'female') continue
+    if (!map.has(r.relatedId)) map.set(r.relatedId, { father: null, mother: null, adoptiveFather: null, adoptiveMother: null })
+    const entry = map.get(r.relatedId)
+    const adopted = ADOPTED_TYPES.has(r.relationType)
+    const slot = gender === 'male'
+      ? (adopted ? 'adoptiveFather' : 'father')
+      : (adopted ? 'adoptiveMother' : 'mother')
+    if (!entry[slot]) entry[slot] = r.memberId
   }
-
   return map
-}
-
-/**
- * 在 buildParentsByChildId 之后，用 memberById 将 _parentIds 解析为 father/mother。
- * 合并正向和反向采集的结果。
- */
-export function resolveParentsByChildId(parentsByChildId, memberById) {
-  for (const [, entry] of parentsByChildId) {
-    if (entry._parentIds) {
-      for (const pid of entry._parentIds) {
-        const p = memberById.get(pid)
-        if (!p) continue
-        if (p.gender === 'male' && !entry.father) entry.father = pid
-        else if (p.gender === 'female' && !entry.mother) entry.mother = pid
-      }
-      delete entry._parentIds
-    }
-    if (entry._adoptiveParentIds) {
-      for (const pid of entry._adoptiveParentIds) {
-        const p = memberById.get(pid)
-        if (!p) continue
-        if (p.gender === 'male' && !entry.adoptiveFather) entry.adoptiveFather = pid
-        else if (p.gender === 'female' && !entry.adoptiveMother) entry.adoptiveMother = pid
-      }
-      delete entry._adoptiveParentIds
-    }
-  }
-  return parentsByChildId
 }
 
 /**
@@ -96,16 +52,8 @@ export function buildChildrenByParentId(relationships, memberById) {
   }
 
   for (const r of relationships) {
-    const { memberId, relatedId, relationType } = r
-    const isAdopted = ADOPTED_TYPES.has(relationType)
-
-    if (relationType === RelationType.SON || relationType === RelationType.DAUGHTER || isAdopted) {
-      // 正向：memberId 是父辈
-      addChild(memberId, relatedId, isAdopted)
-    } else if (relationType === RelationType.FATHER || relationType === RelationType.MOTHER) {
-      // 反向：relatedId 是父辈
-      addChild(relatedId, memberId, false)
-    }
+    if (!CHILD_TYPES.has(r.relationType)) continue
+    addChild(r.memberId, r.relatedId, ADOPTED_TYPES.has(r.relationType))
   }
 
   return map
@@ -180,8 +128,8 @@ export function buildBirthSortableSiblings(childrenByParentId) {
 
 /**
  * Map<memberId, Array<{ siblingId, isElder }>>
- * 直接同辈边（ELDER_BROTHER/YOUNGER_BROTHER/ELDER_SISTER/YOUNGER_SISTER），
- * 不依赖共同父母记录，双向登记。isElder 表示 siblingId 是否年长于 memberId。
+ * 直接同辈边（sibling，attrs.elderId 指明年长一方），不依赖共同父母记录，双向登记。
+ * isElder 表示 siblingId 是否年长于 memberId；长幼不详时为 null。
  */
 export function buildSiblingEdgesByMemberId(relationships) {
   const map = new Map()
@@ -194,36 +142,21 @@ export function buildSiblingEdgesByMemberId(relationships) {
   }
 
   for (const r of relationships) {
-    if (!SIBLING_TYPES.has(r.relationType)) continue
-    // relationType 描述 relatedId 相对 memberId 的关系（如 ELDER_BROTHER = relatedId 是 memberId 的哥哥）
-    const relatedIsElder = r.relationType === RelationType.ELDER_BROTHER || r.relationType === RelationType.ELDER_SISTER
+    if (r.relationType !== RelationType.SIBLING) continue
+    const elderId = attrsOf(r).elderId
+    const relatedIsElder = elderId === r.relatedId ? true : elderId === r.memberId ? false : null
     add(r.memberId, r.relatedId, relatedIsElder)
-    add(r.relatedId, r.memberId, !relatedIsElder)
+    add(r.relatedId, r.memberId, relatedIsElder == null ? null : !relatedIsElder)
   }
 
   return map
 }
 
-/**
- * Set<id>：在图谱中有"作为子女"记录的成员 id。
- * 直接从原始 relationships 计算，不依赖 parentsByChildId 的解析结果。
- *
- * 判定规则：
- *   child-first：memberId=子, relationType ∈ {FATHER, MOTHER}
- *   parent-first：relatedId=子, relationType ∈ {SON, DAUGHTER, ADOPTED_*}
- */
+/** Set<id>：在图谱中有"作为子女"记录（亲子边 relatedId）的成员 id */
 export function buildChildMemberIds(relationships) {
   const set = new Set()
   for (const r of relationships) {
-    if (r.relationType === RelationType.FATHER || r.relationType === RelationType.MOTHER) {
-      set.add(r.memberId)
-    } else if (
-      r.relationType === RelationType.SON ||
-      r.relationType === RelationType.DAUGHTER ||
-      ADOPTED_TYPES.has(r.relationType)
-    ) {
-      set.add(r.relatedId)
-    }
+    if (CHILD_TYPES.has(r.relationType)) set.add(r.relatedId)
   }
   return set
 }
@@ -304,8 +237,7 @@ export function overlayOtherParents(parentsByChildId, parentLinksByChild, member
 export function buildIndexes(members, relationships) {
   const memberById = buildMemberById(members)
   const spousesByMemberId = buildSpousesByMemberId(relationships)
-  const rawParents = buildParentsByChildId(relationships)
-  const parentsByChildId = resolveParentsByChildId(rawParents, memberById)
+  const parentsByChildId = buildParentsByChildId(relationships, memberById)
   const parentLinksByChild = buildParentLinksByChild(relationships)
   const unionByPair = buildUnionByPair(relationships)
   const childrenByParentId = buildChildrenByParentId(relationships, memberById)

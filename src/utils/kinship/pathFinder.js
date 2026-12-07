@@ -11,7 +11,6 @@
  *
  * PathObject 格式（供 resultCorrector 消费）：
  * {
- *   _isStepChild:         boolean,       // 旧数据（无 otherParentId）下，外来配偶未认领的配偶直接子女
  *   _titleOverride:       string[]|null, // 直接给定的称谓（嫡母/庶母/继母/继父/继祖父/庶祖母/庶子/继子/伴侣等），跳过 relationship.js
  *   _tags:                {text, sensitive}[], // 附加标签（名分、同夫等），由 index.js 汇总到 UIResult.tags
  *   pathType:             string,        // 'self'|'spouse'|'child'|'descendant'|'parent'|'ancestor'|
@@ -222,7 +221,9 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false, do
         if (!sibMember) continue
         visited.add(siblingId)
 
-        const sibText = _directSiblingText(isElder, sibMember.gender, prefix)
+        // 长幼未标注时按生日推断，生日也不全则按弟妹处理
+        const elder = isElder ?? Boolean(baseBD && sibMember.birthDate && sibMember.birthDate < baseBD)
+        const sibText = _directSiblingText(elder, sibMember.gender, prefix)
         result.set(siblingId, makePath('sibling', sibText, 1, { _refBirthDate: baseBD }))
         queue.push({
           id: siblingId, relText: sibText, spouseRelText: sibText,
@@ -459,7 +460,7 @@ function _siblingText(child, baseBD, parentId, parentRelText, birthSortableSibli
 
 /**
  * 生成直接同辈边（无共同父母记录）的兄弟姐妹文本。
- * isElder 由 relationType 显式给出，无需按生日/排行推断，也无排行候选（不知道全部兄弟姐妹）。
+ * isElder 优先取同辈边 attrs.elderId，无排行候选（不知道全部兄弟姐妹）。
  *
  * prefix：BFS 根节点的路径前缀（主线为 ''，外来配偶为 '老公'/'老婆'）。
  */
@@ -763,8 +764,6 @@ export function findPaths(baseId, indexes) {
       // skipStartSpouses=true：跳过配偶自身的配偶列表（其中含 baseId 本人）。
       // 多位丈夫共有的祖辈、兄弟等按婚序先到先得。
       const baseMemberById = memberById
-      const claimed = baseMemberObj?.biologicalChildIds
-      const claimedSet = Array.isArray(claimed) && claimed.length > 0 ? new Set(claimed) : null
       // 亲子边写明为己出的子女先登记，避免被丈夫兄弟一侧的路径抢先标成侄子等
       const ownByAttrs = [...indexes.parentLinksByChild].filter(([, links]) =>
         links.some(l => l.hasOther && l.otherParentId === baseId))
@@ -773,8 +772,7 @@ export function findPaths(baseId, indexes) {
         const spouseMember = baseMemberById.get(spouseId)
         const prefix = spouseMember?.gender === 'male' ? '老公' : '老婆'
         const paths = bloodBFS(spouseId, baseId, prefix, indexes, true)
-        // 配偶名下的直接子女：亲子边写明另一方时按 otherParentId 判定（妾所生为庶子女，
-        // 其余非己出为继子女）；旧数据无该信息时，沿用 biologicalChildIds 显式认领名单
+        // 配偶名下的直接子女：亲子边写明另一方时按 otherParentId 判定（妾所生为庶子女，其余非己出为继子女）
         for (const [id, path] of paths) {
           if (!/^(老公|老婆)的(儿子|女儿)$/.test(path.relationshipText ?? '')) continue
           const link = parentLinkOf(indexes, id, spouseId)
@@ -782,8 +780,6 @@ export function findPaths(baseId, indexes) {
             if (link.otherParentId === baseId) continue
             const gender = baseMemberById.get(id)?.gender
             path._titleOverride = [stepChildTitle(indexes, spouseId, link.otherParentId, gender)]
-          } else if (claimedSet && !claimedSet.has(id)) {
-            path._isStepChild = true
           }
         }
         for (const [id, path] of paths) {

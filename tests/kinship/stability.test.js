@@ -22,10 +22,10 @@ describe("kinship 稳定性", () => {
       m("s", "儿", "male", "2020-01-01"),
     ];
     const rels = [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "f", "gf", "father"),
-      rel("r3", "gf", "ggf", "father"),
-      rel("r4", "me", "s", "son"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "gf", "f", "child"),
+      rel("r3", "ggf", "gf", "child"),
+      rel("r4", "me", "s", "child"),
     ];
     const result = calcAllTitles("s", members, rels);
     expect(() => result.get("ggf")).not.toThrow();

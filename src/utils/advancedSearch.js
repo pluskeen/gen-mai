@@ -1,4 +1,4 @@
-import { MarriageKind, RelationType, UNION_TYPES } from '../config/relationTypes'
+import { ADOPTED_TYPES, MarriageKind, RelationType, UNION_TYPES } from '../config/relationTypes'
 import { attrsOf, parentChildOf } from '../domain/unionAttrs'
 
 export const DEFAULT_ADVANCED_SEARCH_CRITERIA = Object.freeze({
@@ -17,21 +17,25 @@ export const DEFAULT_ADVANCED_SEARCH_CRITERIA = Object.freeze({
   sortOrder: 'asc',
 })
 
+/** 关系筛选项：成员「有哪类关系」，与关系存储方向无关 */
+export const RelationFilter = Object.freeze({
+  PARENT:  'parent',   // 有父母
+  CHILD:   'child',    // 有子女（含养子女）
+  ADOPTED: 'adopted',  // 领养了子女
+  SIBLING: 'sibling',  // 有直接同辈边
+})
+
 export const RELATION_TYPE_OPTIONS = Object.freeze([
-  { value: RelationType.FATHER, label: '父母' },
-  { value: RelationType.MOTHER, label: '父母' },
-  { value: RelationType.SON, label: '子女' },
-  { value: RelationType.DAUGHTER, label: '子女' },
-  { value: RelationType.ADOPTED_SON, label: '领养' },
-  { value: RelationType.ADOPTED_DAUGHTER, label: '领养' },
+  { value: RelationFilter.PARENT, label: '父母' },
+  { value: RelationFilter.CHILD, label: '子女' },
+  { value: RelationFilter.ADOPTED, label: '领养' },
   { value: RelationType.SPOUSE, label: '配偶' },
   { value: RelationType.DIVORCED, label: '前配偶' },
   { value: RelationType.PARTNER, label: '伴侣' },
-  { value: RelationType.ELDER_BROTHER, label: '旁系同辈' },
-  { value: RelationType.YOUNGER_BROTHER, label: '旁系同辈' },
-  { value: RelationType.ELDER_SISTER, label: '旁系同辈' },
-  { value: RelationType.YOUNGER_SISTER, label: '旁系同辈' },
+  { value: RelationFilter.SIBLING, label: '旁系同辈' },
 ])
+
+const RELATION_FILTER_VALUES = new Set(RELATION_TYPE_OPTIONS.map(o => o.value))
 
 /** 结合名分筛选项：value 为 MarriageKind，伴侣用 'partner' */
 export const UNION_KIND_OPTIONS = Object.freeze([
@@ -48,31 +52,6 @@ export const UNION_KIND_OPTIONS = Object.freeze([
 export const ORIGIN_OPTIONS = Object.freeze([
   { value: 'concubine', label: '庶出（侧室所生）' },
   { value: 'nonmarital', label: '非婚生（伴侣所生）' },
-])
-
-const REVERSE_RELATION_TYPE = Object.freeze({
-  [RelationType.FATHER]: RelationType.SON,
-  [RelationType.MOTHER]: RelationType.DAUGHTER,
-  [RelationType.SON]: RelationType.FATHER,
-  [RelationType.DAUGHTER]: RelationType.MOTHER,
-  [RelationType.ADOPTED_SON]: RelationType.FATHER,
-  [RelationType.ADOPTED_DAUGHTER]: RelationType.MOTHER,
-  [RelationType.ELDER_BROTHER]: RelationType.YOUNGER_BROTHER,
-  [RelationType.YOUNGER_BROTHER]: RelationType.ELDER_BROTHER,
-  [RelationType.ELDER_SISTER]: RelationType.YOUNGER_SISTER,
-  [RelationType.YOUNGER_SISTER]: RelationType.ELDER_SISTER,
-  [RelationType.SPOUSE]: RelationType.SPOUSE,
-  [RelationType.DIVORCED]: RelationType.DIVORCED,
-  [RelationType.PARTNER]: RelationType.PARTNER,
-})
-
-const GENERATION_EDGE_TYPES = new Set([
-  RelationType.FATHER,
-  RelationType.MOTHER,
-  RelationType.SON,
-  RelationType.DAUGHTER,
-  RelationType.ADOPTED_SON,
-  RelationType.ADOPTED_DAUGHTER,
 ])
 
 function asNumberOrNull(v) {
@@ -93,7 +72,10 @@ function normalizeCriteria(criteria = {}) {
     birthYearStart: asNumberOrNull(merged.birthYearStart),
     birthYearEnd: asNumberOrNull(merged.birthYearEnd),
     includeUnknownBirthYear: Boolean(merged.includeUnknownBirthYear),
-    relationTypes: Array.isArray(merged.relationTypes) ? [...new Set(merged.relationTypes)] : [],
+    // 旧版本保存的检索条件可能带已废弃的关系类型（father / son …），直接丢弃
+    relationTypes: Array.isArray(merged.relationTypes)
+      ? [...new Set(merged.relationTypes)].filter(v => RELATION_FILTER_VALUES.has(v))
+      : [],
     unionKinds: Array.isArray(merged.unionKinds) ? [...new Set(merged.unionKinds)] : [],
     origins: Array.isArray(merged.origins) ? [...new Set(merged.origins)] : [],
     sortBy: ['name', 'birthYear', 'distance'].includes(merged.sortBy) ? merged.sortBy : 'name',
@@ -156,22 +138,10 @@ function buildGenerationMap(baseMemberId, relationships) {
   }
 
   for (const rel of relationships) {
-    const type = rel?.relationType
-    if (!GENERATION_EDGE_TYPES.has(type)) continue
-    if (!rel?.memberId || !rel?.relatedId) continue
-
-    if (type === RelationType.FATHER || type === RelationType.MOTHER) {
-      const childId = rel.memberId
-      const parentId = rel.relatedId
-      addEdge(childId, parentId, 1)
-      addEdge(parentId, childId, -1)
-      continue
-    }
-
-    const parentId = rel.memberId
-    const childId = rel.relatedId
-    addEdge(parentId, childId, -1)
-    addEdge(childId, parentId, 1)
+    const pc = parentChildOf(rel)
+    if (!pc) continue
+    addEdge(pc.parentId, pc.childId, -1)
+    addEdge(pc.childId, pc.parentId, 1)
   }
 
   const levelMap = new Map()
@@ -191,16 +161,22 @@ function buildGenerationMap(baseMemberId, relationships) {
   return levelMap
 }
 
+/** 成员拥有的关系筛选项（RelationFilter / 结合类型） */
 function getMemberRelationTypeSet(memberId, relationships) {
   const set = new Set()
   for (const rel of relationships) {
-    if (!rel?.memberId || !rel?.relatedId) continue
-    if (rel.memberId === memberId && rel.relationType) {
+    if (rel.memberId !== memberId && rel.relatedId !== memberId) continue
+    const pc = parentChildOf(rel)
+    if (pc) {
+      if (pc.childId === memberId) set.add(RelationFilter.PARENT)
+      else {
+        set.add(RelationFilter.CHILD)
+        if (ADOPTED_TYPES.has(rel.relationType)) set.add(RelationFilter.ADOPTED)
+      }
+    } else if (UNION_TYPES.has(rel.relationType)) {
       set.add(rel.relationType)
-    }
-    if (rel.relatedId === memberId && rel.relationType) {
-      const reverse = REVERSE_RELATION_TYPE[rel.relationType]
-      if (reverse) set.add(reverse)
+    } else if (rel.relationType === RelationType.SIBLING) {
+      set.add(RelationFilter.SIBLING)
     }
   }
   return set
@@ -237,7 +213,7 @@ function buildOriginMap(relationships) {
     if (!pc) continue
     const other = attrsOf(rel).otherParentId
     if (other == null) continue
-    if ([RelationType.ADOPTED_SON, RelationType.ADOPTED_DAUGHTER].includes(rel.relationType)) continue
+    if (ADOPTED_TYPES.has(rel.relationType)) continue
     const union = unionByPair.get(`${pc.parentId}|${other}`)
     if (!union) continue
     const origin = union.relationType === RelationType.PARTNER

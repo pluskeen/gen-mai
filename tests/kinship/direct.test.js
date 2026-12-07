@@ -14,7 +14,7 @@ const samples = [
       m("f", "父", "male", "1970-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
     ],
   },
   {
@@ -27,7 +27,7 @@ const samples = [
       m("mo", "母", "female", "1972-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "mo", relationType: "mother" },
+      { id: "r1", memberId: "mo", relatedId: "me", relationType: "child" },
     ],
   },
   {
@@ -40,7 +40,7 @@ const samples = [
       m("s", "儿", "male", "2018-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "s", relationType: "son" },
+      { id: "r1", memberId: "me", relatedId: "s", relationType: "child" },
     ],
   },
   {
@@ -53,7 +53,7 @@ const samples = [
       m("d", "女", "female", "2019-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "d", relationType: "daughter" },
+      { id: "r1", memberId: "me", relatedId: "d", relationType: "child" },
     ],
   },
   {
@@ -67,8 +67,8 @@ const samples = [
       m("gf", "爷", "male", "1945-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
     ],
   },
   {
@@ -82,8 +82,8 @@ const samples = [
       m("gm", "奶", "female", "1948-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gm", relationType: "mother" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gm", relatedId: "f", relationType: "child" },
     ],
   },
   {
@@ -97,8 +97,8 @@ const samples = [
       m("gs", "孙", "male", "2020-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "s", relationType: "son" },
-      { id: "r2", memberId: "s", relatedId: "gs", relationType: "son" },
+      { id: "r1", memberId: "me", relatedId: "s", relationType: "child" },
+      { id: "r2", memberId: "s", relatedId: "gs", relationType: "child" },
     ],
   },
   {
@@ -112,8 +112,8 @@ const samples = [
       m("gd", "孙女", "female", "2020-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "s", relationType: "son" },
-      { id: "r2", memberId: "s", relatedId: "gd", relationType: "daughter" },
+      { id: "r1", memberId: "me", relatedId: "s", relationType: "child" },
+      { id: "r2", memberId: "s", relatedId: "gd", relationType: "child" },
     ],
   },
   {
@@ -127,8 +127,8 @@ const samples = [
       m("gs", "外孙", "male", "2020-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "d", relationType: "daughter" },
-      { id: "r2", memberId: "d", relatedId: "gs", relationType: "son" },
+      { id: "r1", memberId: "me", relatedId: "d", relationType: "child" },
+      { id: "r2", memberId: "d", relatedId: "gs", relationType: "child" },
     ],
   },
 ];
@@ -156,7 +156,7 @@ describe("kinship 直系", () => {
       m("me", "我", "male", "1995-01-01"),
       m("f", "父", "male", "1970-01-01"),
     ];
-    const rels = [rel("r1", "me", "f", "father")];
+    const rels = [rel("r1", "f", "me", "child")];
     expect(getTitle(calcAllTitles("me", members, rels), "f")).toBe("爸爸");
   });
 
@@ -165,7 +165,7 @@ describe("kinship 直系", () => {
       m("me", "我", "male", "1995-01-01"),
       m("mo", "母", "female", "1972-01-01"),
     ];
-    const rels = [rel("r1", "me", "mo", "mother")];
+    const rels = [rel("r1", "mo", "me", "child")];
     expect(getTitle(calcAllTitles("me", members, rels), "mo")).toBe("妈妈");
   });
 
@@ -174,7 +174,7 @@ describe("kinship 直系", () => {
       m("me", "我", "male", "1990-01-01"),
       m("s", "儿", "male", "2018-01-01"),
     ];
-    const rels = [rel("r1", "me", "s", "son")];
+    const rels = [rel("r1", "me", "s", "child")];
     expect(getTitle(calcAllTitles("me", members, rels), "s")).toBe("儿子");
   });
 
@@ -183,7 +183,7 @@ describe("kinship 直系", () => {
       m("me", "我", "male", "1990-01-01"),
       m("d", "女", "female", "2019-01-01"),
     ];
-    const rels = [rel("r1", "me", "d", "daughter")];
+    const rels = [rel("r1", "me", "d", "child")];
     expect(getTitle(calcAllTitles("me", members, rels), "d")).toBe("女儿");
   });
 
@@ -194,8 +194,8 @@ describe("kinship 直系", () => {
       m("gf", "爷", "male", "1945-01-01"),
     ];
     const rels = [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "f", "gf", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "gf", "f", "child"),
     ];
     expect(getTitle(calcAllTitles("me", members, rels), "gf")).toBe("爷爷");
   });
@@ -207,13 +207,13 @@ describe("kinship 直系", () => {
       m("gm", "奶", "female", "1947-01-01"),
     ];
     const rels = [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "me", "gm", "mother"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "gm", "me", "child"),
     ];
     // 通过父亲的母亲
     const rels2 = [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "f", "gm", "mother"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "gm", "f", "child"),
     ];
     expect(getTitle(calcAllTitles("me", members, rels2), "gm")).toBe("奶奶");
   });
@@ -225,8 +225,8 @@ describe("kinship 直系", () => {
       m("mgf", "外公", "male", "1945-01-01"),
     ];
     const rels = [
-      rel("r1", "me", "mo", "mother"),
-      rel("r2", "mo", "mgf", "father"),
+      rel("r1", "mo", "me", "child"),
+      rel("r2", "mgf", "mo", "child"),
     ];
     expect(getTitle(calcAllTitles("me", members, rels), "mgf")).toBe("外公");
   });
@@ -237,7 +237,7 @@ describe("kinship 直系", () => {
       m("s", "儿", "male", "1995-01-01"),
       m("gs", "孙", "male", "2020-01-01"),
     ];
-    const rels = [rel("r1", "me", "s", "son"), rel("r2", "s", "gs", "son")];
+    const rels = [rel("r1", "me", "s", "child"), rel("r2", "s", "gs", "child")];
     expect(getTitle(calcAllTitles("me", members, rels), "gs")).toBe("孙子");
   });
 
@@ -249,9 +249,9 @@ describe("kinship 直系", () => {
       m("ggf", "曾祖", "male", "1920-01-01"),
     ];
     const rels = [
-      rel("r1", "me", "f", "father"),
-      rel("r2", "f", "gf", "father"),
-      rel("r3", "gf", "ggf", "father"),
+      rel("r1", "f", "me", "child"),
+      rel("r2", "gf", "f", "child"),
+      rel("r3", "ggf", "gf", "child"),
     ];
     expect(getTitle(calcAllTitles("me", members, rels), "ggf")).toBeTruthy();
   });

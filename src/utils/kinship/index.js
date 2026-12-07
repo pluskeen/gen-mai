@@ -9,11 +9,7 @@
  * 流水线：buildIndexes → findPaths → callRelationship → applyCorrections → buildUIResult
  */
 
-import {
-    ACTIVE_SPOUSE_TYPES,
-    CHILD_FIRST_TYPES,
-    PARENT_FIRST_TYPES,
-} from "../../config/relationTypes.js";
+import { ACTIVE_SPOUSE_TYPES, CHILD_TYPES } from "../../config/relationTypes.js";
 import { buildAncestorChain } from "./anchorFinder.js";
 import { buildEmptyUIResult, buildUIResult } from "./uiResult.js";
 import { buildIndexes } from "./indexBuilder.js";
@@ -72,8 +68,7 @@ export function buildContext(baseId, members, relationships) {
  * @returns {object} UIResult
  */
 export function calcTitle(baseId, targetId, context, mode = "default") {
-  const { indexes, pathMap, ancestorChain, baseSex, members, relationships } =
-    context;
+  const { indexes, pathMap, ancestorChain, baseSex, relationships } = context;
   const { memberById, activeSpousesByMemberId } = indexes;
 
   const targetMember = memberById.get(targetId);
@@ -112,7 +107,6 @@ export function calcTitle(baseId, targetId, context, mode = "default") {
   if (targetMember.isSpouseMember) {
     result.biologicalChildren = _resolveBiologicalChildren(
       targetMember,
-      members,
       relationships,
       memberById,
       indexes,
@@ -144,69 +138,36 @@ function _collectTags(baseId, targetId, internalPath, indexes) {
 
 /**
  * 计算外来配偶的亲生子女。
- * 若 biologicalChildIds 非空，直接返回该列表对应的成员。
- * 否则（默认规则）：取存续配偶旗下所有子女，减去被其他外来配偶显式认领的子女。
+ * 亲子边写明另一方（attrs.otherParentId）是该配偶的，以此为准；
+ * 一个都没有时，取其存续配偶名下另一方尚未确认的子女。
  */
-function _resolveBiologicalChildren(
-  targetMember,
-  members,
-  relationships,
-  memberById,
-  indexes,
-) {
+function _resolveBiologicalChildren(targetMember, relationships, memberById, indexes) {
   const memberId = targetMember.id;
+  const links = indexes?.parentLinksByChild ?? new Map();
 
-  // 亲子边已写明另一方（attrs.otherParentId）时以此为准
   const byAttrs = [];
-  for (const [childId, links] of indexes?.parentLinksByChild ?? []) {
-    if (links.some((l) => l.hasOther && l.otherParentId === memberId)) {
+  for (const [childId, childLinks] of links) {
+    if (childLinks.some((l) => l.hasOther && l.otherParentId === memberId)) {
       const child = memberById.get(childId);
       if (child) byAttrs.push(child);
     }
   }
   if (byAttrs.length > 0) return byAttrs;
 
-  const explicit = targetMember.biologicalChildIds ?? [];
-
-  if (explicit.length > 0) {
-    return explicit.map((id) => memberById.get(id)).filter(Boolean);
-  }
-
-  // 找存续配偶（主线人物）
-  const activeSpouseIds = [];
+  const activeSpouseSet = new Set();
   for (const r of relationships) {
     if (!ACTIVE_SPOUSE_TYPES.has(r.relationType)) continue;
-    if (r.memberId === memberId) activeSpouseIds.push(r.relatedId);
-    else if (r.relatedId === memberId) activeSpouseIds.push(r.memberId);
+    if (r.memberId === memberId) activeSpouseSet.add(r.relatedId);
+    else if (r.relatedId === memberId) activeSpouseSet.add(r.memberId);
   }
 
-  // 收集这些配偶的子女（兼容两种落库方向）
   const childIds = new Set();
-  const activeSpouseSet = new Set(activeSpouseIds);
   for (const r of relationships) {
-    if (PARENT_FIRST_TYPES.has(r.relationType)) {
-      // memberId=父辈, relatedId=子辈
-      if (activeSpouseSet.has(r.memberId)) childIds.add(r.relatedId);
-    } else if (CHILD_FIRST_TYPES.has(r.relationType)) {
-      // memberId=子辈, relatedId=父辈
-      if (activeSpouseSet.has(r.relatedId)) childIds.add(r.memberId);
-    }
+    if (!CHILD_TYPES.has(r.relationType) || !activeSpouseSet.has(r.memberId)) continue;
+    const link = (links.get(r.relatedId) ?? []).find((l) => l.parentId === r.memberId);
+    if (!link?.hasOther) childIds.add(r.relatedId);
   }
-
-  // 减去被其他外来配偶显式认领的子女
-  const claimedByOther = new Set();
-  for (const m of members) {
-    if (!m.isSpouseMember) continue;
-    if (m.id === memberId) continue;
-    for (const cid of m.biologicalChildIds ?? []) {
-      claimedByOther.add(cid);
-    }
-  }
-
-  return [...childIds]
-    .filter((id) => !claimedByOther.has(id))
-    .map((id) => memberById.get(id))
-    .filter(Boolean);
+  return [...childIds].map((id) => memberById.get(id)).filter(Boolean);
 }
 
 // ─────────────────────────────────────────────

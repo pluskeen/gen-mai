@@ -1,48 +1,32 @@
 /**
  * 本地存储 schema 版本。
- * 升级时在此追加迁移；启动时由 main.js 调用 ensureStorageSchema()。
+ * 升级时在此追加迁移；启动时由 main.js 调用 ensureStorageSchema()（须在 Pinia 水合前）。
  */
-import { findSchemeByLayoutEdge } from "../config/viewSchemes";
 
 export const STORAGE_SCHEMA_KEY = "gm_storage_schema_version";
 /** 当前 schema 版本号 */
-export const STORAGE_SCHEMA_VERSION = 2;
+export const STORAGE_SCHEMA_VERSION = 3;
 
-const PENDING_VIEW_SCHEME_KEY = "gm_pending_view_scheme";
-const LEGACY_LAYOUT_KEY = "layout";
-const LEGACY_EDGE_KEY = "edge";
-const LEGACY_VIEW_SCHEME_FLAG = "viewScheme_migrated_from_layout_edge";
+/** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 */
+const TREE_DATA_PREFIXES = ["zu_pu_tree_", "zu_pu_history_", "zu_pu_cloud_ts_"];
+/** 族谱列表（treeListStore 持久化）及更早版本遗留的 key */
+const OBSOLETE_KEYS = [
+  "tree-list",
+  "family",
+  "layout",
+  "edge",
+  "viewScheme_migrated_from_layout_edge",
+  "gm_pending_view_scheme",
+];
 
-/**
- * 取出并清除「待应用的视图方案 id」（由 v2 迁移写入）。
- * @returns {string|null}
- */
-export function takePendingViewSchemeId() {
-  if (typeof localStorage === "undefined") return null;
-  const id = localStorage.getItem(PENDING_VIEW_SCHEME_KEY);
-  if (id) localStorage.removeItem(PENDING_VIEW_SCHEME_KEY);
-  return id;
-}
-
-/** v1→v2：layout/edge persist 合并进 viewScheme，并清掉独立迁移旗标 */
-function migrateToV2() {
-  try {
-    const layoutRaw = localStorage.getItem(LEGACY_LAYOUT_KEY);
-    const edgeRaw = localStorage.getItem(LEGACY_EDGE_KEY);
-    const layoutMode = layoutRaw ? JSON.parse(layoutRaw)?.layoutMode : null;
-    const edgeStyle = edgeRaw ? JSON.parse(edgeRaw)?.edgeStyle : null;
-    if (layoutMode || edgeStyle) {
-      const matched = findSchemeByLayoutEdge(layoutMode, edgeStyle);
-      if (matched?.id) {
-        localStorage.setItem(PENDING_VIEW_SCHEME_KEY, matched.id);
-      }
-    }
-  } catch {
-    /* ignore */
+/** v3：关系改为与性别无关的单一存法（child / adopted_child / sibling），旧族谱数据不再兼容，直接清空 */
+function migrateToV3() {
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+  for (const key of keys) {
+    if (TREE_DATA_PREFIXES.some((p) => key?.startsWith(p))) localStorage.removeItem(key);
   }
-  localStorage.removeItem(LEGACY_LAYOUT_KEY);
-  localStorage.removeItem(LEGACY_EDGE_KEY);
-  localStorage.removeItem(LEGACY_VIEW_SCHEME_FLAG);
+  OBSOLETE_KEYS.forEach((key) => localStorage.removeItem(key));
 }
 
 /**
@@ -53,7 +37,7 @@ export function ensureStorageSchema() {
   const current = Number(localStorage.getItem(STORAGE_SCHEMA_KEY) || "0");
   if (current >= STORAGE_SCHEMA_VERSION) return;
 
-  if (current < 2) migrateToV2();
+  if (current < 3) migrateToV3();
 
   localStorage.setItem(STORAGE_SCHEMA_KEY, String(STORAGE_SCHEMA_VERSION));
 }

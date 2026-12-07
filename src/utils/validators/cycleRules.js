@@ -1,4 +1,4 @@
-import { CHILD_TYPES, PARENT_FIRST_TYPES } from '../../config/relationTypes'
+import { CHILD_TYPES } from '../../config/relationTypes'
 
 /** 亲子环路 E4 */
 
@@ -9,14 +9,8 @@ export function checkCycleRules(ctx, members, relationships) {
   const childToParents = new Map() // childId -> Set<parentId>
   for (const r of relationships) {
     if (!CHILD_TYPES.has(r.relationType)) continue
-    let parentId, childId
-    if (PARENT_FIRST_TYPES.has(r.relationType)) {
-      parentId = r.memberId
-      childId  = r.relatedId
-    } else {
-      parentId = r.relatedId
-      childId  = r.memberId
-    }
+    const parentId = r.memberId
+    const childId  = r.relatedId
     if (!childToParents.has(childId)) childToParents.set(childId, new Set())
     childToParents.get(childId).add(parentId)
   }

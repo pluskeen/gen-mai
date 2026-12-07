@@ -1,8 +1,8 @@
-import { ACTIVE_SPOUSE_TYPES, PARENT_FIRST_TYPES, RelationType, UNION_TYPES } from '../../config/relationTypes'
+import { ACTIVE_SPOUSE_TYPES, CHILD_TYPES, RelationType, UNION_TYPES } from '../../config/relationTypes'
 import { isMonogamy } from '../../domain/marriageRules'
 import { attrsOf, parentChildOf } from '../../domain/unionAttrs'
 
-/** 关系结构：R0/R0T、E0–E3/E5–E6、W1 */
+/** 关系结构：R0/R0T、E0–E3/E6、W1 */
 
 export function checkRelationRules(ctx, members, relationships) {
   const { memberMap, memberName, pushIssue } = ctx
@@ -145,112 +145,58 @@ export function checkRelationRules(ctx, members, relationships) {
     }
   }
 
-  // ── E2/E3：同一人有两条或以上父亲/母亲关系 ──────────────
-  // 同时统计 child→parent（father/mother）与 parent→child（son/daughter/adopted_*）两种落库方向
-  const fatherCount = new Map() // childId -> count
-  const motherCount = new Map()
-
+  // ── E2/E3：同一人有两位或以上亲生（或领养）父亲 / 母亲 ────
+  const parentCount = new Map() // childId -> Map<`${gender}|${relationType}`, count>
   for (const r of relationships) {
-    if (r.relationType === RelationType.FATHER) {
-      fatherCount.set(r.memberId, (fatherCount.get(r.memberId) ?? 0) + 1)
-      continue
-    }
-    if (r.relationType === RelationType.MOTHER) {
-      motherCount.set(r.memberId, (motherCount.get(r.memberId) ?? 0) + 1)
-      continue
-    }
-    if (PARENT_FIRST_TYPES.has(r.relationType)) {
-      const parent = memberMap.get(r.memberId)
-      if (parent?.gender === 'male') {
-        fatherCount.set(r.relatedId, (fatherCount.get(r.relatedId) ?? 0) + 1)
-      } else if (parent?.gender === 'female') {
-        motherCount.set(r.relatedId, (motherCount.get(r.relatedId) ?? 0) + 1)
-      }
-    }
+    if (!CHILD_TYPES.has(r.relationType)) continue
+    const gender = memberMap.get(r.memberId)?.gender
+    if (gender !== 'male' && gender !== 'female') continue
+    if (!parentCount.has(r.relatedId)) parentCount.set(r.relatedId, new Map())
+    const slots = parentCount.get(r.relatedId)
+    const slot = `${gender}|${r.relationType}`
+    slots.set(slot, (slots.get(slot) ?? 0) + 1)
   }
 
-  for (const [childId, count] of fatherCount) {
-    if (count > 1) {
+  for (const [childId, slots] of parentCount) {
+    for (const [slot, count] of slots) {
+      if (count <= 1) continue
+      const isFather = slot.startsWith('male|')
       pushIssue({
-        code: 'E2',
+        code: isFather ? 'E2' : 'E3',
         severity: 'error',
         category: 'relationship',
         memberId: childId,
-        message: `存在 ${count} 条父亲关系`,
-        detail: '同一成员只能有一条直接父亲关系。',
-        suggestion: '请核对并删除多余父亲关系。',
-      })
-    }
-  }
-  for (const [childId, count] of motherCount) {
-    if (count > 1) {
-      pushIssue({
-        code: 'E3',
-        severity: 'error',
-        category: 'relationship',
-        memberId: childId,
-        message: `存在 ${count} 条母亲关系`,
-        detail: '同一成员只能有一条直接母亲关系。',
-        suggestion: '请核对并删除多余母亲关系。',
+        message: `存在 ${count} 条${isFather ? '父亲' : '母亲'}关系`,
+        detail: `同一成员只能有一条直接${isFather ? '父亲' : '母亲'}关系。`,
+        suggestion: `请核对并删除多余${isFather ? '父亲' : '母亲'}关系。`,
       })
     }
   }
 
-  // ── E5：关系类型与目标成员性别不一致 ─────────────────────
-  const expectedGender = {
-    [RelationType.FATHER]: 'male',
-    [RelationType.MOTHER]: 'female',
-    [RelationType.SON]: 'male',
-    [RelationType.DAUGHTER]: 'female',
-    [RelationType.ADOPTED_SON]: 'male',
-    [RelationType.ADOPTED_DAUGHTER]: 'female',
-    [RelationType.ELDER_BROTHER]: 'male',
-    [RelationType.YOUNGER_BROTHER]: 'male',
-    [RelationType.ELDER_SISTER]: 'female',
-    [RelationType.YOUNGER_SISTER]: 'female',
-  }
-
-  for (const r of relationships) {
-    const target = memberMap.get(r.relatedId)
-    const expect = expectedGender[r.relationType]
-    if (!target || !expect || !target.gender) continue
-    if (target.gender !== expect) {
-      pushIssue({
-        code: 'E5',
-        severity: 'error',
-        category: 'relationship',
-        memberId: r.memberId,
-        relatedMemberId: r.relatedId,
-        relationId: r.id,
-        message: `关系类型与性别不一致：${memberName(r.relatedId)}(${target.gender === 'female' ? '女' : '男'})`,
-        detail: `当前关系类型为 ${r.relationType}。`,
-        suggestion: '请在「婚姻与关系」中删除该关系，再通过「添加父母 / 子女」重新建立。',
-      })
-    }
-  }
-
-  // ── E6：互斥关系冲突（同一对成员有多个互斥关系） ─────────
+  // ── E6：互斥关系冲突（同一对成员既是亲生又是领养 / 有多种结合关系 / 亲子又是配偶或同辈） ──
   const pairTypeMap = new Map()
   for (const r of relationships) {
     if (!memberMap.has(r.memberId) || !memberMap.has(r.relatedId)) continue
-    const key = `${r.memberId}->${r.relatedId}`
-    if (!pairTypeMap.has(key)) pairTypeMap.set(key, new Set())
-    pairTypeMap.get(key).add(r.relationType)
+    const [a, b] = String(r.memberId) < String(r.relatedId) ? [r.memberId, r.relatedId] : [r.relatedId, r.memberId]
+    const key = `${a}->${b}`
+    if (!pairTypeMap.has(key)) pairTypeMap.set(key, { fromId: a, toId: b, types: new Set() })
+    pairTypeMap.get(key).types.add(r.relationType)
   }
 
-  for (const [pairKey, typeSet] of pairTypeMap) {
+  for (const { fromId, toId, types: typeSet } of pairTypeMap.values()) {
     const types = [...typeSet]
     if (types.length <= 1) continue
 
-    const hasBothParents = types.includes(RelationType.FATHER) && types.includes(RelationType.MOTHER)
-    const childLike = types.filter(t => t === RelationType.SON || t === RelationType.DAUGHTER || t === RelationType.ADOPTED_SON || t === RelationType.ADOPTED_DAUGHTER)
-    const spouseLike = types.filter(t => UNION_TYPES.has(t))
-    const hasChildConflict = new Set(childLike).size > 1
-    const hasSpouseConflict = new Set(spouseLike).size > 1
+    const parentLike = types.filter(t => CHILD_TYPES.has(t))
+    const unionLike = types.filter(t => UNION_TYPES.has(t))
+    const hasSibling = types.includes(RelationType.SIBLING)
+    const conflict =
+      parentLike.length > 1 ||
+      unionLike.length > 1 ||
+      (parentLike.length > 0 && (unionLike.length > 0 || hasSibling)) ||
+      (unionLike.length > 0 && hasSibling)
+    if (!conflict) continue
 
-    if (!hasBothParents && !hasChildConflict && !hasSpouseConflict) continue
-
-    const [fromId, toId] = pairKey.split('->')
     pushIssue({
       code: 'E6',
       severity: 'error',

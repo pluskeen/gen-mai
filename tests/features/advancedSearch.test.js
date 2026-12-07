@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RelationType } from '../../src/config/relationTypes'
-import { runAdvancedMemberSearch } from '../../src/utils/advancedSearch'
+import { RelationFilter, runAdvancedMemberSearch } from '../../src/utils/advancedSearch'
 
 const m = (id, name, gender, birthDate = '') => ({
   id,
@@ -9,11 +9,12 @@ const m = (id, name, gender, birthDate = '') => ({
   birthDate,
 })
 
-const rel = (id, memberId, relatedId, relationType) => ({
+const rel = (id, memberId, relatedId, relationType, attrs) => ({
   id,
   memberId,
   relatedId,
   relationType,
+  ...(attrs ? { attrs } : {}),
 })
 
 describe('advancedSearch', () => {
@@ -25,8 +26,8 @@ describe('advancedSearch', () => {
   ]
 
   const relationships = [
-    rel('r1', 'me', 'f', RelationType.FATHER),
-    rel('r2', 'me', 's', RelationType.SON),
+    rel('r1', 'f', 'me', RelationType.CHILD),
+    rel('r2', 'me', 's', RelationType.CHILD),
     rel('r3', 'me', 'w', RelationType.SPOUSE),
   ]
 
@@ -57,17 +58,13 @@ describe('advancedSearch', () => {
     expect(result.results.map(r => r.id)).toEqual(['me'])
   })
 
-  it('关系类型筛选支持反向关系推导', () => {
-    const result = runAdvancedMemberSearch({
-      members,
-      relationships,
-      criteria: {
-        relationTypes: [RelationType.FATHER],
-      },
-    })
+  it('关系筛选按亲子边方向区分「有父母」与「有子女」', () => {
+    const ids = (relationTypes) =>
+      runAdvancedMemberSearch({ members, relationships, criteria: { relationTypes } }).results.map(r => r.id).sort()
 
-    // me -> s 为 son，s 作为 relatedId 应可被反向识别为 father 角色
-    expect(result.results.map(r => r.id)).toContain('s')
+    expect(ids([RelationFilter.PARENT])).toEqual(['me', 's'])
+    expect(ids([RelationFilter.CHILD])).toEqual(['f', 'me'])
+    expect(ids([RelationType.SPOUSE])).toEqual(['me', 'w'])
   })
 
   it('辈分范围基于基准人推导', () => {
@@ -113,9 +110,9 @@ describe('advancedSearch', () => {
       withAttrs('u1', 'f', 'w1', RelationType.SPOUSE, { kind: 'principal' }),
       withAttrs('u2', 'f', 'w2', RelationType.SPOUSE, { kind: 'concubine' }),
       withAttrs('u3', 'f', 'p', RelationType.PARTNER, {}),
-      withAttrs('e1', 'f', 'c1', RelationType.SON, { otherParentId: 'w1' }),
-      withAttrs('e2', 'f', 'c2', RelationType.SON, { otherParentId: 'w2' }),
-      withAttrs('e3', 'f', 'c3', RelationType.SON, { otherParentId: 'p' }),
+      withAttrs('e1', 'f', 'c1', RelationType.CHILD, { otherParentId: 'w1' }),
+      withAttrs('e2', 'f', 'c2', RelationType.CHILD, { otherParentId: 'w2' }),
+      withAttrs('e3', 'f', 'c3', RelationType.CHILD, { otherParentId: 'p' }),
     ]
     const names = (criteria) =>
       runAdvancedMemberSearch({ members: ms, relationships: rels, criteria }).results.map((r) => r.name).sort()

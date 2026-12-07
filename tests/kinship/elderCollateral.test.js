@@ -19,10 +19,10 @@ const samples = [
       m("ugf", "伯爷", "male", "1937-01-01"), // 爷爷的哥哥
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
-      { id: "r3", memberId: "gf", relatedId: "ggf", relationType: "father" },
-      { id: "r4", memberId: "ugf", relatedId: "ggf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
+      { id: "r3", memberId: "ggf", relatedId: "gf", relationType: "child" },
+      { id: "r4", memberId: "ggf", relatedId: "ugf", relationType: "child" },
     ],
   },
   {
@@ -38,10 +38,10 @@ const samples = [
       m("ugf", "叔爷", "male", "1943-01-01"), // 爷爷的弟弟
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
-      { id: "r3", memberId: "gf", relatedId: "ggf", relationType: "father" },
-      { id: "r4", memberId: "ugf", relatedId: "ggf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
+      { id: "r3", memberId: "ggf", relatedId: "gf", relationType: "child" },
+      { id: "r4", memberId: "ggf", relatedId: "ugf", relationType: "child" },
     ],
   },
   // ── 直系祖先 ───────────────────────────────────────────
@@ -57,9 +57,9 @@ const samples = [
       m("ggf", "曾祖", "male", "1915-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
-      { id: "r3", memberId: "gf", relatedId: "ggf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
+      { id: "r3", memberId: "ggf", relatedId: "gf", relationType: "child" },
     ],
   },
   // ── 直系祖先的配偶 ────────────────────────────────────
@@ -76,9 +76,9 @@ const samples = [
       m("ggm", "曾祖母", "female", "1917-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
-      { id: "r3", memberId: "gf", relatedId: "ggf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
+      { id: "r3", memberId: "ggf", relatedId: "gf", relationType: "child" },
       { id: "r4", memberId: "ggf", relatedId: "ggm", relationType: "spouse" },
     ],
   },
@@ -97,11 +97,11 @@ const samples = [
       m("uggf", "伯曾祖", "male", "1912-01-01"), // 曾祖父的哥哥
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
-      { id: "r3", memberId: "gf", relatedId: "ggf", relationType: "father" },
-      { id: "r4", memberId: "ggf", relatedId: "gggf", relationType: "father" },
-      { id: "r5", memberId: "uggf", relatedId: "gggf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
+      { id: "r3", memberId: "ggf", relatedId: "gf", relationType: "child" },
+      { id: "r4", memberId: "gggf", relatedId: "ggf", relationType: "child" },
+      { id: "r5", memberId: "gggf", relatedId: "uggf", relationType: "child" },
     ],
   },
   {
@@ -119,11 +119,11 @@ const samples = [
       m("uggf", "叔曾祖", "male", "1918-01-01"), // 曾祖父(1915)的弟弟
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
-      { id: "r3", memberId: "gf", relatedId: "ggf", relationType: "father" },
-      { id: "r4", memberId: "ggf", relatedId: "gggf", relationType: "father" },
-      { id: "r5", memberId: "uggf", relatedId: "gggf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
+      { id: "r3", memberId: "ggf", relatedId: "gf", relationType: "child" },
+      { id: "r4", memberId: "gggf", relatedId: "ggf", relationType: "child" },
+      { id: "r5", memberId: "gggf", relatedId: "uggf", relationType: "child" },
     ],
   },
   // ── 爷爷的爸爸的哥哥（伯曾祖父）的子女及配偶（d=1）────
@@ -143,12 +143,12 @@ const samples = [
       m("son", "目标", "male", "1937-01-01"), // 比爷爷(1940)年长 → 堂伯祖父
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
-      { id: "r3", memberId: "gf", relatedId: "ggf", relationType: "father" },
-      { id: "r4", memberId: "ggf", relatedId: "gggf", relationType: "father" },
-      { id: "r5", memberId: "uggf", relatedId: "gggf", relationType: "father" },
-      { id: "r6", memberId: "son", relatedId: "uggf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
+      { id: "r3", memberId: "ggf", relatedId: "gf", relationType: "child" },
+      { id: "r4", memberId: "gggf", relatedId: "ggf", relationType: "child" },
+      { id: "r5", memberId: "gggf", relatedId: "uggf", relationType: "child" },
+      { id: "r6", memberId: "uggf", relatedId: "son", relationType: "child" },
     ],
   },
   {
@@ -167,16 +167,16 @@ const samples = [
       m("daughter", "目标", "female", "1939-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
-      { id: "r3", memberId: "gf", relatedId: "ggf", relationType: "father" },
-      { id: "r4", memberId: "ggf", relatedId: "gggf", relationType: "father" },
-      { id: "r5", memberId: "uggf", relatedId: "gggf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
+      { id: "r3", memberId: "ggf", relatedId: "gf", relationType: "child" },
+      { id: "r4", memberId: "gggf", relatedId: "ggf", relationType: "child" },
+      { id: "r5", memberId: "gggf", relatedId: "uggf", relationType: "child" },
       {
         id: "r6",
-        memberId: "daughter",
-        relatedId: "uggf",
-        relationType: "father",
+        memberId: "uggf",
+        relatedId: "daughter",
+        relationType: "child",
       },
     ],
   },
@@ -197,16 +197,16 @@ const samples = [
       m("husband", "目标", "male", "1937-01-01"),
     ],
     relationships: [
-      { id: "r1", memberId: "me", relatedId: "f", relationType: "father" },
-      { id: "r2", memberId: "f", relatedId: "gf", relationType: "father" },
-      { id: "r3", memberId: "gf", relatedId: "ggf", relationType: "father" },
-      { id: "r4", memberId: "ggf", relatedId: "gggf", relationType: "father" },
-      { id: "r5", memberId: "uggf", relatedId: "gggf", relationType: "father" },
+      { id: "r1", memberId: "f", relatedId: "me", relationType: "child" },
+      { id: "r2", memberId: "gf", relatedId: "f", relationType: "child" },
+      { id: "r3", memberId: "ggf", relatedId: "gf", relationType: "child" },
+      { id: "r4", memberId: "gggf", relatedId: "ggf", relationType: "child" },
+      { id: "r5", memberId: "gggf", relatedId: "uggf", relationType: "child" },
       {
         id: "r6",
-        memberId: "daughter",
-        relatedId: "uggf",
-        relationType: "father",
+        memberId: "uggf",
+        relatedId: "daughter",
+        relationType: "child",
       },
       {
         id: "r7",

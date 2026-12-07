@@ -2,7 +2,7 @@
  * 示例族谱生成：随机生成成员与关系（含可选的多妻 / 非婚伴侣等民间情形）。
  * 依赖 sampleData 素材，供 SampleDialog 使用，可单独测试。
  */
-import { Gender, PARENT_FIRST_TYPES, RelationType } from '../config/relationTypes'
+import { CHILD_TYPES, Gender, RelationType } from '../config/relationTypes'
 import { nextId } from '../utils/idGen'
 import {
   ANCESTOR_BIRTH,
@@ -194,9 +194,8 @@ export function buildSampleData(generations, targetCount, { includeFolk = false 
         const gender = Math.random() < 0.5 ? Gender.MALE : Gender.FEMALE
         const childBirth = firstBirth + i * randInt(2, 4)
         const childId = makeMember(gender, gen, childBirth, { customSurname: fatherSurname })
-        const childRel = gender === Gender.MALE ? RelationType.SON : RelationType.DAUGHTER
-        addRel(fatherId, childId, childRel)
-        if (motherId) addRel(motherId, childId, childRel)
+        addRel(fatherId, childId, RelationType.CHILD)
+        if (motherId) addRel(motherId, childId, RelationType.CHILD)
 
         if (isLast) continue
 
@@ -278,9 +277,8 @@ export function buildSampleData(generations, targetCount, { includeFolk = false 
               const gcBirth = childBirth + randInt(24, 30) + j * randInt(2, 3)
               const gcGender = Math.random() < 0.5 ? Gender.MALE : Gender.FEMALE
               const gcId = makeMember(gcGender, gen + 1, gcBirth, { customSurname: activeHusbSurname })
-              const gcRel = gcGender === Gender.MALE ? RelationType.SON : RelationType.DAUGHTER
-              addRel(childId, gcId, gcRel)
-              addRel(activeHusbId, gcId, gcRel)
+              addRel(childId, gcId, RelationType.CHILD)
+              addRel(activeHusbId, gcId, RelationType.CHILD)
             }
           }
         }
@@ -293,9 +291,8 @@ export function buildSampleData(generations, targetCount, { includeFolk = false 
         const adoptId = makeMember(adoptGender, gen, adoptBirth, {
           customSurname: fatherSurname,
         })
-        const adoptRel = adoptGender === Gender.MALE ? RelationType.ADOPTED_SON : RelationType.ADOPTED_DAUGHTER
-        addRel(fatherId, adoptId, adoptRel)
-        if (motherId) addRel(motherId, adoptId, adoptRel)
+        addRel(fatherId, adoptId, RelationType.ADOPTED_CHILD)
+        if (motherId) addRel(motherId, adoptId, RelationType.ADOPTED_CHILD)
       }
     }
 
@@ -313,10 +310,10 @@ export function buildSampleData(generations, targetCount, { includeFolk = false 
 
   generate([{ fatherId: ancestorId, motherId: ancestorWifeId, fatherBirth: ancestorBirth, fatherSurname: surname }], 1)
 
-  // 后处理：外来配偶不画亲子边，改为在族人一方的亲子边上用 attrs.otherParentId 指明另一方
-  //（旧版写入 biologicalChildIds，已弃用）。另一方不存在时明确记为 null（不详）。
+  // 后处理：外来配偶不画亲子边，改为在族人一方的亲子边上用 attrs.otherParentId 指明另一方，
+  // 另一方不存在时明确记为 null（不详）。
   const smIds = new Set(members.filter(m => m.isSpouseMember).map(m => m.id))
-  const parentEdges = rels.filter(r => PARENT_FIRST_TYPES.has(r.relationType))
+  const parentEdges = rels.filter(r => CHILD_TYPES.has(r.relationType))
   const edgesByChild = new Map()
   for (const r of parentEdges) {
     if (!edgesByChild.has(r.relatedId)) edgesByChild.set(r.relatedId, [])
@@ -329,7 +326,7 @@ export function buildSampleData(generations, targetCount, { includeFolk = false 
   }
   // 移除外来配偶 -> 子女的关系记录
   const cleanedRels = rels.filter(r =>
-    !(PARENT_FIRST_TYPES.has(r.relationType) && smIds.has(r.memberId))
+    !(CHILD_TYPES.has(r.relationType) && smIds.has(r.memberId))
   )
 
   return { members, rels: cleanedRels }

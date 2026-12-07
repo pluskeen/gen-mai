@@ -77,7 +77,6 @@ CREATE TABLE public.members (
   phones                jsonb       NOT NULL DEFAULT '[]',
   notes                 text,
   is_spouse_member      boolean     NOT NULL DEFAULT false,
-  biological_child_ids  jsonb       NOT NULL DEFAULT '[]',  -- 已弃用：仅兼容旧数据，客户端改用 relationships.attrs.otherParentId
   attrs                 jsonb       NOT NULL DEFAULT '{}'
                         CONSTRAINT members_attrs_object_check
                         CHECK (jsonb_typeof(attrs) = 'object'),
@@ -116,12 +115,15 @@ CREATE TABLE public.relationships (
   CONSTRAINT relationships_related_fkey
     FOREIGN KEY (tree_id, related_id) REFERENCES public.members (tree_id, id) ON DELETE CASCADE,
   CONSTRAINT relationships_not_self_check CHECK (member_id <> related_id),
+  -- 亲子只存「父母 → 子女」，兄弟姐妹只存一条，称谓由成员性别推导
+  CONSTRAINT relationships_type_check
+    CHECK (relation_type IN ('child', 'adopted_child', 'sibling', 'spouse', 'divorced', 'partner')),
   -- 延迟到事务提交时检查：push_tree 整体替换关系时，中间状态允许暂时重复
   CONSTRAINT relationships_edge_unique
     UNIQUE (tree_id, member_id, related_id, relation_type) DEFERRABLE INITIALLY DEFERRED
 );
 
-COMMENT ON COLUMN public.relationships.attrs IS '关系附加属性：婚姻边存名分/婚序/起止，亲子边存另一方亲生父母/婚生性';
+COMMENT ON COLUMN public.relationships.attrs IS '关系附加属性：婚姻边存名分/婚序，亲子边存另一方父母/婚生性，兄弟姐妹边存长者 elderId';
 
 CREATE INDEX relationships_user_id_idx ON public.relationships (user_id);
 
@@ -265,17 +267,17 @@ BEGIN
   -- members
   INSERT INTO members (
     tree_id, id, user_id, name, gender, birth_date, death_date, birth_date_lunar, death_date_lunar,
-    is_deceased, avatar, phones, notes, is_spouse_member, biological_child_ids, attrs, created_at, updated_at
+    is_deceased, avatar, phones, notes, is_spouse_member, attrs, created_at, updated_at
   )
   SELECT DISTINCT ON (m.id)
     v_tree_id, m.id, v_uid, m.name, m.gender, m.birth_date, m.death_date, m.birth_date_lunar, m.death_date_lunar,
     COALESCE(m.is_deceased, false), m.avatar, COALESCE(m.phones, '[]'), m.notes,
-    COALESCE(m.is_spouse_member, false), COALESCE(m.biological_child_ids, '[]'), COALESCE(m.attrs, '{}'),
+    COALESCE(m.is_spouse_member, false), COALESCE(m.attrs, '{}'),
     COALESCE(m.created_at, now()), COALESCE(m.updated_at, now())
   FROM jsonb_to_recordset(COALESCE(p_members, '[]')) AS m(
     id bigint, name text, gender text, birth_date text, death_date text,
     birth_date_lunar text, death_date_lunar text, is_deceased boolean, avatar text,
-    phones jsonb, notes text, is_spouse_member boolean, biological_child_ids jsonb, attrs jsonb,
+    phones jsonb, notes text, is_spouse_member boolean, attrs jsonb,
     created_at timestamptz, updated_at timestamptz
   )
   WHERE m.id IS NOT NULL
@@ -292,7 +294,6 @@ BEGIN
     phones               = EXCLUDED.phones,
     notes                = EXCLUDED.notes,
     is_spouse_member     = EXCLUDED.is_spouse_member,
-    biological_child_ids = EXCLUDED.biological_child_ids,
     attrs                = EXCLUDED.attrs,
     updated_at           = EXCLUDED.updated_at;
 

@@ -77,7 +77,7 @@ import {
     ADOPTED_TYPES,
     Gender,
     LEGITIMACY_LABEL,
-    PARENT_FIRST_TYPES,
+    CHILD_TYPES,
     RelationType,
     UNION_TYPES,
 } from "../../config/relationTypes.js";
@@ -169,7 +169,7 @@ const childRows = computed(() => {
 
     // 外来配偶视角：显示其族人配偶名下的全部子女（含己出与非己出），便于重新分配。
     for (const r of treeStore.relationships) {
-      if (!PARENT_FIRST_TYPES.has(r.relationType)) continue;
+      if (!CHILD_TYPES.has(r.relationType)) continue;
       if (!partnerIds.has(r.memberId)) continue;
       childIds.add(r.relatedId);
     }
@@ -183,7 +183,7 @@ const childRows = computed(() => {
           (r) =>
             partnerIds.has(r.memberId) &&
             r.relatedId === childId &&
-            PARENT_FIRST_TYPES.has(r.relationType),
+            CHILD_TYPES.has(r.relationType),
         )?.memberId;
 
         const clanParent =
@@ -197,7 +197,7 @@ const childRows = computed(() => {
           (r) =>
             partnerIds.has(r.memberId) &&
             r.relatedId === childId &&
-            PARENT_FIRST_TYPES.has(r.relationType),
+            CHILD_TYPES.has(r.relationType),
         );
 
         return {
@@ -221,7 +221,7 @@ const childRows = computed(() => {
     .filter(
       (r) =>
         r.memberId === props.member.id &&
-        PARENT_FIRST_TYPES.has(r.relationType),
+        CHILD_TYPES.has(r.relationType),
     )
     .map((r) => {
       const child = treeStore.memberMap.get(r.relatedId);
@@ -281,16 +281,6 @@ function buildOptions(child) {
   return options;
 }
 
-function relationTypeForChild(childGender, isAdopted) {
-  if (isAdopted) {
-    return childGender === Gender.FEMALE
-      ? RelationType.ADOPTED_DAUGHTER
-      : RelationType.ADOPTED_SON;
-  }
-  return childGender === Gender.FEMALE
-    ? RelationType.DAUGHTER
-    : RelationType.SON;
-}
 
 watch(
   () => [props.modelValue, props.member, childRows.value.length],
@@ -314,7 +304,7 @@ function onSave() {
   for (const child of childRows.value) {
     const choice = assignments[child.id] ?? inferChoice(child);
     const isAdopted = String(choice).startsWith("adopted_");
-    const targetType = relationTypeForChild(child.gender, isAdopted);
+    const targetType = isAdopted ? RelationType.ADOPTED_CHILD : RelationType.CHILD;
 
     let spouseId = null;
     if (

@@ -5,7 +5,6 @@ import {
   getViewScheme,
   isValidViewSchemeId,
 } from "../config/viewSchemes";
-import { takePendingViewSchemeId } from "../services/storageSchema";
 
 /**
  * 视图样式方案（布局 + 线条 + 疏密 + 着色 + chrome）。
@@ -14,10 +13,7 @@ import { takePendingViewSchemeId } from "../services/storageSchema";
 export const useViewSchemeStore = defineStore(
   "viewScheme",
   () => {
-    const pending = takePendingViewSchemeId();
-    const schemeId = ref(
-      pending && isValidViewSchemeId(pending) ? pending : DEFAULT_VIEW_SCHEME_ID,
-    );
+    const schemeId = ref(DEFAULT_VIEW_SCHEME_ID);
 
     const currentScheme = computed(() => getViewScheme(schemeId.value));
 

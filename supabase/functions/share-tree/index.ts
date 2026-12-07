@@ -97,8 +97,7 @@ function toShareMember(row: any, hiddenFields: string[], birthRankMap: Map<strin
     avatar: hideAvatar ? "" : (row.avatar ?? ""),
     phones: hidePhones ? [] : (row.phones ?? [""]),
     notes: hideNotes ? "" : (row.notes ?? ""),
-    isSpouseMember:     row.is_spouse_member      ?? false,
-    biologicalChildIds: row.biological_child_ids  ?? [],
+    isSpouseMember: row.is_spouse_member ?? false,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -205,7 +204,7 @@ Deno.serve(async (req) => {
     const [membersRes, relationshipsRes] = await Promise.all([
       supabaseAdmin
         .from("members")
-        .select("id, name, gender, birth_date, death_date, birth_date_lunar, death_date_lunar, is_deceased, avatar, phones, notes, is_spouse_member, biological_child_ids, created_at, updated_at")
+        .select("id, name, gender, birth_date, death_date, birth_date_lunar, death_date_lunar, is_deceased, avatar, phones, notes, is_spouse_member, created_at, updated_at")
         .eq("tree_id", tree.id),
       supabaseAdmin
         .from("relationships")

@@ -3,7 +3,6 @@ import {
   STORAGE_SCHEMA_KEY,
   STORAGE_SCHEMA_VERSION,
   ensureStorageSchema,
-  takePendingViewSchemeId,
 } from "../../src/services/storageSchema.js";
 
 function createMemoryStorage() {
@@ -13,6 +12,10 @@ function createMemoryStorage() {
     setItem: (k, v) => map.set(k, String(v)),
     removeItem: (k) => map.delete(k),
     clear: () => map.clear(),
+    key: (i) => [...map.keys()][i] ?? null,
+    get length() {
+      return map.size;
+    },
   };
 }
 
@@ -23,32 +26,30 @@ describe("storageSchema", () => {
 
   it("首次运行写入当前版本", () => {
     ensureStorageSchema();
-    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe(
-      String(STORAGE_SCHEMA_VERSION),
-    );
+    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe(String(STORAGE_SCHEMA_VERSION));
   });
 
-  it("旧 layout/edge 迁移为 pending viewScheme", () => {
-    localStorage.setItem(
-      "layout",
-      JSON.stringify({ layoutMode: "vertical" }),
-    );
-    localStorage.setItem("edge", JSON.stringify({ edgeStyle: "elbow" }));
+  it("升级到 v3 时清空旧族谱数据与族谱列表，保留无关设置", () => {
+    localStorage.setItem(STORAGE_SCHEMA_KEY, "2");
+    localStorage.setItem("zu_pu_tree_t1", "{}");
+    localStorage.setItem("zu_pu_history_t1", "[]");
+    localStorage.setItem("zu_pu_cloud_ts_t1", "2026-01-01");
+    localStorage.setItem("tree-list", "{}");
+    localStorage.setItem("viewScheme", "{}");
+
     ensureStorageSchema();
-    expect(localStorage.getItem("layout")).toBeNull();
-    expect(localStorage.getItem("edge")).toBeNull();
-    const pending = takePendingViewSchemeId();
-    expect(pending).toBe("genealogy-elbow");
-    expect(takePendingViewSchemeId()).toBeNull();
+
+    expect(localStorage.getItem("zu_pu_tree_t1")).toBeNull();
+    expect(localStorage.getItem("zu_pu_history_t1")).toBeNull();
+    expect(localStorage.getItem("zu_pu_cloud_ts_t1")).toBeNull();
+    expect(localStorage.getItem("tree-list")).toBeNull();
+    expect(localStorage.getItem("viewScheme")).toBe("{}");
   });
 
   it("已是最新版本时不再迁移", () => {
     localStorage.setItem(STORAGE_SCHEMA_KEY, String(STORAGE_SCHEMA_VERSION));
-    localStorage.setItem(
-      "layout",
-      JSON.stringify({ layoutMode: "vertical" }),
-    );
+    localStorage.setItem("zu_pu_tree_t1", "{}");
     ensureStorageSchema();
-    expect(localStorage.getItem("layout")).toBeTruthy();
+    expect(localStorage.getItem("zu_pu_tree_t1")).toBe("{}");
   });
 });

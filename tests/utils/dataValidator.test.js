@@ -25,8 +25,8 @@ describe("dataValidator registry", () => {
       { id: "b", name: "乙", gender: "male" },
     ];
     const relationships = [
-      { id: "r1", memberId: "a", relatedId: "b", relationType: "father" },
-      { id: "r2", memberId: "b", relatedId: "a", relationType: "father" },
+      { id: "r1", memberId: "b", relatedId: "a", relationType: "child" },
+      { id: "r2", memberId: "a", relatedId: "b", relationType: "child" },
     ];
     const { errors } = validateFamilyData(members, relationships);
     expect(errors.some((e) => e.code === "E4")).toBe(true);
@@ -54,6 +54,15 @@ describe("婚姻制度相关校验", () => {
     expect(dflt.errors.some((e) => e.code === "E1")).toBe(false);
   });
 
+  it("同一对成员既是亲子又是兄弟姐妹报 E6", () => {
+    const rels = [
+      { id: "r1", memberId: "h", relatedId: "c1", relationType: "child" },
+      { id: "r2", memberId: "h", relatedId: "c1", relationType: "sibling" },
+    ];
+    const { errors } = validateFamilyData(members, rels);
+    expect(errors.some((e) => e.code === "E6")).toBe(true);
+  });
+
   it("伴侣与婚姻并存于同一对成员报 E6", () => {
     const rels = [
       { id: "r1", memberId: "h", relatedId: "w1", relationType: "spouse" },
@@ -66,13 +75,13 @@ describe("婚姻制度相关校验", () => {
   it("多段婚姻下子女未确认另一方报 W6；确认后不再报", () => {
     const unconfirmed = [
       ...twoActive,
-      { id: "r3", memberId: "h", relatedId: "c1", relationType: "son", attrs: {} },
+      { id: "r3", memberId: "h", relatedId: "c1", relationType: "child", attrs: {} },
     ];
     expect(validateFamilyData(members, unconfirmed).warnings.some((w) => w.code === "W6")).toBe(true);
 
     const confirmed = [
       ...twoActive,
-      { id: "r3", memberId: "h", relatedId: "c1", relationType: "son", attrs: { otherParentId: "w2" } },
+      { id: "r3", memberId: "h", relatedId: "c1", relationType: "child", attrs: { otherParentId: "w2" } },
     ];
     const res = validateFamilyData(members, confirmed);
     expect(res.warnings.some((w) => w.code === "W6")).toBe(false);
@@ -80,7 +89,7 @@ describe("婚姻制度相关校验", () => {
 
     const unknown = [
       ...twoActive,
-      { id: "r3", memberId: "h", relatedId: "c1", relationType: "son", attrs: { otherParentId: null } },
+      { id: "r3", memberId: "h", relatedId: "c1", relationType: "child", attrs: { otherParentId: null } },
     ];
     expect(validateFamilyData(members, unknown).warnings.some((w) => w.code === "W6")).toBe(false);
   });
@@ -88,7 +97,7 @@ describe("婚姻制度相关校验", () => {
   it("另一方与父/母没有婚姻或伴侣记录报 W5", () => {
     const rels = [
       { id: "r1", memberId: "h", relatedId: "w1", relationType: "spouse" },
-      { id: "r3", memberId: "h", relatedId: "c1", relationType: "son", attrs: { otherParentId: "w2" } },
+      { id: "r3", memberId: "h", relatedId: "c1", relationType: "child", attrs: { otherParentId: "w2" } },
     ];
     expect(validateFamilyData(members, rels).warnings.some((w) => w.code === "W5")).toBe(true);
   });
@@ -96,7 +105,7 @@ describe("婚姻制度相关校验", () => {
   it("另一方成员已被删除：W5 提示「已不存在」而非显示成员 id", () => {
     const rels = [
       { id: "r1", memberId: "h", relatedId: "w1", relationType: "spouse" },
-      { id: "r3", memberId: "h", relatedId: "c1", relationType: "son", attrs: { otherParentId: "gone" } },
+      { id: "r3", memberId: "h", relatedId: "c1", relationType: "child", attrs: { otherParentId: "gone" } },
     ];
     const w5 = validateFamilyData(members, rels).warnings.filter((w) => w.code === "W5");
     expect(w5).toHaveLength(1);
@@ -106,7 +115,7 @@ describe("婚姻制度相关校验", () => {
   it("非婚伴侣可作为另一方且不触发 W5", () => {
     const rels = [
       { id: "r1", memberId: "h", relatedId: "w1", relationType: "partner" },
-      { id: "r3", memberId: "h", relatedId: "c1", relationType: "son", attrs: { otherParentId: "w1" } },
+      { id: "r3", memberId: "h", relatedId: "c1", relationType: "child", attrs: { otherParentId: "w1" } },
     ];
     expect(validateFamilyData(members, rels).warnings.some((w) => w.code === "W5")).toBe(false);
   });

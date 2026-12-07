@@ -122,11 +122,11 @@ describe("syncService", () => {
         {
           members: [{ id: 1, name: "A", gender: "male" }, { id: 2, name: "B", gender: "female" }],
           relationships: [
-            { id: 10, memberId: 1, relatedId: 2, relationType: "son" },
-            { id: 11, memberId: 1, relatedId: 2, relationType: "son" },
+            { id: 10, memberId: 1, relatedId: 2, relationType: "child" },
+            { id: 11, memberId: 1, relatedId: 2, relationType: "child" },
             { id: 10, memberId: 2, relatedId: 1, relationType: "spouse" },
-            { id: 12, memberId: 1, relatedId: 999, relationType: "son" },
-            { id: 13, memberId: 1, relatedId: 1, relationType: "son" },
+            { id: 12, memberId: 1, relatedId: 999, relationType: "child" },
+            { id: 13, memberId: 1, relatedId: 1, relationType: "child" },
             { id: 14, memberId: 2, relatedId: 1, relationType: "partner" },
           ],
           kinshipMode: "default",

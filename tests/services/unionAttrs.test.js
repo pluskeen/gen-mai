@@ -16,11 +16,11 @@ const byId = (rels) => new Map(rels.map((r) => [r.id, r]));
 
 describe("unionAttrs", () => {
   describe("normalizeUnionData", () => {
-    it("remarried 合并为 spouse，按数组顺序补婚序，名分按本族一方婚序推断", () => {
+    it("按数组顺序补婚序，名分按本族一方婚序推断", () => {
       const members = [male(1), female(2, { isSpouseMember: true }), female(3, { isSpouseMember: true })];
       const rels = [
         rel(11, 1, 2, RelationType.DIVORCED),
-        rel(12, 1, 3, RelationType.REMARRIED),
+        rel(12, 1, 3, RelationType.SPOUSE),
       ];
 
       const { relationships, changed } = normalizeUnionData(members, rels);
@@ -57,56 +57,7 @@ describe("unionAttrs", () => {
       expect(m.get(12).attrs.orderBy["1"]).toBe(3);
     });
 
-    it("按外来配偶 biologicalChildIds 认领补 otherParentId，多妻各归各", () => {
-      const members = [
-        male(1),
-        female(2, { isSpouseMember: true, biologicalChildIds: [4] }),
-        female(3, { isSpouseMember: true, biologicalChildIds: [5] }),
-        male(4), female(5),
-      ];
-      const rels = [
-        rel(11, 1, 2, RelationType.SPOUSE),
-        rel(12, 1, 3, RelationType.SPOUSE),
-        rel(13, 1, 4, RelationType.SON),
-        rel(14, 1, 5, RelationType.DAUGHTER),
-      ];
-
-      const m = byId(normalizeUnionData(members, rels).relationships);
-      expect(m.get(13).attrs.otherParentId).toBe(2);
-      expect(m.get(14).attrs.otherParentId).toBe(3);
-    });
-
-    it("旧默认规则：无人认领时归属唯一存续外来配偶", () => {
-      const members = [
-        male(1),
-        female(2, { isSpouseMember: true, biologicalChildIds: [] }),
-        female(3, { isSpouseMember: true, biologicalChildIds: [] }),
-        male(4),
-      ];
-      const rels = [
-        rel(11, 1, 2, RelationType.DIVORCED),
-        rel(12, 1, 3, RelationType.SPOUSE),
-        rel(13, 1, 4, RelationType.SON),
-      ];
-
-      const m = byId(normalizeUnionData(members, rels).relationships);
-      expect(m.get(13).attrs.otherParentId).toBe(3);
-    });
-
-    it("双方都有亲子边时互相记为另一方", () => {
-      const members = [male(1), female(2), male(3)];
-      const rels = [
-        rel(11, 1, 2, RelationType.SPOUSE),
-        rel(12, 1, 3, RelationType.SON),
-        rel(13, 3, 2, RelationType.MOTHER),
-      ];
-
-      const m = byId(normalizeUnionData(members, rels).relationships);
-      expect(m.get(12).attrs.otherParentId).toBe(2);
-      expect(m.get(13).attrs.otherParentId).toBe(1);
-    });
-
-    it("无法推断（两段存续婚姻且都未认领）时保持缺省，等待确认", () => {
+    it("不推断子女的另一方父母：未标注时保持缺省，等待确认", () => {
       const members = [
         male(1),
         female(2, { isSpouseMember: true }),
@@ -116,7 +67,7 @@ describe("unionAttrs", () => {
       const rels = [
         rel(11, 1, 2, RelationType.SPOUSE),
         rel(12, 1, 3, RelationType.SPOUSE),
-        rel(13, 1, 4, RelationType.SON),
+        rel(13, 1, 4, RelationType.CHILD),
       ];
 
       const m = byId(normalizeUnionData(members, rels).relationships);
@@ -127,7 +78,7 @@ describe("unionAttrs", () => {
       const members = [male(1), female(2, { isSpouseMember: true }), male(4)];
       const rels = [
         rel(11, 1, 2, RelationType.SPOUSE),
-        rel(13, 1, 4, RelationType.SON, { otherParentId: null }),
+        rel(13, 1, 4, RelationType.CHILD, { otherParentId: null }),
       ];
 
       const m = byId(normalizeUnionData(members, rels).relationships);
@@ -137,8 +88,8 @@ describe("unionAttrs", () => {
     it("幂等：二次归一化无变化且保持原对象引用", () => {
       const members = [male(1), female(2, { isSpouseMember: true }), male(4)];
       const rels = [
-        rel(11, 1, 2, RelationType.REMARRIED),
-        rel(13, 1, 4, RelationType.SON),
+        rel(11, 1, 2, RelationType.SPOUSE),
+        rel(13, 1, 4, RelationType.CHILD),
       ];
 
       const first = normalizeUnionData(members, rels).relationships;
@@ -155,7 +106,7 @@ describe("unionAttrs", () => {
         rel(11, 1, 2, RelationType.SPOUSE),
         rel(12, 1, 3, RelationType.DIVORCED, { orderBy: { 1: 2 } }),
         rel(13, 1, 4, RelationType.SPOUSE, { orderBy: { 1: 1 } }),
-        rel(14, 1, 5, RelationType.SON),
+        rel(14, 1, 5, RelationType.CHILD),
       ];
       expect(listUnionRelations(1, rels).map((r) => r.id)).toEqual([13, 12, 11]);
     });

@@ -1,9 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { Gender, MarriageKind, PARENT_FIRST_TYPES, SIBLING_TYPES, UNION_TYPES } from '../config/relationTypes'
+import { CHILD_TYPES, Gender, MarriageKind, RelationType, UNION_TYPES } from '../config/relationTypes'
 import { memberName, relationSentence, relationTypeLabel } from '../utils/relationLabels'
-import { coerceRelationTypeByGender } from '../utils/relationGenderSync'
-import { listParentIds, repairAllSiblingTreeLinks, syncSiblingOntoParents } from '../domain/siblingTreeLink'
+import { listParentIds, syncSiblingOntoParents } from '../domain/siblingTreeLink'
 import { attrsOf, listUnionRelations, normalizeUnionData, partnerIdOf, withUnionDefaults } from '../domain/unionAttrs'
 import { nextId, reserveIds } from '../utils/idGen'
 
@@ -64,23 +63,7 @@ export const useTreeStore = defineStore('tree', () => {
     return newMember
   }
 
-  /** 成员性别变更后，修正所有指向该成员的关系类型（如 father<->mother），返回被修正的条数 */
-  function syncGenderedRelationTypes(memberId, gender) {
-    let changedCount = 0
-
-    // relationType describes the related side in this app's data model.
-    relationships.value = relationships.value.map(r => {
-      if (r.relatedId !== memberId) return r
-      const nextType = coerceRelationTypeByGender(r.relationType, gender)
-      if (nextType === r.relationType) return r
-      changedCount++
-      return { ...r, relationType: nextType }
-    })
-
-    return changedCount
-  }
-
-  /** 更新成员字段（memberData.attrs 与原 attrs 浅合并）；性别变化时联动修正相关关系类型，并同步刷新 currentMember 引用 */
+  /** 更新成员字段（memberData.attrs 与原 attrs 浅合并），并同步刷新 currentMember 引用 */
   function updateMember(id, memberData) {
     const index = members.value.findIndex(m => m.id === id)
     if (index !== -1) {
@@ -98,13 +81,6 @@ export const useTreeStore = defineStore('tree', () => {
       }
       const changedText = changedFields.length ? `：${changedFields.join('、')}` : ''
       lastActionDesc.value = `修改成员【${members.value[index]?.name || ''}】${changedText}`
-
-      if (prevMember.gender !== members.value[index].gender) {
-        const changed = syncGenderedRelationTypes(id, members.value[index].gender)
-        if (changed > 0) {
-          lastActionDesc.value += `（同步修正${changed}条关系）`
-        }
-      }
 
       // 若修改的是当前选中成员，同步更新 currentMember 引用
       if (currentMember.value?.id === id) {
@@ -198,22 +174,13 @@ export const useTreeStore = defineStore('tree', () => {
     relationships.value.push(next)
     lastActionDesc.value = `新增关系：${relationSentence(memberMap.value, next)}`
 
-    if (SIBLING_TYPES.has(next.relationType)) {
+    if (next.relationType === RelationType.SIBLING) {
       syncSiblingOntoParents(next.memberId, next.relatedId, {
         relationships: relationships.value,
         memberMap: memberMap.value,
         addParentChild: pushParentChildLink,
       })
     }
-  }
-
-  /** 修复已有同辈边未挂父母的历史数据 */
-  function repairSiblingTreeLinks() {
-    return repairAllSiblingTreeLinks(
-      relationships.value,
-      memberMap.value,
-      pushParentChildLink,
-    )
   }
 
   /** 删除一条关系 */
@@ -276,7 +243,7 @@ export const useTreeStore = defineStore('tree', () => {
     lastActionDesc.value = `调整婚姻顺序：将【${memberName(memberMap.value, otherId)}】${direction === 'up' ? '上移' : '下移'}为第${targetPos + 1}婚`
   }
 
-  /** 旧数据归一化（remarried、婚序、名分、另一方亲生父母），有变化时替换关系数组 */
+  /** 补全结合边的婚序 / 名分默认值（如示例数据只写了配偶边），有变化时替换关系数组 */
   function normalizeUnions() {
     const { relationships: next, changed } = normalizeUnionData(members.value, relationships.value)
     if (changed) relationships.value = next
@@ -292,7 +259,7 @@ export const useTreeStore = defineStore('tree', () => {
   const currentMemberHasChildren = computed(() => {
     const member = currentMember.value
     if (!member) return false
-    return relationships.value.some(r => PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === member.id)
+    return relationships.value.some(r => CHILD_TYPES.has(r.relationType) && r.memberId === member.id)
   })
 
   /** 清空当前族谱的全部数据（成员、关系、回收站、当前选中） */
@@ -310,7 +277,6 @@ export const useTreeStore = defineStore('tree', () => {
     members.value = [...members.value, ...newMembers]
     relationships.value = [...relationships.value, ...newRelationships]
     reserveLoadedIds()
-    repairSiblingTreeLinks()
     normalizeUnions()
   }
 
@@ -331,7 +297,6 @@ export const useTreeStore = defineStore('tree', () => {
         recycleBin.value    = data.recycleBin    ?? []
         kinshipMode.value   = data.kinshipMode   ?? 'default'
         reserveLoadedIds()
-        repairSiblingTreeLinks()
         normalizeUnions()
       } catch {
         members.value = []; relationships.value = []; recycleBin.value = []
@@ -380,8 +345,7 @@ export const useTreeStore = defineStore('tree', () => {
     loadTree,
     saveTree,
     consumeActionDesc,
-    repairSiblingTreeLinks,
     normalizeUnions,
-    listParentIdsFor: (memberId) => listParentIds(memberId, relationships.value, memberMap.value),
+    listParentIdsFor: (memberId) => listParentIds(memberId, relationships.value),
   }
 })

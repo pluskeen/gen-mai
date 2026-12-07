@@ -24,10 +24,10 @@ function scenario() {
     rel(2, "f", "w2", "spouse", { kind: "successor", orderBy: { f: 2, w2: 1 } }),
     rel(3, "f", "p1", "partner", { orderBy: { f: 3, p1: 1 } }),
     // 故意打乱顺序：丙(赵姑) 在前，甲(王氏)、乙(李氏) 在后，丁另一方不详
-    rel(4, "f", "c3", "son", { otherParentId: "p1" }),
-    rel(5, "f", "c1", "son", { otherParentId: "w1" }),
-    rel(6, "f", "c2", "son", { otherParentId: "w2" }),
-    rel(7, "f", "c4", "son", { otherParentId: null }),
+    rel(4, "f", "c3", "child", { otherParentId: "p1" }),
+    rel(5, "f", "c1", "child", { otherParentId: "w1" }),
+    rel(6, "f", "c2", "child", { otherParentId: "w2" }),
+    rel(7, "f", "c4", "child", { otherParentId: null }),
   ];
   return { members, relationships };
 }
@@ -126,7 +126,7 @@ describe("多段婚姻 / 伴侣布局", () => {
     ];
     const relationships = [
       { id: 1, memberId: "h", relatedId: "w", relationType: "spouse" },
-      { id: 2, memberId: "h", relatedId: "c", relationType: "son" },
+      { id: 2, memberId: "h", relatedId: "c", relationType: "child" },
     ];
     const units = buildFamilyTreeLayout({ members, relationships });
     const root = units.find((u) => u.id === "h");
@@ -148,12 +148,12 @@ describe("一妻多夫布局", () => {
   ];
   const rel = (id, memberId, relatedId, relationType, attrs = {}) => ({ id, memberId, relatedId, relationType, attrs });
   const relationships = [
-    rel(1, "ff", "h1", "son", { otherParentId: null }),
-    rel(2, "ff", "h2", "son", { otherParentId: null }),
+    rel(1, "ff", "h1", "child", { otherParentId: null }),
+    rel(2, "ff", "h2", "child", { otherParentId: null }),
     rel(3, "h1", "w", "spouse", { kind: "principal", orderBy: { h1: 1, w: 1 } }),
     rel(4, "h2", "w", "spouse", { kind: "successor", orderBy: { h2: 1, w: 2 } }),
-    rel(5, "h1", "k1", "son", { otherParentId: "w" }),
-    rel(6, "h2", "k2", "son", { otherParentId: "w" }),
+    rel(5, "h1", "k1", "child", { otherParentId: "w" }),
+    rel(6, "h2", "k2", "child", { otherParentId: "w" }),
   ];
   const units = buildFamilyTreeLayout({ members, relationships, currentMemberId: null, direction: "vertical" });
   const unit = (id) => units.find((u) => u.id === id);

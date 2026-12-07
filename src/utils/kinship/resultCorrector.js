@@ -81,22 +81,6 @@ export function applyAdoptedChildNormalize(
   return { results: [normalized], fix: "adopted-child-normalized" };
 }
 
-/**
- * 外来配偶视角下，配偶名下未认领的直接子女显示为继子/继女。
- */
-export function applyStepChildOverride(isStepChild, rawResults) {
-  if (!isStepChild || !rawResults?.length) return { results: rawResults, fix: null };
-  const mapped = rawResults.map((r) => {
-    if (r === "儿子") return "继子";
-    if (r === "女儿") return "继女";
-    return r;
-  });
-  if (mapped.every((r, i) => r === rawResults[i])) {
-    return { results: rawResults, fix: null };
-  }
-  return { results: mapped, fix: "step-child-override" };
-}
-
 // ─────────────────────────────────────────────
 // 年龄收窄
 // ─────────────────────────────────────────────
@@ -256,7 +240,6 @@ export function applyCorrections(
     relationshipText,
     upCount,
     _isAdopted,
-    _isStepChild,
     _titleOverride,
     _subjectBirthDate,
     _refBirthDate,
@@ -314,15 +297,6 @@ export function applyCorrections(
     if (adoptResult.fix) {
       current = adoptResult.results;
       fixes.push(adoptResult.fix);
-    }
-  }
-
-  // 3b. 继子/继女（外来配偶未认领的配偶子女）
-  if (_isStepChild) {
-    const stepResult = applyStepChildOverride(true, current);
-    if (stepResult.fix) {
-      current = stepResult.results;
-      fixes.push(stepResult.fix);
     }
   }
 

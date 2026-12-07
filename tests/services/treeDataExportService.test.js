@@ -15,6 +15,13 @@ describe("exportService", () => {
       expect(() => parseImportFile(JSON.stringify({ trees: [] }), { trees: [] })).toThrow("无效的族谱数据文件");
     });
 
+    it("含已不支持的关系类型（旧版本备份）时整体拒绝", () => {
+      const jsonText = JSON.stringify({
+        trees: [{ id: "t1", members: [], relationships: [{ id: 1, memberId: 1, relatedId: 2, relationType: "father" }] }],
+      });
+      expect(() => parseImportFile(jsonText, { trees: [] })).toThrow("旧版本");
+    });
+
     it("本地不存在的 tree id 归入 toImport，已存在的归入 conflicts", () => {
       const jsonText = JSON.stringify({
         trees: [

@@ -3,7 +3,13 @@ import { RelationType } from '../../src/config/relationTypes'
 import { computeKinshipTitles } from '../../src/composables/useKinshipTitles'
 
 const m = (id, name, gender, birthDate = null) => ({ id, name, gender, birthDate })
-const rel = (id, memberId, relatedId, relationType) => ({ id, memberId, relatedId, relationType })
+const rel = (id, memberId, relatedId, relationType, attrs) => ({
+  id,
+  memberId,
+  relatedId,
+  relationType,
+  ...(attrs ? { attrs } : {}),
+})
 
 const members = [
   m('me', '张三', 'male'),
@@ -11,8 +17,8 @@ const members = [
   m('s', '张小宝', 'male'),
 ]
 const relationships = [
-  rel('r1', 'me', 'f', RelationType.FATHER),
-  rel('r2', 'me', 's', RelationType.SON),
+  rel('r1', 'f', 'me', RelationType.CHILD),
+  rel('r2', 'me', 's', RelationType.CHILD),
 ]
 
 describe('computeKinshipTitles', () => {

@@ -9,9 +9,10 @@ export const m = (id, name, gender, birthDate = null) => ({
   birthDate,
 });
 
-export const rel = (id, memberId, relatedId, relationType) => ({
+export const rel = (id, memberId, relatedId, relationType, attrs) => ({
   id,
   memberId,
   relatedId,
   relationType,
+  ...(attrs ? { attrs } : {}),
 });

@@ -119,7 +119,7 @@ import { useKinshipTitles } from "../composables/useKinshipTitles";
 import { useViewportPanZoom } from "../composables/useViewportPanZoom";
 import { DEFAULT_EDGE_STYLE } from "../config/edgeStyles";
 import { DEFAULT_LAYOUT_MODE } from "../config/layoutModes";
-import { PARENT_FIRST_TYPES } from "../config/relationTypes";
+import { CHILD_TYPES } from "../config/relationTypes";
 import {
   ChromeMode,
   Density,
@@ -322,7 +322,7 @@ function memberCanManageChildren(member) {
   if (!member) return false;
   if (member.isSpouseMember) return true;
   return props.relationships.some(
-    (r) => PARENT_FIRST_TYPES.has(r.relationType) && r.memberId === member.id,
+    (r) => CHILD_TYPES.has(r.relationType) && r.memberId === member.id,
   );
 }
 

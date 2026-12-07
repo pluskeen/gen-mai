@@ -100,11 +100,12 @@
 <script setup>
 import { ElMessage } from 'element-plus'
 import { computed } from 'vue'
-import { Gender, RELATION_TYPE_LABEL, RelationType, UNION_TYPES } from '../../config/relationTypes'
+import { Gender, RelationType, UNION_TYPES } from '../../config/relationTypes'
 import { checkActiveMarriageAllowed } from '../../domain/marriageRules'
 import { listUnionRelations, marriageKindOptions } from '../../domain/unionAttrs'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
+import { relationRoleText } from '../../utils/relationLabels'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -167,8 +168,6 @@ const currentRelations = computed(() => {
   )
 })
 
-
-
 function getRelatedMember(relation) {
   const relatedId = relation.memberId === props.member.id 
     ? relation.relatedId 
@@ -176,41 +175,8 @@ function getRelatedMember(relation) {
   return treeStore.memberMap.get(relatedId)
 }
 
-function getRelationTypeText(type) {
-  return RELATION_TYPE_LABEL[type] || type
-}
-
-function inverseRelationType(type, otherMember) {
-  const otherGender = otherMember?.gender
-  switch (type) {
-    case RelationType.FATHER:
-    case RelationType.MOTHER:
-      return otherGender === Gender.FEMALE ? RelationType.DAUGHTER : RelationType.SON
-    case RelationType.SON:
-    case RelationType.DAUGHTER:
-    case RelationType.ADOPTED_SON:
-    case RelationType.ADOPTED_DAUGHTER:
-      return otherGender === Gender.FEMALE ? RelationType.MOTHER : RelationType.FATHER
-    case RelationType.ELDER_BROTHER:
-    case RelationType.ELDER_SISTER:
-      return otherGender === Gender.FEMALE ? RelationType.YOUNGER_SISTER : RelationType.YOUNGER_BROTHER
-    case RelationType.YOUNGER_BROTHER:
-    case RelationType.YOUNGER_SISTER:
-      return otherGender === Gender.FEMALE ? RelationType.ELDER_SISTER : RelationType.ELDER_BROTHER
-    case RelationType.SPOUSE:
-    case RelationType.DIVORCED:
-    case RelationType.REMARRIED:
-      return type
-    default:
-      return type
-  }
-}
-
 function getDisplayRelationText(row) {
-  const related = getRelatedMember(row)
-  if (!props.member) return getRelationTypeText(row.relationType)
-  if (row.memberId === props.member.id) return getRelationTypeText(row.relationType)
-  return getRelationTypeText(inverseRelationType(row.relationType, related))
+  return relationRoleText(row, props.member.id, treeStore.memberMap)
 }
 
 async function deleteRelation(relationId) {

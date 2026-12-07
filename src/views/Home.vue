@@ -98,7 +98,6 @@ import { useHomeDialogs } from "../composables/useHomeDialogs";
 import { useIssueNavigation } from "../composables/useIssueNavigation";
 import { useSelectMode } from "../composables/useSelectMode";
 import { exportPosterPng } from "../services/posterExportService";
-import { migrateLegacyFamilyData } from "../services/legacyMigration";
 import { useAuthStore } from "../stores/authStore";
 import { useTreeListStore } from "../stores/treeListStore";
 import { useTreeStore } from "../stores/treeStore";
@@ -141,7 +140,7 @@ const { handleLocateIssue, handleEditIssueMember } = useIssueNavigation({
 });
 
 onMounted(async () => {
-  migrateLegacyFamilyData(treeStore, treeListStore);
+  if (treeListStore.trees.length === 0) treeListStore.switchTree(treeListStore.createTree("默认家谱"));
   if (treeListStore.activeTreeId) {
     treeStore.loadTree(treeListStore.activeTreeId);
     runFullValidation();

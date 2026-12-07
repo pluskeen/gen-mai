@@ -1,4 +1,4 @@
-import { CHILD_TYPES, PARENT_FIRST_TYPES } from '../../config/relationTypes'
+import { CHILD_TYPES } from '../../config/relationTypes'
 
 /** 日期合理性：W2–W4 */
 
@@ -8,14 +8,8 @@ export function checkDateRules(ctx, members, relationships) {
   // ── W2：父母出生日期晚于子女 ─────────────────────────────
   for (const r of relationships) {
     if (!CHILD_TYPES.has(r.relationType)) continue
-    let parentId, childId
-    if (PARENT_FIRST_TYPES.has(r.relationType)) {
-      parentId = r.memberId
-      childId  = r.relatedId
-    } else {
-      parentId = r.relatedId
-      childId  = r.memberId
-    }
+    const parentId = r.memberId
+    const childId  = r.relatedId
     const parent = memberMap.get(parentId)
     const child  = memberMap.get(childId)
     if (parent?.birthDate && child?.birthDate && parent.birthDate > child.birthDate) {
