@@ -65,7 +65,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
       // 非强制模式下把本地记录的时间戳作为乐观锁基准传给 pushTree，
       // 由数据库层的条件更新原子判定"检测"与"写入"之间是否被其他设备抢先推送，
       // 避免应用层"先查时间戳再异步推送"两步之间的竞态窗口。
-      const { updatedAt } = await pushTree(treeId, authStore.userId, tree.name, {
+      const { updatedAt } = await pushTree(treeId, tree.name, {
         members:       treeStore.members,
         relationships: treeStore.relationships,
         kinshipMode:   treeStore.kinshipMode,
@@ -176,7 +176,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
         } else if (choice === 'push' && !localTs) {
           // 从未同步：保留本地 → 推到云端
           const fd = readFamilyData(newId)
-          const { updatedAt } = await pushTree(newId, authStore.userId, treeName, fd)
+          const { updatedAt } = await pushTree(newId, treeName, fd)
           setLocalCloudTs(newId, updatedAt)
           ElMessage.success('已保留本地并推送到云端')
         } else if (choice === 'push') {
@@ -217,7 +217,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
             for (const t of localOnly) {
               try {
                 const fd = readFamilyData(t.id)
-                const { updatedAt } = await pushTree(t.id, authStore.userId, t.name, fd)
+                const { updatedAt } = await pushTree(t.id, t.name, fd)
                 setLocalCloudTs(t.id, updatedAt)
               } catch (e) { console.warn('[login sync] push local-only tree', t.id, e) }
             }
@@ -279,7 +279,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
             } else if (choice === 'push') {
               try {
                 const fd = readFamilyData(ct.id)
-                const { updatedAt } = await pushTree(ct.id, authStore.userId, ct.name, fd)
+                const { updatedAt } = await pushTree(ct.id, ct.name, fd)
                 setLocalCloudTs(ct.id, updatedAt)
               } catch (e) { console.warn('[login sync] force push on conflict', ct.id, e) }
             }

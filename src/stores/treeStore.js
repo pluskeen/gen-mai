@@ -5,14 +5,7 @@ import { memberName, relationSentence, relationTypeLabel } from '../utils/relati
 import { coerceRelationTypeByGender } from '../utils/relationGenderSync'
 import { listParentIds, repairAllSiblingTreeLinks, syncSiblingOntoParents } from '../domain/siblingTreeLink'
 import { attrsOf, listUnionRelations, normalizeUnionData, partnerIdOf, withUnionDefaults } from '../domain/unionAttrs'
-
-// members/relationships 的 id 在 Supabase 中是 bigint，需保持数字类型（不能用 crypto.randomUUID()）。
-// 用单调递增序列代替裸 Date.now()，避免同一毫秒内批量创建（如循环建立多条兄弟关系）产生重复 id。
-let idSeq = Date.now()
-function nextId() {
-  idSeq += 1
-  return idSeq
-}
+import { nextId, reserveIds } from '../utils/idGen'
 
 /** 核心族谱数据：成员、关系、回收站，以及围绕它们的增删改与多族谱持久化 */
 export const useTreeStore = defineStore('tree', () => {
@@ -62,6 +55,7 @@ export const useTreeStore = defineStore('tree', () => {
       phones:             [],
       notes:              '',
       isSpouseMember:     false,
+      attrs:              {},
       ...memberData,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -86,15 +80,17 @@ export const useTreeStore = defineStore('tree', () => {
     return changedCount
   }
 
-  /** 更新成员字段；性别变化时联动修正相关关系类型，并同步刷新 currentMember 引用 */
+  /** 更新成员字段（memberData.attrs 与原 attrs 浅合并）；性别变化时联动修正相关关系类型，并同步刷新 currentMember 引用 */
   function updateMember(id, memberData) {
     const index = members.value.findIndex(m => m.id === id)
     if (index !== -1) {
       const prevMember = members.value[index]
-      members.value[index] = { ...prevMember, ...memberData, updatedAt: new Date().toISOString() }
+      const nextMember = { ...prevMember, ...memberData, updatedAt: new Date().toISOString() }
+      if (memberData.attrs) nextMember.attrs = { ...(prevMember.attrs ?? {}), ...memberData.attrs }
+      members.value[index] = nextMember
 
       const changedFields = []
-      const fields = ['name', 'gender', 'birthDate', 'deathDate', 'birthDateLunar', 'deathDateLunar', 'isDeceased', 'avatar', 'phones', 'notes']
+      const fields = ['name', 'gender', 'birthDate', 'deathDate', 'birthDateLunar', 'deathDateLunar', 'isDeceased', 'avatar', 'phones', 'notes', 'attrs']
       for (const key of fields) {
         const prev = JSON.stringify(prevMember[key] ?? null)
         const next = JSON.stringify(members.value[index][key] ?? null)
@@ -313,8 +309,14 @@ export const useTreeStore = defineStore('tree', () => {
     lastActionDesc.value = desc ?? `批量导入：${newMembers.length}位成员，${newRelationships.length}条关系`
     members.value = [...members.value, ...newMembers]
     relationships.value = [...relationships.value, ...newRelationships]
+    reserveLoadedIds()
     repairSiblingTreeLinks()
     normalizeUnions()
+  }
+
+  function reserveLoadedIds() {
+    reserveIds(members.value.map(m => m.id))
+    reserveIds(relationships.value.map(r => r.id))
   }
 
   // ── 多族谱支持 ──────────────────────────────────────────────
@@ -328,6 +330,7 @@ export const useTreeStore = defineStore('tree', () => {
         relationships.value = data.relationships ?? []
         recycleBin.value    = data.recycleBin    ?? []
         kinshipMode.value   = data.kinshipMode   ?? 'default'
+        reserveLoadedIds()
         repairSiblingTreeLinks()
         normalizeUnions()
       } catch {

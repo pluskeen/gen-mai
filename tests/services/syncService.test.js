@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * 极简 Supabase 查询构造器模拟：只覆盖 syncService.js 用到的链式方法
+ * 极简 Supabase 模拟：rpc 记录调用并返回预置结果；查询构造器只覆盖 syncService.js 用到的链式方法
  * （select/eq/upsert/update/delete/in/single），按 table + 触发的"动词"方法
  * 分发预置的 { data, error } 结果。必须放在 vi.hoisted 里定义，
  * 这样 vi.mock 工厂（会被提升到文件顶部，早于下面的 import）才能引用到它。
@@ -41,7 +41,17 @@ const mock = vi.hoisted(() => {
     return chain;
   }
 
-  return { supabase: { from: builder }, calls, setResponse };
+  const rpcCalls = [];
+  let rpcResult = { data: null, error: null };
+  function rpc(fn, args) {
+    rpcCalls.push({ fn, args });
+    return Promise.resolve(rpcResult);
+  }
+  function setRpcResult(result) {
+    rpcResult = result;
+  }
+
+  return { supabase: { from: builder, rpc }, calls, setResponse, rpcCalls, setRpcResult };
 });
 
 vi.mock("../../src/services/supabaseClient.js", () => ({
@@ -59,89 +69,80 @@ installLocalStorageMock();
 describe("syncService", () => {
   beforeEach(() => {
     mock.calls.length = 0;
-    mock.setResponse("trees", "upsert", { error: null });
-    mock.setResponse("trees", "update", { data: [{ id: "t1" }], error: null });
-    mock.setResponse("members", "upsert", { error: null });
-    mock.setResponse("members", "select", { data: [], error: null });
-    mock.setResponse("members", "delete", { error: null });
-    mock.setResponse("relationships", "upsert", { error: null });
-    mock.setResponse("relationships", "select", { data: [], error: null });
-    mock.setResponse("relationships", "delete", { error: null });
+    mock.rpcCalls.length = 0;
+    mock.setRpcResult({ data: "2026-01-02T00:00:00.000Z", error: null });
     localStorage.clear();
   });
 
-  describe("pushTree", () => {
+  describe("pushTree（整棵族谱经 push_tree 一次事务写入）", () => {
     const familyData = {
       members: [{ id: 1, name: "A", gender: "male" }],
       relationships: [],
       kinshipMode: "default",
     };
 
-    it("expectedCloudTs 为 null（首次同步/强制推送）时对 trees 做无条件 upsert", async () => {
-      const { updatedAt } = await pushTree("t1", "u1", "族谱", familyData, null);
+    it("把族谱元数据、成员、关系与乐观锁基准一次交给 push_tree，返回云端 updated_at", async () => {
+      const { updatedAt } = await pushTree("t1", "族谱", familyData, "2026-01-01T00:00:00.000Z");
 
-      expect(typeof updatedAt).toBe("string");
-      const treesCalls = mock.calls.filter((c) => c.table === "trees");
-      expect(treesCalls.map((c) => c.name)).toContain("upsert");
-      expect(treesCalls.map((c) => c.name)).not.toContain("update");
+      expect(updatedAt).toBe("2026-01-02T00:00:00.000Z");
+      expect(mock.rpcCalls).toHaveLength(1);
+      const { fn, args } = mock.rpcCalls[0];
+      expect(fn).toBe("push_tree");
+      expect(args.p_tree).toEqual({
+        id: "t1", name: "族谱", kinship_mode: "default", date_calendar: "solar", marriage_policy: "plural",
+      });
+      expect(args.p_expected_updated_at).toBe("2026-01-01T00:00:00.000Z");
+      expect(args.p_members[0]).toMatchObject({ id: 1, name: "A", gender: "male", attrs: {} });
+      expect(args.p_members[0]).not.toHaveProperty("tree_id");
+      expect(mock.calls).toHaveLength(0);
     });
 
-    it("expectedCloudTs 命中（云端未被其他设备改写）时用条件更新原子推送成功", async () => {
-      const { updatedAt } = await pushTree("t1", "u1", "族谱", familyData, "2026-01-01T00:00:00.000Z");
-
-      expect(typeof updatedAt).toBe("string");
-      const treesUpdateCall = mock.calls.find((c) => c.table === "trees" && c.name === "eq" && c.args[0] === "updated_at");
-      expect(treesUpdateCall.args[1]).toBe("2026-01-01T00:00:00.000Z");
+    it("expectedCloudTs 为 null（首次同步 / 强制推送）时原样传 null", async () => {
+      await pushTree("t1", "族谱", familyData, null);
+      expect(mock.rpcCalls[0].args.p_expected_updated_at).toBeNull();
     });
 
-    it("expectedCloudTs 未命中（云端已被其他设备推送过）时抛出 SyncConflictError，且不再继续处理 members/relationships", async () => {
-      mock.setResponse("trees", "update", { data: [], error: null }); // 影响行数 0 = 乐观锁未命中
-
-      await expect(pushTree("t1", "u1", "族谱", familyData, "2026-01-01T00:00:00.000Z")).rejects.toBeInstanceOf(
+    it("push_tree 报乐观锁冲突（GM409）时抛出 SyncConflictError", async () => {
+      mock.setRpcResult({ data: null, error: { code: "GM409", message: "sync conflict" } });
+      await expect(pushTree("t1", "族谱", familyData, "2026-01-01T00:00:00.000Z")).rejects.toBeInstanceOf(
         SyncConflictError
       );
-
-      // 中止时机验证：trees 的条件更新之后，不应再有任何 members/relationships 请求
-      expect(mock.calls.some((c) => c.table === "members")).toBe(false);
-      expect(mock.calls.some((c) => c.table === "relationships")).toBe(false);
     });
 
-    it("trees 写入失败时抛出原始 error，而不是包装成 SyncConflictError", async () => {
-      const boom = new Error("网络错误");
-      mock.setResponse("trees", "upsert", { error: boom });
-
-      await expect(pushTree("t1", "u1", "族谱", familyData, null)).rejects.toBe(boom);
+    it("其他错误原样抛出，而不是包装成 SyncConflictError", async () => {
+      const boom = { code: "42501", message: "permission denied" };
+      mock.setRpcResult({ data: null, error: boom });
+      await expect(pushTree("t1", "族谱", familyData, null)).rejects.toBe(boom);
     });
 
-    it("过滤掉引用不存在成员的孤立关系，且云端多余关系会被清理", async () => {
-      mock.setResponse("relationships", "select", { data: [{ id: 10 }], error: null });
-
+    it("关系只推送两端都在本族谱、非自环的；同 id 或同一条关系重复时只保留第一条", async () => {
       await pushTree(
         "t1",
-        "u1",
         "族谱",
         {
-          members: [{ id: 1, name: "A", gender: "male" }],
-          relationships: [{ id: 10, memberId: 1, relatedId: 999, relationType: "father" }],
+          members: [{ id: 1, name: "A", gender: "male" }, { id: 2, name: "B", gender: "female" }],
+          relationships: [
+            { id: 10, memberId: 1, relatedId: 2, relationType: "son" },
+            { id: 11, memberId: 1, relatedId: 2, relationType: "son" },
+            { id: 10, memberId: 2, relatedId: 1, relationType: "spouse" },
+            { id: 12, memberId: 1, relatedId: 999, relationType: "son" },
+            { id: 13, memberId: 1, relatedId: 1, relationType: "son" },
+            { id: 14, memberId: 2, relatedId: 1, relationType: "partner" },
+          ],
           kinshipMode: "default",
         },
         null
       );
 
-      // 孤立关系（relatedId=999 不存在）不应被 upsert
-      expect(mock.calls.some((c) => c.table === "relationships" && c.name === "upsert")).toBe(false);
-      // 云端已存在的关系（id=10）本地已失效，应被删除
-      const deleteCall = mock.calls.find((c) => c.table === "relationships" && c.name === "in");
-      expect(deleteCall.args[1]).toEqual([10]);
+      expect(mock.rpcCalls[0].args.p_relationships.map((r) => r.id)).toEqual([10, 14]);
     });
 
-    it("relationships 携带 attrs、trees 携带 marriage_policy 推送", async () => {
+    it("关系携带 attrs、成员携带 attrs、族谱携带 marriage_policy", async () => {
       await pushTree(
         "t1",
-        "u1",
         "族谱",
         {
-          members: [{ id: 1, name: "A", gender: "male" }, { id: 2, name: "B", gender: "female" }],
+          members: [{ id: 1, name: "A", gender: "male", attrs: { generation: "德" } }, { id: 2, name: "B", gender: "female" }],
           relationships: [
             { id: 10, memberId: 1, relatedId: 2, relationType: "spouse", attrs: { orderBy: { 1: 1, 2: 1 } } },
             { id: 11, memberId: 2, relatedId: 1, relationType: "partner" },
@@ -152,20 +153,10 @@ describe("syncService", () => {
         null
       );
 
-      const relUpsert = mock.calls.find((c) => c.table === "relationships" && c.name === "upsert");
-      expect(relUpsert.args[0].map((r) => r.attrs)).toEqual([{ orderBy: { 1: 1, 2: 1 } }, {}]);
-      const treeUpsert = mock.calls.find((c) => c.table === "trees" && c.name === "upsert");
-      expect(treeUpsert.args[0].marriage_policy).toBe("monogamy");
-    });
-
-    it("members 为空数组时跳过 upsert，但仍清理云端多余成员", async () => {
-      mock.setResponse("members", "select", { data: [{ id: 1 }], error: null });
-
-      await pushTree("t1", "u1", "族谱", { members: [], relationships: [], kinshipMode: "default" }, null);
-
-      expect(mock.calls.some((c) => c.table === "members" && c.name === "upsert")).toBe(false);
-      const deleteCall = mock.calls.find((c) => c.table === "members" && c.name === "in");
-      expect(deleteCall.args[1]).toEqual([1]);
+      const { args } = mock.rpcCalls[0];
+      expect(args.p_relationships.map((r) => r.attrs)).toEqual([{ orderBy: { 1: 1, 2: 1 } }, {}]);
+      expect(args.p_members.map((m) => m.attrs)).toEqual([{ generation: "德" }, {}]);
+      expect(args.p_tree.marriage_policy).toBe("monogamy");
     });
   });
 

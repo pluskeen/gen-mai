@@ -4,12 +4,9 @@
  *
  * 命名约定：本地 camelCase ↔ DB snake_case
  *
- * 同步流程（push）：
- *   1. upsert tree 行
- *   2. upsert 全部 members
- *   3. 删除云端多余 members（本地已不存在的）
- *   4. upsert 全部 relationships
- *   5. 删除云端多余 relationships
+ * 同步流程（push）：调用数据库函数 push_tree，在一个事务内完成
+ *   乐观锁校验 → 写 tree 行 → upsert members / relationships → 删除云端多余行，
+ *   中途失败整体回滚，不会留下半套数据。
  *
  * 同步流程（pull）：
  *   拉取 tree / members / relationships，转换为本地格式返回
@@ -20,11 +17,9 @@ import { supabase } from './supabaseClient'
 
 // ── 本地 → DB 行 ────────────────────────────────────────────
 
-function memberToRow(m, treeId, userId) {
+function memberToRow(m) {
   return {
     id:          m.id,
-    tree_id:     treeId,
-    user_id:     userId,
     name:        m.name        ?? null,
     gender:      m.gender      ?? null,
     birth_date:  m.birthDate   ?? null,
@@ -37,6 +32,7 @@ function memberToRow(m, treeId, userId) {
     notes:                m.notes              ?? null,
     is_spouse_member:     m.isSpouseMember     ?? false,
     biological_child_ids: m.biologicalChildIds ?? [],
+    attrs:                m.attrs              ?? {},
     created_at:           m.createdAt,
     updated_at:           m.updatedAt,
   }
@@ -57,6 +53,7 @@ function rowToMember(row) {
     notes:               row.notes                 ?? '',
     isSpouseMember:      row.is_spouse_member      ?? false,
     biologicalChildIds:  row.biological_child_ids  ?? [],
+    attrs:               row.attrs                 ?? {},
     createdAt:           row.created_at,
     updatedAt:           row.updated_at,
   }
@@ -66,11 +63,9 @@ function normalizeDateCalendar(value) {
   return value === 'lunar' ? 'lunar' : 'solar'
 }
 
-function relToRow(r, treeId, userId) {
+function relToRow(r) {
   return {
     id:            r.id,
-    tree_id:       treeId,
-    user_id:       userId,
     member_id:     r.memberId,
     related_id:    r.relatedId,
     relation_type: r.relationType,
@@ -92,6 +87,9 @@ function rowToRel(row) {
 
 // ── 推送（本地 → 云端）──────────────────────────────────────
 
+/** push_tree 乐观锁未命中时数据库抛出的 SQLSTATE */
+const SYNC_CONFLICT_CODE = 'GM409'
+
 /** 推送遇到乐观锁冲突时抛出：expectedCloudTs 传入后，云端 trees.updated_at 在检测后已被其他设备改写 */
 export class SyncConflictError extends Error {
   constructor() {
@@ -101,99 +99,48 @@ export class SyncConflictError extends Error {
 }
 
 /**
- * 将单个族谱的所有数据推送到 Supabase。
- * @param {string} treeId - 族谱 ID（与本地 treeListStore 一致）
- * @param {string} userId - auth.uid()
- * @param {string} treeName - 族谱名称
- * @param {{ members: any[], relationships: any[], kinshipMode: string, dateCalendar?: string, marriagePolicy?: string }} familyData
+ * 可推送的关系：两端成员都在本族谱、不是自己连自己；
+ * 同 id 或同一条关系（两端 + 类型）重复时只保留第一条，与云端唯一约束一致。
+ */
+function pushableRelationships(relationships, memberIdSet) {
+  const seenIds = new Set()
+  const seenEdges = new Set()
+  return relationships.filter(r => {
+    if (!memberIdSet.has(r.memberId) || !memberIdSet.has(r.relatedId) || r.memberId === r.relatedId) return false
+    const edgeKey = `${r.memberId}|${r.relatedId}|${r.relationType}`
+    if (seenIds.has(r.id) || seenEdges.has(edgeKey)) return false
+    seenIds.add(r.id)
+    seenEdges.add(edgeKey)
+    return true
+  })
+}
+
+/**
+ * 把整棵族谱推送到云端（一个事务内完成，见 push_tree）。
  * @param {string|null} expectedCloudTs - 乐观锁基准：仅当云端 trees.updated_at 仍等于此值才允许推送；
- *   传 null 表示跳过检测（强制推送，或本地从未同步过此族谱）。
+ *   null 表示首次同步 / 强制覆盖
  * @returns {{ updatedAt: string }} 本次写入云端的 updated_at，供调用方记录为新的本地基准时间戳
  */
-export async function pushTree(treeId, userId, treeName, familyData, expectedCloudTs = null) {
+export async function pushTree(treeId, treeName, familyData, expectedCloudTs = null) {
   const { members, relationships } = familyData
-  const dateCalendar = normalizeDateCalendar(familyData.dateCalendar)
-  const marriagePolicy = normalizeMarriagePolicy(familyData.marriagePolicy)
-  const updatedAt = new Date().toISOString()
-
-  // 1. 更新/创建 tree 元数据。expectedCloudTs 存在时用条件更新做原子乐观锁校验，
-  //    避免"先读云端时间戳、再异步推送"两步之间出现竞态窗口（TOCTOU）：
-  //    UPDATE ... WHERE updated_at = expectedCloudTs 由数据库单条语句原子执行，
-  //    若期间已被其他设备推送过，影响行数为 0，直接判定为冲突并中止，不再继续覆盖 members/relationships。
-  let savedUpdatedAt = updatedAt
-  if (expectedCloudTs) {
-    const { data, error } = await supabase.from('trees')
-      .update({
-        user_id:       userId,
-        name:          treeName,
-        kinship_mode:    familyData.kinshipMode ?? 'default',
-        date_calendar:   dateCalendar,
-        marriage_policy: marriagePolicy,
-        updated_at:      updatedAt,
-      })
-      .eq('id', treeId)
-      .eq('updated_at', expectedCloudTs)
-      .select('id, updated_at')
-    if (error) throw error
-    if (!data || data.length === 0) throw new SyncConflictError()
-    savedUpdatedAt = data[0].updated_at ?? updatedAt
-  } else {
-    const { data, error: treeErr } = await supabase.from('trees').upsert({
-      id:            treeId,
-      user_id:       userId,
-      name:          treeName,
-      kinship_mode:    familyData.kinshipMode ?? 'default',
-      date_calendar:   dateCalendar,
-      marriage_policy: marriagePolicy,
-      updated_at:      updatedAt,
-    }).select('id, updated_at')
-    if (treeErr) throw treeErr
-    if (data?.[0]?.updated_at) savedUpdatedAt = data[0].updated_at
-  }
-
-  // 2. upsert members（空表也 OK）
-  if (members.length > 0) {
-    const { error } = await supabase.from('members')
-      .upsert(members.map(m => memberToRow(m, treeId, userId)))
-    if (error) throw error
-  }
-
-  // 3. 删除云端多余 members
-  const { data: cloudMembers } = await supabase
-    .from('members').select('id').eq('tree_id', treeId)
-  if (cloudMembers?.length) {
-    const localIds = new Set(members.map(m => m.id))
-    const toDelete = cloudMembers.filter(r => !localIds.has(r.id)).map(r => r.id)
-    if (toDelete.length) {
-      const { error } = await supabase.from('members').delete().in('id', toDelete)
-      if (error) throw error
-    }
-  }
-
-  // 4. upsert relationships（过滤掉引用不存在成员的孤立关系）
   const memberIdSet = new Set(members.map(m => m.id))
-  const validRelationships = relationships.filter(
-    r => memberIdSet.has(r.memberId) && memberIdSet.has(r.relatedId)
-  )
-  if (validRelationships.length > 0) {
-    const { error } = await supabase.from('relationships')
-      .upsert(validRelationships.map(r => relToRow(r, treeId, userId)))
-    if (error) throw error
+  const { data, error } = await supabase.rpc('push_tree', {
+    p_tree: {
+      id:              treeId,
+      name:            treeName,
+      kinship_mode:    familyData.kinshipMode ?? 'default',
+      date_calendar:   normalizeDateCalendar(familyData.dateCalendar),
+      marriage_policy: normalizeMarriagePolicy(familyData.marriagePolicy),
+    },
+    p_members:             members.map(memberToRow),
+    p_relationships:       pushableRelationships(relationships, memberIdSet).map(relToRow),
+    p_expected_updated_at: expectedCloudTs,
+  })
+  if (error) {
+    if (error.code === SYNC_CONFLICT_CODE) throw new SyncConflictError()
+    throw error
   }
-
-  // 5. 删除云端多余 relationships（包括本地已无效的孤立关系）
-  const { data: cloudRels } = await supabase
-    .from('relationships').select('id').eq('tree_id', treeId)
-  if (cloudRels?.length) {
-    const localIds = new Set(validRelationships.map(r => r.id))
-    const toDelete = cloudRels.filter(r => !localIds.has(r.id)).map(r => r.id)
-    if (toDelete.length) {
-      const { error } = await supabase.from('relationships').delete().in('id', toDelete)
-      if (error) throw error
-    }
-  }
-
-  return { updatedAt: savedUpdatedAt }
+  return { updatedAt: data }
 }
 
 // ── 拉取（云端 → 本地）──────────────────────────────────────

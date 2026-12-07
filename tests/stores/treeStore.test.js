@@ -38,6 +38,29 @@ describe("treeStore", () => {
         expect(ids[i]).toBeGreaterThan(ids[i - 1]);
       }
     });
+
+    it("加载 / 导入的数据 id 比当前时间还大时，新 id 仍排在它们之后，不会撞号", () => {
+      const future = Date.now() + 10_000_000;
+      localStorage.setItem("zu_pu_tree_t-ids", JSON.stringify({
+        members: [{ id: future, name: "已有", gender: Gender.MALE }],
+        relationships: [],
+      }));
+      const store = useTreeStore();
+      store.loadTree("t-ids");
+      expect(store.addMember({ name: "新", gender: Gender.MALE }).id).toBeGreaterThan(future);
+
+      store.bulkImport([{ id: future + 500, name: "导入", gender: Gender.FEMALE }], [], "导入");
+      expect(store.addMember({ name: "再新", gender: Gender.MALE }).id).toBeGreaterThan(future + 500);
+    });
+
+    it("新成员带空 attrs；updateMember 对 attrs 浅合并", () => {
+      const store = useTreeStore();
+      const m = store.addMember({ name: "张三", gender: Gender.MALE });
+      expect(m.attrs).toEqual({});
+      store.updateMember(m.id, { attrs: { generation: "德" } });
+      store.updateMember(m.id, { attrs: { hometown: "绍兴" } });
+      expect(store.memberMap.get(m.id).attrs).toEqual({ generation: "德", hometown: "绍兴" });
+    });
   });
 
   describe("updateMember", () => {

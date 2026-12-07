@@ -1,8 +1,9 @@
 /**
  * 示例族谱生成：随机生成成员与关系（含可选的多妻 / 非婚伴侣等民间情形）。
- * 仅依赖 sampleData 素材，供 SampleDialog 使用，可单独测试。
+ * 依赖 sampleData 素材，供 SampleDialog 使用，可单独测试。
  */
 import { Gender, PARENT_FIRST_TYPES, RelationType } from '../config/relationTypes'
+import { nextId } from '../utils/idGen'
 import {
   ANCESTOR_BIRTH,
   ANCESTOR_BIRTH_DEFAULT,
@@ -63,8 +64,6 @@ const clamp = (v, min, max) => Math.min(Math.max(v, min), max)
 export function buildSampleData(generations, targetCount, { includeFolk = false } = {}) {
   const members = []
   const rels = []
-  let seq = Date.now()
-  const nextId = () => seq++
   const NOW = new Date().getFullYear()
 
   const surname = rand(SURNAMES)
