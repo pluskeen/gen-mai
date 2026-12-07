@@ -1,6 +1,7 @@
-import { CHILD_TYPES } from '../../config/relationTypes'
+import { CHILD_TYPES, RelationType } from '../../config/relationTypes'
+import { divorceDateIssue } from '../../domain/marriageRules'
 
-/** 日期合理性：W2–W4 */
+/** 日期合理性：W2–W4、W7 */
 
 export function checkDateRules(ctx, members, relationships) {
   const { memberMap, pushIssue } = ctx
@@ -53,5 +54,26 @@ export function checkDateRules(ctx, members, relationships) {
         suggestion: '建议补充出生日期，至少补充年份。',
       })
     }
+  }
+
+  // ── W7：离婚日期早于出生 / 晚于去世 / 晚于今天 ────────────
+  for (const r of relationships) {
+    if (r.relationType !== RelationType.DIVORCED) continue
+    const date = r.attrs?.divorceDate
+    const a = memberMap.get(r.memberId)
+    const b = memberMap.get(r.relatedId)
+    const issue = divorceDateIssue(date, [a, b])
+    if (!issue) continue
+    pushIssue({
+      code: 'W7',
+      severity: 'warning',
+      category: 'date',
+      memberId: r.memberId,
+      relatedMemberId: r.relatedId,
+      relationId: r.id,
+      message: `${a?.name ?? '未知'} 与 ${b?.name ?? '未知'}：${issue}`,
+      detail: '离婚日期与双方生卒日期矛盾。',
+      suggestion: '请核对离婚日期或双方的出生、去世日期。',
+    })
   }
 }

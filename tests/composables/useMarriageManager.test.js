@@ -90,7 +90,7 @@ describe("新增婚姻", () => {
 
   it("已离婚可选填离婚日期（公历 + 农历原文）；存续婚姻不写离婚日期；不填则不带该字段", async () => {
     const a = setup(withWife());
-    await a.mgr.addMarriage(newForm({ marriageStatus: "divorced", divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七" }));
+    await a.mgr.addMarriage(newForm({ birthDate: "1982-01-01", marriageStatus: "divorced", divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七" }));
     const ex = a.store.members.find((m) => m.name === "新人");
     expect(a.store.relationships.find((r) => r.relatedId === ex.id)).toMatchObject({
       relationType: "divorced", attrs: { divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七" },
@@ -199,5 +199,54 @@ describe("修改婚姻", () => {
     const b = setup(twoWives());
     expect(b.mgr.updateMarriage("u1", f({ marriageStatus: "active" }))).toBe(true);
     expect(b.mgr.updateMarriage("u2", f({}))).toBe(true);
+  });
+});
+
+describe("离婚日期校验", () => {
+  const divorced = (patch) => newForm({ marriageStatus: MarriageStatus.DIVORCED, ...patch });
+
+  it("新增：离婚日期早于本人或对方出生日期、晚于对方去世日期、晚于今天都拒绝", async () => {
+    const { mgr, store } = setup(withWife());
+    expect(await mgr.addMarriage(divorced({ divorceDate: "1970-01-01" }))).toBe(false); // 早于本人出生（1980）
+    expect(await mgr.addMarriage(divorced({ divorceDate: "1995-01-01" }))).toBe(false); // 晚于本人出生但早于对方出生（2000）
+    expect(await mgr.addMarriage(divorced({ divorceDate: "2010-01-01", deathDate: "2005-01-01" }))).toBe(false); // 晚于对方去世
+    expect(await mgr.addMarriage(divorced({ divorceDate: "2999-01-01" }))).toBe(false);
+    expect(msg.error).toHaveBeenCalledTimes(4);
+    expect(store.members).toHaveLength(2);
+  });
+
+  it("新增：合理的离婚日期、以及不填离婚日期都可以", async () => {
+    const { mgr, store } = setup(withWife());
+    expect(await mgr.addMarriage(divorced({ name: "甲", divorceDate: "2010-01-01" }))).toBe(true);
+    expect(await mgr.addMarriage(divorced({ name: "乙" }))).toBe(true);
+    expect(store.members).toHaveLength(4);
+  });
+
+  it("修改：同样校验，被拒绝时关系不变", () => {
+    const { mgr, rel } = setup(withWife());
+    const f = (divorceDate) => ({ unionMode: "marriage", marriageStatus: "divorced", divorceDate, divorceDateLunar: "" });
+    expect(mgr.updateMarriage("u1", f("1970-01-01"))).toBe(false);
+    expect(mgr.updateMarriage("u1", f("2999-01-01"))).toBe(false);
+    expect(rel("u1").relationType).toBe(RelationType.SPOUSE);
+    expect(mgr.updateMarriage("u1", f("2005-05-05"))).toBe(true);
+    expect(rel("u1").attrs.divorceDate).toBe("2005-05-05");
+  });
+
+  it("修改：晚于已故一方的去世日期时拒绝", () => {
+    const { mgr } = setup({
+      members: [M("h", "夫", "male"), ext("w1", "原配", "female")].map((m) => (m.id === "w1" ? { ...m, deathDate: "2001-01-01" } : m)),
+      relationships: [union("u1", "h", "w1", "spouse", 1)],
+    });
+    expect(mgr.updateMarriage("u1", { unionMode: "marriage", marriageStatus: "divorced", divorceDate: "2002-01-01" })).toBe(false);
+  });
+});
+
+describe("外来配偶不能新增婚姻 / 伴侣", () => {
+  it("anchor 是外来配偶时 addMarriage 直接拒绝，不新建成员；仍可修改已有婚姻", async () => {
+    const { mgr, store } = setup({ ...withWife(), anchorId: "w1" });
+    expect(await mgr.addMarriage(newForm())).toBe(false);
+    expect(msg.warning).toHaveBeenCalled();
+    expect(store.members).toHaveLength(2);
+    expect(mgr.updateMarriage("u1", { unionMode: "marriage", marriageStatus: "divorced", divorceDate: "2005-05-05" })).toBe(true);
   });
 });

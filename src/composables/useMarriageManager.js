@@ -1,7 +1,7 @@
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed } from "vue";
 import { ACTIVE_SPOUSE_TYPES, Gender, RelationType, UNION_TYPES } from "../config/relationTypes";
-import { checkActiveMarriageAllowed, isMonogamy } from "../domain/marriageRules";
+import { checkActiveMarriageAllowed, divorceDateIssue, isMonogamy } from "../domain/marriageRules";
 import { listUnionRelations, marriageOrdinalText, partnerIdOf } from "../domain/unionAttrs";
 import { useTreeListStore } from "../stores/treeListStore";
 import { useTreeStore } from "../stores/treeStore";
@@ -92,12 +92,23 @@ export function useMarriageManager({ getAnchorMember }) {
   async function addMarriage(f) {
     const anchor = getAnchorMember();
     if (!anchor) return false;
+    if (anchor.isSpouseMember) {
+      ElMessage.warning("外来配偶不能新增婚姻 / 伴侣，请在家族成员上操作");
+      return false;
+    }
     const name = (f.name ?? "").trim();
     if (!name) {
       ElMessage.warning("请输入姓名");
       return false;
     }
     const relType = relationTypeOf(f.unionMode, f.marriageStatus);
+    if (relType === RelationType.DIVORCED) {
+      const issue = divorceDateIssue(f.divorceDate, [anchor, { name, birthDate: f.birthDate, deathDate: f.deathDate }]);
+      if (issue) {
+        ElMessage.error(issue);
+        return false;
+      }
+    }
     if (relType === RelationType.SPOUSE && activeMarriageBlocked.value) {
       ElMessage.error(
         `「${anchor.name}」已有存续婚姻（${activeSpouseNames.value}），当前族谱只允许一段存续婚姻。请先将现有婚姻标为离婚，或在族谱设置中改为「多段婚姻并存」。`,
@@ -158,6 +169,14 @@ export function useMarriageManager({ getAnchorMember }) {
       }
       if (!canHaveActiveMarriage(current.spouseId, relId)) {
         ElMessage.error(`「${current.spouseName}」已有存续婚姻，不允许同时恢复此段婚姻`);
+        return false;
+      }
+    }
+    if (relType === RelationType.DIVORCED) {
+      const spouse = treeStore.memberMap.get(current.spouseId);
+      const issue = divorceDateIssue(f.divorceDate, [anchor, spouse]);
+      if (issue) {
+        ElMessage.error(issue);
         return false;
       }
     }

@@ -31,3 +31,31 @@ export function checkActiveMarriageAllowed(policy, memberId, relationships, excl
 export function isMonogamy(policy) {
   return normalizeMarriagePolicy(policy) === MarriagePolicy.MONOGAMY
 }
+
+/** 本地日期的 YYYY-MM-DD（与表单日期同格式，可直接按字符串比较先后） */
+export function todayIso(now = new Date()) {
+  const p = n => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
+}
+
+/**
+ * 离婚日期的合理性：不早于任何一方出生、不晚于任何一方去世、不晚于今天。
+ * 日期留空视为合法（离婚日期选填）。
+ * @param {string} divorceDate
+ * @param {Array<{ name?: string, birthDate?: string|null, deathDate?: string|null }>} parties 婚姻双方
+ * @param {string} [today]
+ * @returns {string|null} 问题描述，合理时为 null
+ */
+export function divorceDateIssue(divorceDate, parties, today = todayIso()) {
+  if (!divorceDate) return null
+  for (const p of parties) {
+    if (p?.birthDate && divorceDate < p.birthDate) {
+      return `离婚日期（${divorceDate}）早于「${p.name ?? '未知'}」的出生日期（${p.birthDate}）`
+    }
+    if (p?.deathDate && divorceDate > p.deathDate) {
+      return `离婚日期（${divorceDate}）晚于「${p.name ?? '未知'}」的去世日期（${p.deathDate}）`
+    }
+  }
+  if (divorceDate > today) return `离婚日期（${divorceDate}）晚于今天`
+  return null
+}

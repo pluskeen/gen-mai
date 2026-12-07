@@ -14,7 +14,7 @@
         <el-avatar :size="30" :src="member.avatar || ''">{{ member.name?.charAt(0) }}</el-avatar>
         <span class="mm-anchor-name">{{ member.name }}</span>
         <span class="mm-anchor-gender">（{{ member.gender === Gender.MALE ? '男' : '女' }}）</span>
-        <el-button type="primary" size="small" class="mm-add" @click="openAdd">新增婚姻 / 伴侣</el-button>
+        <el-button v-if="!member.isSpouseMember" type="primary" size="small" class="mm-add" @click="openAdd">新增婚姻 / 伴侣</el-button>
       </div>
 
       <div v-if="marriages.length === 0" class="mm-empty">暂无婚姻记录</div>

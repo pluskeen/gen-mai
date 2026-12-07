@@ -120,3 +120,32 @@ describe("婚姻制度相关校验", () => {
     expect(validateFamilyData(members, rels).warnings.some((w) => w.code === "W5")).toBe(false);
   });
 });
+
+describe("离婚日期校验（W7）", () => {
+  const members = [
+    { id: "h", name: "夫", gender: "male", birthDate: "1950-01-01" },
+    { id: "w", name: "妻", gender: "female", birthDate: "1955-01-01", deathDate: "2000-01-01", isSpouseMember: true },
+  ];
+  const rel = (divorceDate) => [
+    { id: "u", memberId: "h", relatedId: "w", relationType: "divorced", attrs: { divorceDate } },
+  ];
+  const w7 = (r) => validateFamilyData(members, r).warnings.filter((w) => w.code === "W7");
+
+  it("合理或留空不报", () => {
+    expect(w7(rel("1985-06-06"))).toHaveLength(0);
+    expect(w7(rel(undefined))).toHaveLength(0);
+  });
+
+  it("早于出生、晚于去世、晚于今天都报 W7，并带上关系定位信息", () => {
+    expect(w7(rel("1952-01-01"))[0].message).toContain("出生日期");
+    expect(w7(rel("2001-01-01"))[0].message).toContain("去世日期");
+    const future = w7(rel("2999-01-01"));
+    expect(future).toHaveLength(1);
+    expect(future[0].relationId).toBe("u");
+  });
+
+  it("存续婚姻即使带离婚日期字段也不校验", () => {
+    const r = [{ id: "u", memberId: "h", relatedId: "w", relationType: "spouse", attrs: { divorceDate: "1900-01-01" } }];
+    expect(w7(r)).toHaveLength(0);
+  });
+});
