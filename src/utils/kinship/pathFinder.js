@@ -12,7 +12,7 @@
  * PathObject 格式（供 resultCorrector 消费）：
  * {
  *   _isStepChild:         boolean,       // 旧数据（无 otherParentId）下，外来配偶未认领的配偶直接子女
- *   _titleOverride:       string[]|null, // 直接给定的称谓（嫡母/庶母/继母/继父/庶子/继子/伴侣等），跳过 relationship.js
+ *   _titleOverride:       string[]|null, // 直接给定的称谓（嫡母/庶母/继母/继父/继祖父/庶祖母/庶子/继子/伴侣等），跳过 relationship.js
  *   _tags:                {text, sensitive}[], // 附加标签（名分、同夫等），由 index.js 汇总到 UIResult.tags
  *   pathType:             string,        // 'self'|'spouse'|'child'|'descendant'|'parent'|'ancestor'|
  *                                        //   'sibling'|'peer-of-anchor'|'descendant-of-anchor'|
@@ -39,9 +39,17 @@
  */
 
 import { ACTIVE_SPOUSE_TYPES } from '../../config/relationTypes.js'
-import { attrsOf, marriageKindLabel, unionOrderOf } from '../../domain/unionAttrs.js'
+import { attrsOf, unionOrderOf } from '../../domain/unionAttrs.js'
 import { getFatherId, getMotherId } from './anchorFinder.js'
-import { classifyStepParent, parentLinkOf, pairKey, stepChildTitle, tag } from './stepFamily.js'
+import {
+  classifyStepGrandparent,
+  classifyStepParent,
+  pairKey,
+  parentLinkOf,
+  stepChildTitle,
+  tag,
+  unionKindTagText,
+} from './stepFamily.js'
 
 // ─────────────────────────────────────────────
 // 深度限制
@@ -146,7 +154,7 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false, do
   }]
 
   while (queue.length > 0) {
-    const { id, relText, spouseRelText, upCount, downCount, hasMaternalHop, nodeType } = queue.shift()
+    const { id, relText, spouseRelText, upCount, downCount, hasMaternalHop, nodeType, viaChildId } = queue.shift()
     const member = memberById.get(id)
     if (!member) continue
 
@@ -159,6 +167,9 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false, do
       // spouseRelText：专门用于配偶路径，不带排行（如'哥哥'而非'大哥'）
       // 基准人的直接父母（主线）：其另一位配偶不是基准人的生身父/母时，按继亲称谓处理
       const isDirectParent = prefix === '' && nodeType === 'up' && upCount === 1 && downCount === 0
+      // 基准人的祖辈（主线）：同理，非亲生祖父/祖母的另一位配偶按庶/继/嫡祖辈称谓处理
+      const isGrandparent = prefix === '' && nodeType === 'up' && upCount === 2 && downCount === 0 && viaChildId != null
+      const paternalGrand = (spouseRelText ?? '').startsWith('爸爸')
       for (const sp of (spousesByMemberId.get(id) ?? [])) {
         const spId = sp.spouseId
         if (visited.has(spId)) continue
@@ -166,7 +177,9 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false, do
         if (baseSpouseIds.has(spId)) continue
 
         const spMember = memberById.get(spId)
-        const step = isDirectParent && spMember ? classifyStepParent(indexes, baseId, member, spMember) : null
+        let step = null
+        if (spMember && isDirectParent) step = classifyStepParent(indexes, baseId, member, spMember)
+        else if (spMember && isGrandparent) step = classifyStepGrandparent(indexes, viaChildId, member, spMember, paternalGrand)
 
         // 非婚伴侣不是姻亲：仅当其为基准人父母的伴侣时给出称谓，其余路径不展开
         if (sp.isPartner) {
@@ -230,7 +243,7 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false, do
           const newRelText = relText ? `${relText}的爸爸` : '爸爸'
           const pt = downCount === 0 ? (newUp === 1 ? 'parent' : 'ancestor') : 'peer-of-anchor'
           result.set(fatherId, makePath(pt, newRelText, newUp))
-          queue.push({ id: fatherId, relText: newRelText, spouseRelText: newRelText, upCount: newUp, downCount, hasMaternalHop, nodeType: 'up' })
+          queue.push({ id: fatherId, relText: newRelText, spouseRelText: newRelText, upCount: newUp, downCount, hasMaternalHop, nodeType: 'up', viaChildId: id })
         }
       }
 
@@ -245,7 +258,7 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false, do
           const newRelText = relText ? `${relText}的妈妈` : '妈妈'
           const pt = downCount === 0 ? (newUp === 1 ? 'parent' : 'ancestor') : 'peer-of-anchor'
           result.set(motherId, makePath(pt, newRelText, newUp))
-          queue.push({ id: motherId, relText: newRelText, spouseRelText: newRelText, upCount: newUp, downCount, hasMaternalHop: true, nodeType: 'up' })
+          queue.push({ id: motherId, relText: newRelText, spouseRelText: newRelText, upCount: newUp, downCount, hasMaternalHop: true, nodeType: 'up', viaChildId: id })
         }
       }
     }
@@ -720,7 +733,7 @@ export function findPaths(baseId, indexes) {
     const unionRel = indexes.unionByPair.get(pairKey(baseId, sp.spouseId))
     const kind = attrsOf(unionRel).kind
     const showKind = !!kind && (baseMarriageCount > 1 || kind !== 'principal')
-    const kindText = showKind ? marriageKindLabel(unionRel, spMember.gender) : ''
+    const kindText = showKind ? unionKindTagText(unionRel, memberById.get(baseId), spMember) : ''
     result.set(sp.spouseId, makePath('spouse', text, 0, { _tags: kindText ? [tag(kindText)] : [] }))
   }
 

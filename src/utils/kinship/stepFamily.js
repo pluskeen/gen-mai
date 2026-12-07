@@ -83,6 +83,33 @@ export function classifyStepParent(indexes, baseId, parentMember, spMember) {
   return null
 }
 
+/**
+ * 基准人祖辈（父亲的父母 / 母亲的父母）grandMember 的另一位配偶 spMember 称谓。
+ * viaChildId 是基准人通向该祖辈的那位父/母（祖辈的亲生子女）；
+ * 判定规则同 classifyStepParent，称呼换成祖辈：庶祖母 / 继祖母 / 嫡祖母 / 继祖父，
+ * 母系一侧为庶外祖母 / 继外祖母 / 嫡外祖母 / 继外祖父。
+ * 返回 { title, tags } 或 null（亲子边未写明另一方等无法判定时，保持旧称呼）。
+ */
+export function classifyStepGrandparent(indexes, viaChildId, grandMember, spMember, paternal) {
+  const base = classifyStepParent(indexes, viaChildId, grandMember, spMember)
+  if (!base) return null
+  const side = paternal ? '祖' : '外祖'
+  const title = base.title.endsWith('的伴侣')
+    ? `${side}${grandMember.gender === 'male' ? '父' : '母'}的伴侣`
+    : base.title.replace(/^(庶|嫡|继)(母|父)$/, (_, prefix, role) => `${prefix}${side}${role}`)
+  return { title, tags: base.tags }
+}
+
+/**
+ * 名分标签文案。名分描述的是「外来一方」在这段结合里的身份：
+ * 基准人是族内成员时取配偶的性别（如外来丈夫「后夫」）；
+ * 基准人自己是外来配偶、对方是族内成员时，名分说的是基准人本人，取基准人的性别。
+ */
+export function unionKindTagText(rel, baseMember, spMember) {
+  const ownerIsBase = !!baseMember?.isSpouseMember && !spMember?.isSpouseMember
+  return marriageKindLabel(rel, (ownerIsBase ? baseMember : spMember)?.gender)
+}
+
 /** 配偶的子女（不是基准人所生）称谓：妾所生为庶子/庶女，其余为继子/继女 */
 export function stepChildTitle(indexes, viaParentId, otherParentId, childGender) {
   const union = otherParentId != null ? unionBetween(indexes, viaParentId, otherParentId) : null
