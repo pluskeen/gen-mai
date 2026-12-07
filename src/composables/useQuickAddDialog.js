@@ -1,21 +1,14 @@
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import {
-  ACTIVE_SPOUSE_TYPES,
   CHILD_TYPES,
   Gender,
   RelationType,
   UNION_TYPES,
 } from "../config/relationTypes";
-import { checkActiveMarriageAllowed, isMonogamy } from "../domain/marriageRules";
-import {
-  findParentChildRelation,
-  listUnionRelations,
-  marriageOrdinalText,
-  partnerIdOf,
-} from "../domain/unionAttrs";
-import { useTreeListStore } from "../stores/treeListStore";
+import { findParentChildRelation } from "../domain/unionAttrs";
 import { useTreeStore } from "../stores/treeStore";
+import { useMarriageManager, UnionMode } from "./useMarriageManager";
 
 /** 子女「另一方」选项：明确不详（如私生子、生母不明） */
 export const UNKNOWN_PARENT = "__unknown__";
@@ -56,14 +49,10 @@ const childRelTypeOf = (role) =>
   role === AddRole.ADOPTED_SON || role === AddRole.ADOPTED_DAUGHTER ? RelationType.ADOPTED_CHILD : RelationType.CHILD;
 const isElderRole = (role) => role === AddRole.ELDER_BROTHER || role === AddRole.ELDER_SISTER;
 
-/** 结合方式：婚姻 / 非婚伴侣 */
-const UnionMode = { MARRIAGE: "marriage", PARTNER: "partner" };
-
 const MODES = [
   { value: "child", label: "添加子女" },
   { value: "parent", label: "添加父母" },
   { value: "sibling", label: "添加兄弟姐妹" },
-  { value: "spouse", label: "编辑配偶" },
 ];
 
 /**
@@ -76,8 +65,13 @@ const MODES = [
  */
 export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible, close }) {
   const treeStore = useTreeStore();
-  const treeListStore = useTreeListStore();
-  const marriagePolicy = computed(() => treeListStore.activeMarriagePolicy);
+  const {
+    marriagePolicy,
+    marriages: existingMarriages,
+    activeMarriageBlocked,
+    activeSpouseNames,
+    canHaveActiveMarriage,
+  } = useMarriageManager({ getAnchorMember });
   const formRef = ref(null);
   const selectedMode = ref(getInitialMode() || "child");
 
@@ -86,15 +80,10 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     childType: AddRole.SON,
     parentType: AddRole.FATHER,
     siblingType: AddRole.YOUNGER_BROTHER,
-    gender: Gender.FEMALE,
     birthDate: "",
     deathDate: "",
     birthDateLunar: "",
     deathDateLunar: "",
-    marriageStatus: "active",
-    divorceDate: "",
-    divorceDateLunar: "",
-    unionMode: UnionMode.MARRIAGE,
     otherParentId: null,
     newParentName: "",
     newParentUnion: UnionMode.MARRIAGE,
@@ -109,14 +98,10 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     name: [{ required: true, message: "请输入姓名", trigger: "blur" }],
     siblingType: [{ required: true, message: "请选择称谓", trigger: "change" }],
   };
-  const rulesSpouse = {
-    name: [{ required: true, message: "请输入配偶姓名", trigger: "blur" }],
-    gender: [{ required: true, message: "请选择性别", trigger: "change" }],
-  };
 
   const visibleModes = computed(() =>
     getAnchorMember()?.isSpouseMember
-      ? MODES.filter((m) => m.value === "child" || m.value === "spouse")
+      ? MODES.filter((m) => m.value === "child")
       : MODES,
   );
 
@@ -163,45 +148,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   const parentBothExist = computed(() => alreadyHasFather.value && alreadyHasMother.value);
   const canAddSibling = computed(() => alreadyHasFather.value || alreadyHasMother.value);
 
-  const existingMarriages = computed(() => {
-    const anchor = getAnchorMember();
-    if (!anchor) return [];
-    let marriageNum = 0;
-    return listUnionRelations(anchor.id, treeStore.relationships, UNION_TYPES)
-      .map((r) => {
-        const spouseId = partnerIdOf(r, anchor.id);
-        const spouse = treeStore.memberMap.get(spouseId);
-        const isPartner = r.relationType === RelationType.PARTNER;
-        const statusText = isPartner
-          ? "伴侣"
-          : ACTIVE_SPOUSE_TYPES.has(r.relationType)
-            ? "存续"
-            : "已离婚";
-        return {
-          id: r.id,
-          spouseId,
-          spouseName: spouse?.name ?? "未知",
-          spouseBirthDate: spouse?.birthDate ?? null,
-          relationType: r.relationType,
-          isPartner,
-          ordinalText: isPartner ? "伴侣" : marriageOrdinalText(++marriageNum),
-          statusText,
-          isActive: ACTIVE_SPOUSE_TYPES.has(r.relationType),
-        };
-      });
-  });
-
-  const hasActiveMarriage = computed(() => existingMarriages.value.some((m) => m.isActive));
-  /** 仅「严格一夫一妻」族谱下，已有存续婚姻才阻止再添加存续婚姻 */
-  const activeMarriageBlocked = computed(
-    () => isMonogamy(marriagePolicy.value) && hasActiveMarriage.value,
-  );
-  const activeSpouseNames = computed(() =>
-    existingMarriages.value
-      .filter((m) => m.isActive)
-      .map((m) => m.spouseName)
-      .join("、"),
-  );
   const otherParentOptions = computed(() => existingMarriages.value);
   const isNewOtherParent = computed(() => form.otherParentId === NEW_PARENT);
   /** 新建另一方的性别：与锚点相反（锚点性别未知时按女性） */
@@ -232,32 +178,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     return `快速添加 — ${anchor.name}`;
   });
 
-  function canHaveActiveMarriage(memberId, excludeRelId = null) {
-    return checkActiveMarriageAllowed(marriagePolicy.value, memberId, treeStore.relationships, excludeRelId).ok;
-  }
-
-  function toggleMarriageStatus(m) {
-    const anchor = getAnchorMember();
-    if (m.isPartner) return;
-    if (m.isActive) {
-      treeStore.updateRelationship(m.id, { relationType: RelationType.DIVORCED });
-      return;
-    }
-    if (!canHaveActiveMarriage(anchor.id, m.id)) {
-      ElMessage.error(
-        `「${anchor.name}」已有存续婚姻，请先在「婚姻与关系」中处理后再恢复`,
-      );
-      return;
-    }
-    if (!canHaveActiveMarriage(m.spouseId, m.id)) {
-      ElMessage.error(`「${m.spouseName}」已有存续婚姻，不允许同时恢复此段婚姻`);
-      return;
-    }
-    treeStore.updateRelationship(m.id, { relationType: RelationType.SPOUSE });
-  }
-
   function initFormForMode(mode) {
-    const anchor = getAnchorMember();
     form.name = "";
     form.birthDate = "";
     form.deathDate = "";
@@ -265,11 +186,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     form.deathDateLunar = "";
     form.childType = AddRole.SON;
     form.siblingType = AddRole.YOUNGER_BROTHER;
-    form.gender = anchor?.gender === Gender.MALE ? Gender.FEMALE : Gender.MALE;
-    form.marriageStatus = "active";
-    form.divorceDate = "";
-    form.divorceDateLunar = "";
-    form.unionMode = UnionMode.MARRIAGE;
     form.otherParentId =
       otherParentOptions.value.length === 1 ? otherParentOptions.value[0].spouseId : null;
     form.newParentName = "";
@@ -307,7 +223,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       mode = "parent";
     }
     const anchor = getAnchorMember();
-    if (anchor?.isSpouseMember && mode !== "child" && mode !== "spouse") {
+    if (anchor?.isSpouseMember && mode !== "child") {
       mode = "child";
     }
     selectedMode.value = mode;
@@ -375,8 +291,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         await submitParent({ anchorId, ...datePayload });
       } else if (selectedMode.value === "sibling") {
         await submitSibling({ anchorId, ...datePayload });
-      } else if (selectedMode.value === "spouse") {
-        await submitSpouse({ anchor, anchorId, ...datePayload });
       }
     } catch (err) {
       if (err !== "cancel") ElMessage.error("添加失败");
@@ -516,7 +430,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       if (spouseRelType === RelationType.DIVORCED) {
         const otherName = treeStore.memberMap.get(otherParentId)?.name ?? "对方";
         ElMessage.warning(
-          `「${otherName}」已有存续婚姻，与新添加的父/母已标为离婚，可在「婚姻与关系」中再调整`,
+          `「${otherName}」已有存续婚姻，与新添加的父/母已标为离婚，可在「管理婚姻」中再调整`,
         );
       }
       // 另一方名下的其他子女（锚点的兄弟姐妹）也挂到新父/母下，亲生 / 领养随原边
@@ -572,44 +486,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     close(false);
   }
 
-  async function submitSpouse({ anchor, anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
-    const isPartner = form.unionMode === UnionMode.PARTNER;
-    if (!isPartner && form.marriageStatus === "active" && activeMarriageBlocked.value) {
-      ElMessage.error(
-        `「${anchor.name}」已有存续婚姻（${activeSpouseNames.value}），当前族谱只允许一段存续婚姻。请先在「婚姻与关系」中将现有婚姻标为离婚，或在族谱设置中改为「多段婚姻并存」。`,
-      );
-      return;
-    }
-    const spouse = treeStore.addMember({
-      name: form.name,
-      gender: form.gender,
-      birthDate,
-      deathDate,
-      birthDateLunar,
-      deathDateLunar,
-      isDeceased,
-      isSpouseMember: true,
-    });
-    const relType = isPartner
-      ? RelationType.PARTNER
-      : form.marriageStatus === "divorced"
-        ? RelationType.DIVORCED
-        : RelationType.SPOUSE;
-    const divorceAttrs = {};
-    if (relType === RelationType.DIVORCED) {
-      if (form.divorceDate) divorceAttrs.divorceDate = form.divorceDate;
-      if (form.divorceDateLunar) divorceAttrs.divorceDateLunar = form.divorceDateLunar;
-    }
-    treeStore.addRelationship({
-      memberId: anchorId,
-      relatedId: spouse.id,
-      relationType: relType,
-      ...(Object.keys(divorceAttrs).length ? { attrs: divorceAttrs } : {}),
-    });
-    ElMessage.success(isPartner ? `已添加伴侣「${form.name}」` : `已添加配偶「${form.name}」`);
-    close(false);
-  }
-
   return {
     MODES,
     formRef,
@@ -619,13 +495,11 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     rulesChild,
     rulesParent,
     rulesSibling,
-    rulesSpouse,
     alreadyHasFather,
     alreadyHasMother,
     parentBothExist,
     canAddSibling,
     existingMarriages,
-    hasActiveMarriage,
     activeMarriageBlocked,
     activeSpouseNames,
     marriagePolicy,
@@ -634,7 +508,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     isNewOtherParent,
     contextInfo,
     dialogTitle,
-    toggleMarriageStatus,
     switchMode,
     onModeTabClick,
     onClosed,

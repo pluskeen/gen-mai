@@ -105,7 +105,7 @@
       :member="ctx.member"
       :can-manage-children="ctxCanManageChildren"
       @edit="doEdit"
-      @manage-relation="doManageRelation"
+      @manage-marriage="doManageMarriage"
       @spouse-member="doSpouseMember"
       @quick-add="doQuickAdd"
       @delete="doDelete"
@@ -164,7 +164,7 @@ const cardMetrics = computed(() => ({
 const emit = defineEmits([
   "member-click",
   "edit-member",
-  "manage-relation",
+  "manage-marriage",
   "delete-member",
   "quick-add",
   "toggle-select",
@@ -343,9 +343,9 @@ function doEdit() {
   closeCtx();
   emit("edit-member", ctx.member);
 }
-function doManageRelation() {
+function doManageMarriage() {
   closeCtx();
-  emit("manage-relation", ctx.member);
+  emit("manage-marriage", ctx.member);
 }
 function doSpouseMember() {
   closeCtx();

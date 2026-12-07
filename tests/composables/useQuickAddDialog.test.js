@@ -165,13 +165,13 @@ describe("快速添加子女", () => {
     expect(store.members.find((m) => m.name === "新人")).toBeUndefined();
   });
 
-  it("外来配偶只能添加子女/编辑配偶两种模式", () => {
+  it("外来配偶只能添加子女", () => {
     const { dialog } = setup({
       members: base.slice(0, 2),
       relationships: [union("u1", "f", "w1", "spouse", 1)],
       anchorId: "w1",
     });
-    expect(dialog.visibleModes.value.map((m) => m.value)).toEqual(["child", "spouse"]);
+    expect(dialog.visibleModes.value.map((m) => m.value)).toEqual(["child"]);
   });
 
   describe("新建另一方", () => {
@@ -361,110 +361,5 @@ describe("快速添加兄弟姐妹", () => {
     expect(edgesOf((r) => r.relationType === RelationType.SIBLING)).toEqual([
       expect.objectContaining({ memberId: "me", relatedId: sib.id, attrs: { elderId: "me" } }),
     ]);
-  });
-});
-
-describe("快速添加配偶 / 伴侣", () => {
-  const withWife = () => ({
-    members: [M("h", "夫", "male"), ext("w1", "原配", "female")],
-    relationships: [union("u1", "h", "w1", "spouse", 1)],
-    anchorId: "h",
-    mode: "spouse",
-  });
-
-  it("多段婚姻并存制：允许在已有存续婚姻时再娶，按先后记为二婚", async () => {
-    const { store, dialog, fill, edgesOf } = setup(withWife());
-    expect(dialog.activeMarriageBlocked.value).toBe(false);
-    fill({ gender: Gender.FEMALE });
-    await dialog.handleSubmit();
-    const wife = store.members.find((m) => m.name === "新人");
-    expect(wife.isSpouseMember).toBe(true);
-    const edge = edgesOf((r) => r.relatedId === wife.id)[0];
-    expect(edge.relationType).toBe(RelationType.SPOUSE);
-    expect(edge.attrs).toEqual({ orderBy: { h: 2, [wife.id]: 1 } });
-    expect(dialog.existingMarriages.value.map((m) => m.ordinalText)).toEqual(["一婚", "二婚"]);
-  });
-
-  it("已离婚可选填离婚日期（公历 + 农历原文）；存续婚姻不写离婚日期", async () => {
-    const a = setup(withWife());
-    a.fill({ gender: Gender.FEMALE, marriageStatus: "divorced", divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七" });
-    await a.dialog.handleSubmit();
-    const ex = a.store.members.find((m) => m.name === "新人");
-    expect(a.edgesOf((r) => r.relatedId === ex.id)[0].attrs).toMatchObject({
-      divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七",
-    });
-
-    const b = setup(withWife());
-    b.fill({ gender: Gender.FEMALE, divorceDate: "1990-05-01" });
-    await b.dialog.handleSubmit();
-    const wife = b.store.members.find((m) => m.name === "新人");
-    expect("divorceDate" in b.edgesOf((r) => r.relatedId === wife.id)[0].attrs).toBe(false);
-  });
-
-  it("严格一夫一妻制：已有存续婚姻时拒绝新增存续婚姻", async () => {
-    const { store, dialog, fill } = setup({ ...withWife(), policy: "monogamy" });
-    expect(dialog.activeMarriageBlocked.value).toBe(true);
-    fill({ gender: Gender.FEMALE });
-    await dialog.handleSubmit();
-    expect(store.members).toHaveLength(2);
-    expect(msg.error).toHaveBeenCalled();
-  });
-
-  it("严格一夫一妻制：非婚伴侣与离异婚姻不受限制", async () => {
-    const a = setup({ ...withWife(), policy: "monogamy" });
-    a.fill({ gender: Gender.FEMALE, unionMode: "partner" });
-    await a.dialog.handleSubmit();
-    const partner = a.store.members.find((m) => m.name === "新人");
-    expect(a.edgesOf((r) => r.relatedId === partner.id)[0].relationType).toBe(RelationType.PARTNER);
-
-    const b = setup({ ...withWife(), policy: "monogamy" });
-    b.fill({ gender: Gender.FEMALE, marriageStatus: "divorced" });
-    await b.dialog.handleSubmit();
-    const ex = b.store.members.find((m) => m.name === "新人");
-    expect(b.edgesOf((r) => r.relatedId === ex.id)[0].relationType).toBe(RelationType.DIVORCED);
-  });
-
-  it("一夫一妻制下恢复已离异婚姻：对方已有存续婚姻时拒绝", () => {
-    const { dialog, store } = setup({
-      policy: "monogamy",
-      members: [M("h", "夫", "male"), ext("w1", "前妻", "female"), ext("w2", "现妻", "female")],
-      relationships: [
-        union("u1", "h", "w1", "divorced", 1),
-        union("u2", "h", "w2", "spouse", 2),
-      ],
-      anchorId: "h",
-      mode: "spouse",
-    });
-    const divorced = dialog.existingMarriages.value.find((m) => m.spouseId === "w1");
-    dialog.toggleMarriageStatus(divorced);
-    expect(store.relationships.find((r) => r.id === "u1").relationType).toBe(RelationType.DIVORCED);
-    expect(msg.error).toHaveBeenCalled();
-  });
-
-  it("多段婚姻并存制下恢复离异婚姻 / 将存续婚姻标为离异均可", () => {
-    const { dialog, store } = setup({
-      members: [M("h", "夫", "male"), ext("w1", "前妻", "female"), ext("w2", "现妻", "female")],
-      relationships: [
-        union("u1", "h", "w1", "divorced", 1),
-        union("u2", "h", "w2", "spouse", 2),
-      ],
-      anchorId: "h",
-      mode: "spouse",
-    });
-    dialog.toggleMarriageStatus(dialog.existingMarriages.value.find((m) => m.spouseId === "w1"));
-    expect(store.relationships.find((r) => r.id === "u1").relationType).toBe(RelationType.SPOUSE);
-    dialog.toggleMarriageStatus(dialog.existingMarriages.value.find((m) => m.spouseId === "w2"));
-    expect(store.relationships.find((r) => r.id === "u2").relationType).toBe(RelationType.DIVORCED);
-  });
-
-  it("伴侣不能切换婚姻状态", () => {
-    const { dialog, store } = setup({
-      members: [M("h", "夫", "male"), ext("p", "伴侣", "female")],
-      relationships: [union("u1", "h", "p", "partner", 1)],
-      anchorId: "h",
-      mode: "spouse",
-    });
-    dialog.toggleMarriageStatus(dialog.existingMarriages.value[0]);
-    expect(store.relationships[0].relationType).toBe(RelationType.PARTNER);
   });
 });

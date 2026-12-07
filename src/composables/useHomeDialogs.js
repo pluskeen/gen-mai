@@ -10,12 +10,12 @@ export function useHomeDialogs(treeStore, { onAfterSample } = {}) {
   const addMemberDialogVisible = ref(false);
   const editDialogVisible = ref(false);
   const spouseMemberDialogVisible = ref(false);
-  const relationManagerVisible = ref(false);
+  const marriageManagerVisible = ref(false);
   const showKinshipReview = ref(false);
   const sampleDialogVisible = ref(false);
   const editingMember = ref(null);
   const spouseMember = ref(null);
-  const relationMember = ref(null);
+  const marriageMember = ref(null);
 
   const {
     quickAddDialogVisible,
@@ -43,9 +43,9 @@ export function useHomeDialogs(treeStore, { onAfterSample } = {}) {
     if (treeStore.currentMember) openSpouseMemberDialog(treeStore.currentMember);
   }
 
-  function openRelationManager(member) {
-    relationMember.value = member;
-    relationManagerVisible.value = true;
+  function openMarriageManager(member) {
+    marriageMember.value = member;
+    marriageManagerVisible.value = true;
   }
 
   async function handleSampleGenerated({ members, rels }) {
@@ -101,12 +101,12 @@ export function useHomeDialogs(treeStore, { onAfterSample } = {}) {
     addMemberDialogVisible,
     editDialogVisible,
     spouseMemberDialogVisible,
-    relationManagerVisible,
+    marriageManagerVisible,
     showKinshipReview,
     sampleDialogVisible,
     editingMember,
     spouseMember,
-    relationMember,
+    marriageMember,
     quickAddDialogVisible,
     quickAddMode,
     quickAddAnchorMember,
@@ -116,7 +116,7 @@ export function useHomeDialogs(treeStore, { onAfterSample } = {}) {
     openEditDialog,
     openSpouseMemberDialog,
     handleSideSpouseMemberManage,
-    openRelationManager,
+    openMarriageManager,
     handleSampleGenerated,
     handleClearAll,
     handleDeleteMember,

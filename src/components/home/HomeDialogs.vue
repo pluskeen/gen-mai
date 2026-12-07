@@ -10,7 +10,7 @@
   />
   <MemberEditDialog :model-value="editDialogVisible" :member="editingMember" @update:model-value="emit('update:editDialogVisible', $event)" />
   <SpouseMemberDialog :model-value="spouseMemberDialogVisible" :member="spouseMember" @update:model-value="emit('update:spouseMemberDialogVisible', $event)" />
-  <RelationshipManager :model-value="relationManagerVisible" :member="relationMember" @update:model-value="emit('update:relationManagerVisible', $event)" />
+  <MarriageManagerDialog :model-value="marriageManagerVisible" :member="marriageMember" @update:model-value="emit('update:marriageManagerVisible', $event)" />
   <KinshipReview :model-value="showKinshipReview" @update:model-value="emit('update:showKinshipReview', $event)" />
 </template>
 
@@ -20,7 +20,7 @@ import MemberEditDialog from "../dialogs/MemberEditDialog.vue";
 import QuickAddDialog from "../dialogs/QuickAddDialog.vue";
 import SampleDialog from "../dialogs/SampleDialog.vue";
 import SpouseMemberDialog from "../dialogs/SpouseMemberDialog.vue";
-import RelationshipManager from "../dialogs/RelationshipManager.vue";
+import MarriageManagerDialog from "../dialogs/MarriageManagerDialog.vue";
 import HistoryPanel from "../panels/HistoryPanel.vue";
 import KinshipReview from "../panels/KinshipReview.vue";
 
@@ -35,8 +35,8 @@ defineProps({
   editingMember: { type: Object, default: null },
   spouseMemberDialogVisible: { type: Boolean, default: false },
   spouseMember: { type: Object, default: null },
-  relationManagerVisible: { type: Boolean, default: false },
-  relationMember: { type: Object, default: null },
+  marriageManagerVisible: { type: Boolean, default: false },
+  marriageMember: { type: Object, default: null },
   showKinshipReview: { type: Boolean, default: false },
 });
 
@@ -47,7 +47,7 @@ const emit = defineEmits([
   "update:quickAddDialogVisible",
   "update:editDialogVisible",
   "update:spouseMemberDialogVisible",
-  "update:relationManagerVisible",
+  "update:marriageManagerVisible",
   "update:showKinshipReview",
   "history-restored",
   "sample-generated",

@@ -2,7 +2,6 @@
   <Teleport to="body">
     <div v-if="visible" class="ft-ctx" :style="{ left: x + 'px', top: y + 'px' }">
       <div class="ft-ctx-item" @click="$emit('edit')">编辑信息</div>
-      <div class="ft-ctx-item" @click="$emit('manage-relation')">婚姻与关系</div>
       <div
         v-if="canManageChildren"
         class="ft-ctx-item"
@@ -20,9 +19,7 @@
         class="ft-ctx-item"
         @click="$emit('quick-add', 'sibling')"
       >添加兄弟姐妹</div>
-      <div class="ft-ctx-item" @click="$emit('quick-add', 'spouse')">
-        {{ member?.isSpouseMember ? '编辑配偶' : '添加配偶' }}
-      </div>
+      <div class="ft-ctx-item" @click="$emit('manage-marriage')">管理婚姻</div>
       <div class="ft-ctx-sep" />
       <div class="ft-ctx-item danger" @click="$emit('delete')">删除成员</div>
     </div>
@@ -37,7 +34,7 @@ defineProps({
   member: { type: Object, default: null },
   canManageChildren: { type: Boolean, default: false },
 });
-defineEmits(["edit", "manage-relation", "spouse-member", "quick-add", "delete"]);
+defineEmits(["edit", "manage-marriage", "spouse-member", "quick-add", "delete"]);
 </script>
 
 <style>

@@ -181,88 +181,6 @@
       </el-form>
     </template>
 
-    <!-- ── 编辑配偶 ── -->
-    <div v-else-if="selectedMode === 'spouse'">
-      <!-- 已有婚姻记录（只读） -->
-      <div v-if="existingMarriages.length" class="qa-marriages">
-        <div class="qa-marriages-header">已有婚姻 / 伴侣记录</div>
-        <div
-          v-for="m in existingMarriages"
-          :key="m.id"
-          class="qa-marriage-row"
-        >
-          <span class="qa-marriage-num">{{ m.ordinalText }}</span>
-          <span class="qa-marriage-name">{{ m.spouseName }}</span>
-          <span v-if="m.spouseBirthDate" class="qa-marriage-birth">{{ m.spouseBirthDate }}</span>
-          <span v-else class="qa-marriage-birth"></span>
-          <span v-if="m.isPartner" class="qa-marriage-status qa-marriage-status--partner qa-marriage-status--static">非婚伴侣</span>
-          <el-tooltip v-else content="点击切换婚姻状态" placement="top" :show-after="300">
-            <span
-              class="qa-marriage-status"
-              :class="m.isActive ? 'qa-marriage-status--active' : 'qa-marriage-status--divorced'"
-              @click="toggleMarriageStatus(m)"
-            >
-              <el-icon><Sort /></el-icon>
-              {{ m.isActive ? '婚姻存续' : '已离婚' }}
-            </span>
-          </el-tooltip>
-        </div>
-      </div>
-
-      <el-form
-        ref="formRef"
-        :model="form"
-        :rules="rulesSpouse"
-        label-width="80px"
-        class="qa-form"
-      >
-        <el-form-item label="姓名" prop="name">
-          <el-input v-model="form.name" placeholder="请输入配偶姓名" />
-        </el-form-item>
-        <el-form-item label="性别" prop="gender">
-          <el-radio-group v-model="form.gender">
-            <el-radio-button :value="Gender.MALE">男</el-radio-button>
-            <el-radio-button :value="Gender.FEMALE">女</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="出生日期">
-          <CalendarDateField v-model="form.birthDate" v-model:lunar-text="form.birthDateLunar" :default-calendar="dateCalendar" placeholder="选择出生日期" />
-        </el-form-item>
-        <el-form-item label="死亡日期">
-          <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
-        </el-form-item>
-        <el-form-item label="结合方式">
-          <el-radio-group v-model="form.unionMode">
-            <el-radio-button value="marriage">婚姻</el-radio-button>
-            <el-radio-button value="partner">非婚伴侣</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <template v-if="form.unionMode === 'marriage'">
-          <el-form-item label="婚姻状态" prop="marriageStatus">
-            <el-radio-group v-model="form.marriageStatus">
-              <el-radio-button value="active">婚姻存续</el-radio-button>
-              <el-radio-button value="divorced">已离婚</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item v-if="form.marriageStatus === 'divorced'" label="离婚日期">
-            <CalendarDateField v-model="form.divorceDate" v-model:lunar-text="form.divorceDateLunar" :default-calendar="dateCalendar" placeholder="选填" />
-          </el-form-item>
-        </template>
-        <div v-else class="qa-block-tip qa-block-tip--info">
-          <el-icon><InfoFilled /></el-icon>
-          非婚伴侣不算婚姻，可作为非婚生子女的父母，不受「只允许一段存续婚姻」限制。
-        </div>
-        <!-- 阻断提示（仅「仅一段存续」族谱） -->
-        <div
-          v-if="form.unionMode === 'marriage' && activeMarriageBlocked && form.marriageStatus === 'active'"
-          class="qa-block-tip"
-        >
-          <el-icon><WarningFilled /></el-icon>
-          当前已有存续婚姻（{{ activeSpouseNames }}），本族谱设置为只允许一段存续婚姻。请先将现有婚姻标为离婚，或在族谱设置中改为「多段婚姻并存」。
-        </div>
-      </el-form>
-    </div>
-
     <template #footer>
       <el-button @click="$emit('update:modelValue', false)">取消</el-button>
       <el-button
@@ -274,7 +192,7 @@
   </el-dialog>
 </template>
 <script setup>
-import { InfoFilled, Sort, WarningFilled } from '@element-plus/icons-vue'
+import { InfoFilled } from '@element-plus/icons-vue'
 import { computed, toRef } from 'vue'
 import CalendarDateField from '../forms/CalendarDateField.vue'
 import { formatDateWithLunar } from '../../utils/lunarDate'
@@ -299,20 +217,15 @@ const {
   rulesChild,
   rulesParent,
   rulesSibling,
-  rulesSpouse,
   alreadyHasFather,
   alreadyHasMother,
   parentBothExist,
   canAddSibling,
-  existingMarriages,
-  activeMarriageBlocked,
-  activeSpouseNames,
   otherParentOptions,
   needSelectOtherParent,
   isNewOtherParent,
   contextInfo,
   dialogTitle,
-  toggleMarriageStatus,
   switchMode,
   onModeTabClick,
   onClosed,
@@ -384,70 +297,6 @@ const {
 
 .qa-blocked {
   padding: 20px 0;
-}
-
-/* 已有婚姻记录 */
-.qa-marriages {
-  margin-bottom: 16px;
-  border: 1px solid rgba(200,196,188,0.5);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.qa-marriages-header {
-  padding: 8px 14px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--gm-text-muted, #888);
-  background: rgba(200,196,188,0.15);
-}
-.qa-marriage-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
-  border-top: 1px solid rgba(200,196,188,0.3);
-}
-.qa-marriage-num  { font-size: 12px; color: var(--gm-text-muted, #888); min-width: 40px; }
-.qa-marriage-name { font-size: 13px; }
-.qa-marriage-birth { font-size: 12px; color: var(--gm-text-muted, #888); flex: 1; }
-
-.qa-marriage-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  cursor: pointer;
-  border: 1px solid;
-  transition: opacity 0.15s, box-shadow 0.15s;
-  user-select: none;
-}
-.qa-marriage-status:hover {
-  opacity: 0.82;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.12);
-}
-.qa-marriage-status--active {
-  color: #4a7c57;
-  background: rgba(74,124,87,0.1);
-  border-color: rgba(74,124,87,0.35);
-}
-.qa-marriage-status--divorced {
-  color: #888;
-  background: rgba(150,150,150,0.08);
-  border-color: rgba(150,150,150,0.3);
-}
-.qa-marriage-status--partner {
-  color: #8a6d3b;
-  background: rgba(138,109,59,0.08);
-  border-color: rgba(138,109,59,0.3);
-}
-.qa-marriage-status--static { cursor: default; }
-.qa-marriage-status--static:hover { opacity: 1; box-shadow: none; }
-.qa-block-tip--info {
-  color: #5b6b78;
-  background: rgba(92,122,140,0.08);
-  border-color: rgba(92,122,140,0.25);
 }
 
 /* 阻断提示 */
