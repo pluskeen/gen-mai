@@ -456,6 +456,16 @@ onBeforeUnmount(clearPress);
   border: 1px solid #9bb5ac;
   color: #3a524c;
 }
+/* 「本」印在右上角；本人同时已故时，「故」紧挨在「本」印左侧，与之同排 */
+.ft-card.is-current .ft-badge-deceased {
+  top: 4px;
+  bottom: auto;
+  right: 23px;
+  height: 16px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+}
 .ft-badge-deceased {
   bottom: 4px;
   right: 4px;
