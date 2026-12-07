@@ -146,7 +146,7 @@ function triggerDownload(canvas, fileName) {
  * @param {number} opts.memberCount
  * @param {Date} opts.generatedAt
  * @param {boolean} opts.hideAvatars - 是否隐藏头像（默认不隐藏，见需求文档 10.2）
- * @param {boolean} opts.includeSensitiveTags - 是否保留庶出 / 非婚生等敏感标签（默认剔除）
+ * @param {boolean} opts.includeSensitiveTags - 是否保留非婚生等敏感标签（默认剔除）
  */
 export async function exportPosterPng({
   targetEl,

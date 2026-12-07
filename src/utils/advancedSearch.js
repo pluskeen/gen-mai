@@ -1,4 +1,4 @@
-import { ADOPTED_TYPES, MarriageKind, RelationType, UNION_TYPES } from '../config/relationTypes'
+import { ADOPTED_TYPES, RelationType, UNION_TYPES } from '../config/relationTypes'
 import { attrsOf, parentChildOf } from '../domain/unionAttrs'
 
 export const DEFAULT_ADVANCED_SEARCH_CRITERIA = Object.freeze({
@@ -11,7 +11,6 @@ export const DEFAULT_ADVANCED_SEARCH_CRITERIA = Object.freeze({
   birthYearEnd: null,
   includeUnknownBirthYear: true,
   relationTypes: [],
-  unionKinds: [],
   origins: [],
   sortBy: 'name',
   sortOrder: 'asc',
@@ -37,22 +36,12 @@ export const RELATION_TYPE_OPTIONS = Object.freeze([
 
 const RELATION_FILTER_VALUES = new Set(RELATION_TYPE_OPTIONS.map(o => o.value))
 
-/** 结合名分筛选项：value 为 MarriageKind，伴侣用 'partner' */
-export const UNION_KIND_OPTIONS = Object.freeze([
-  { value: MarriageKind.PRINCIPAL, label: '正室 / 原配' },
-  { value: MarriageKind.SUCCESSOR, label: '继室 / 后夫' },
-  { value: MarriageKind.CONCUBINE, label: '侧室' },
-  { value: MarriageKind.EQUAL, label: '平妻 / 平夫' },
-  { value: MarriageKind.UXORILOCAL, label: '入赘' },
-  { value: MarriageKind.COHABIT, label: '事实婚姻' },
-  { value: RelationType.PARTNER, label: '非婚伴侣' },
-])
-
 /** 出身筛选项 */
 export const ORIGIN_OPTIONS = Object.freeze([
-  { value: 'concubine', label: '庶出（侧室所生）' },
   { value: 'nonmarital', label: '非婚生（伴侣所生）' },
 ])
+
+const ORIGIN_VALUES = new Set(ORIGIN_OPTIONS.map(o => o.value))
 
 function asNumberOrNull(v) {
   if (v === '' || v == null) return null
@@ -76,8 +65,7 @@ function normalizeCriteria(criteria = {}) {
     relationTypes: Array.isArray(merged.relationTypes)
       ? [...new Set(merged.relationTypes)].filter(v => RELATION_FILTER_VALUES.has(v))
       : [],
-    unionKinds: Array.isArray(merged.unionKinds) ? [...new Set(merged.unionKinds)] : [],
-    origins: Array.isArray(merged.origins) ? [...new Set(merged.origins)] : [],
+    origins: Array.isArray(merged.origins) ? [...new Set(merged.origins)].filter(v => ORIGIN_VALUES.has(v)) : [],
     sortBy: ['name', 'birthYear', 'distance'].includes(merged.sortBy) ? merged.sortBy : 'name',
     sortOrder: merged.sortOrder === 'desc' ? 'desc' : 'asc',
   }
@@ -182,24 +170,7 @@ function getMemberRelationTypeSet(memberId, relationships) {
   return set
 }
 
-/** Map<memberId, Set<名分>>：成员参与的结合边名分（伴侣记为 'partner'） */
-function buildUnionKindMap(relationships) {
-  const map = new Map()
-  const add = (id, kind) => {
-    if (!kind) return
-    if (!map.has(id)) map.set(id, new Set())
-    map.get(id).add(kind)
-  }
-  for (const rel of relationships) {
-    if (!UNION_TYPES.has(rel.relationType)) continue
-    const kind = rel.relationType === RelationType.PARTNER ? RelationType.PARTNER : attrsOf(rel).kind
-    add(rel.memberId, kind)
-    add(rel.relatedId, kind)
-  }
-  return map
-}
-
-/** Map<childId, Set<'concubine'|'nonmarital'>>：由生父母之间的结合名分推出的出身 */
+/** Map<childId, Set<'nonmarital'>>：生父母之间为非婚伴侣时记为非婚生 */
 function buildOriginMap(relationships) {
   const unionByPair = new Map()
   for (const rel of relationships) {
@@ -215,13 +186,9 @@ function buildOriginMap(relationships) {
     if (other == null) continue
     if (ADOPTED_TYPES.has(rel.relationType)) continue
     const union = unionByPair.get(`${pc.parentId}|${other}`)
-    if (!union) continue
-    const origin = union.relationType === RelationType.PARTNER
-      ? 'nonmarital'
-      : (attrsOf(union).kind === MarriageKind.CONCUBINE ? 'concubine' : null)
-    if (!origin) continue
+    if (union?.relationType !== RelationType.PARTNER) continue
     if (!map.has(pc.childId)) map.set(pc.childId, new Set())
-    map.get(pc.childId).add(origin)
+    map.get(pc.childId).add('nonmarital')
   }
   return map
 }
@@ -261,9 +228,7 @@ export function runAdvancedMemberSearch({
   }
 
   const relationFilterEnabled = c.relationTypes.length > 0
-  const unionKindFilterEnabled = c.unionKinds.length > 0
   const originFilterEnabled = c.origins.length > 0
-  const unionKindMap = unionKindFilterEnabled ? buildUnionKindMap(relationships) : null
   const originMap = originFilterEnabled ? buildOriginMap(relationships) : null
   const yearFilterEnabled = c.birthYearStart != null || c.birthYearEnd != null
 
@@ -298,12 +263,6 @@ export function runAdvancedMemberSearch({
       const relationMatched = hasAny(relationTypeSet, c.relationTypes)
       checks.push(relationMatched)
       if (relationMatched) reasons.push('关系类型命中')
-    }
-
-    if (unionKindFilterEnabled) {
-      const matchedKind = hasAny(unionKindMap.get(member.id) ?? new Set(), c.unionKinds)
-      checks.push(matchedKind)
-      if (matchedKind) reasons.push('婚姻名分命中')
     }
 
     if (originFilterEnabled) {

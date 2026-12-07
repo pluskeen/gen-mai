@@ -93,12 +93,12 @@ const props = defineProps({
   kinshipEntry: { type: Object, default: null },
   isKinshipLoading: { type: Boolean, default: false },
   chrome: { type: String, default: "full" },
-  /** 是否展示敏感标签（庶出 / 非婚生）；分享页、导出默认不展示 */
+  /** 是否展示敏感标签（非婚生）；分享页、导出默认不展示 */
   showSensitiveTags: { type: Boolean, default: false },
 });
 const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
 
-/** 称谓标签（同父异母 / 侧室 …）；敏感标签按开关过滤 */
+/** 称谓标签（同父异母 / 二婚 …）；敏感标签按开关过滤 */
 const visibleTags = computed(() =>
   (props.kinshipEntry?.tags ?? []).filter((t) => !t.sensitive || props.showSensitiveTags),
 );

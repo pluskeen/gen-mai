@@ -23,8 +23,8 @@ const M = (id, name, gender, extra = {}) => ({
 });
 const ext = (id, name, gender) => M(id, name, gender, { isSpouseMember: true });
 const R = (id, memberId, relatedId, relationType, attrs = {}) => ({ id, memberId, relatedId, relationType, attrs });
-const union = (id, a, b, type, kind, oa, ob = 1) =>
-  R(id, a, b, type, { ...(kind ? { kind } : {}), orderBy: { [a]: oa, [b]: ob } });
+const union = (id, a, b, type, oa, ob = 1) =>
+  R(id, a, b, type, { orderBy: { [a]: oa, [b]: ob } });
 
 /** 建好族谱与对话框 composable；返回常用句柄 */
 function setup({ policy = "plural", members = [], relationships = [], anchorId, mode = "child" }) {
@@ -59,7 +59,7 @@ describe("快速添加子女", () => {
   it("只有一位配偶：另一方自动选中，写入 otherParentId", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: base.slice(0, 2),
-      relationships: [union("u1", "f", "w1", "spouse", "principal", 1)],
+      relationships: [union("u1", "f", "w1", "spouse", 1)],
       anchorId: "f",
     });
     expect(dialog.needSelectOtherParent.value).toBe(false);
@@ -77,8 +77,8 @@ describe("快速添加子女", () => {
     const { store, dialog, fill } = setup({
       members: base,
       relationships: [
-        union("u1", "f", "w1", "spouse", "principal", 1),
-        union("u2", "f", "w2", "spouse", "concubine", 2),
+        union("u1", "f", "w1", "spouse", 1),
+        union("u2", "f", "w2", "spouse", 2),
       ],
       anchorId: "f",
     });
@@ -95,8 +95,8 @@ describe("快速添加子女", () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: base,
       relationships: [
-        union("u1", "f", "w1", "spouse", "principal", 1),
-        union("u2", "f", "w2", "spouse", "concubine", 2),
+        union("u1", "f", "w1", "spouse", 1),
+        union("u2", "f", "w2", "spouse", 2),
       ],
       anchorId: "f",
     });
@@ -111,7 +111,7 @@ describe("快速添加子女", () => {
   it("另一方为族内成员：双方各有一条亲子边且互相指向", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("f", "张父", "male"), M("mo", "族内母", "female")],
-      relationships: [union("u1", "f", "mo", "spouse", "principal", 1)],
+      relationships: [union("u1", "f", "mo", "spouse", 1)],
       anchorId: "f",
     });
     fill({ childType: AddRole.DAUGHTER });
@@ -127,7 +127,7 @@ describe("快速添加子女", () => {
   it("养子：另一方的镜像边也是养子类型", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("f", "张父", "male"), M("mo", "族内母", "female")],
-      relationships: [union("u1", "f", "mo", "spouse", "principal", 1)],
+      relationships: [union("u1", "f", "mo", "spouse", 1)],
       anchorId: "f",
     });
     fill({ childType: AddRole.ADOPTED_SON });
@@ -142,7 +142,7 @@ describe("快速添加子女", () => {
   it("外来配偶作为锚点：边挂在其配偶名下并用 otherParentId 指回自己", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: base.slice(0, 2),
-      relationships: [union("u1", "f", "w1", "spouse", "principal", 1)],
+      relationships: [union("u1", "f", "w1", "spouse", 1)],
       anchorId: "w1",
     });
     fill({ childType: AddRole.SON });
@@ -168,33 +168,33 @@ describe("快速添加子女", () => {
   it("外来配偶只能添加子女/编辑配偶两种模式", () => {
     const { dialog } = setup({
       members: base.slice(0, 2),
-      relationships: [union("u1", "f", "w1", "spouse", "principal", 1)],
+      relationships: [union("u1", "f", "w1", "spouse", 1)],
       anchorId: "w1",
     });
     expect(dialog.visibleModes.value.map((m) => m.value)).toEqual(["child", "spouse"]);
   });
 
   describe("新建另一方", () => {
-    it("无配偶时新建侧室：先建外来配偶与婚姻（按所选名分），子女指向她", async () => {
+    it("无配偶时新建另一方：先建外来配偶与婚姻（只补婚序），子女指向她", async () => {
       const { store, dialog, fill, edgesOf } = setup({
         members: [M("f", "张父", "male")],
         relationships: [],
         anchorId: "f",
       });
-      fill({ otherParentId: NEW_PARENT, newParentName: " 田氏 ", newParentKind: "concubine" });
+      fill({ otherParentId: NEW_PARENT, newParentName: " 田氏 " });
       await dialog.handleSubmit();
       const other = store.members.find((m) => m.name === "田氏");
       const child = store.members.find((m) => m.name === "新人");
       expect(other).toMatchObject({ isSpouseMember: true, gender: Gender.FEMALE });
       const u = edgesOf((r) => r.relationType === "spouse")[0];
       expect([u.memberId, u.relatedId]).toEqual(["f", other.id]);
-      expect(u.attrs.kind).toBe("concubine");
+      expect(u.attrs).toEqual({ orderBy: { f: 1, [other.id]: 1 } });
       const edges = edgesOf((r) => r.relatedId === child.id);
       expect(edges).toHaveLength(1);
       expect(edges[0]).toMatchObject({ memberId: "f", attrs: { otherParentId: other.id } });
     });
 
-    it("新建非婚伴侣：结合为 partner，不带名分；锚点为女性时对方为男性", async () => {
+    it("新建非婚伴侣：结合为 partner；锚点为女性时对方为男性", async () => {
       const { store, dialog, fill, edgesOf } = setup({
         members: [M("mo", "族内母", "female")],
         relationships: [],
@@ -205,8 +205,7 @@ describe("快速添加子女", () => {
       await dialog.handleSubmit();
       const other = store.members.find((m) => m.name === "某男");
       expect(other.gender).toBe(Gender.MALE);
-      const u = edgesOf((r) => r.relationType === "partner")[0];
-      expect(u.attrs.kind).toBeUndefined();
+      expect(edgesOf((r) => r.relationType === "partner")).toHaveLength(1);
       const child = store.members.find((m) => m.name === "新人");
       expect(edgesOf((r) => r.relatedId === child.id)[0].attrs.otherParentId).toBe(other.id);
     });
@@ -223,7 +222,7 @@ describe("快速添加子女", () => {
       const opts = {
         policy: "monogamy",
         members: [M("f", "张父", "male"), ext("w1", "王氏", "female")],
-        relationships: [union("u1", "f", "w1", "spouse", "principal", 1)],
+        relationships: [union("u1", "f", "w1", "spouse", 1)],
         anchorId: "f",
       };
       let { store, dialog, fill } = setup(opts);
@@ -277,7 +276,7 @@ describe("快速添加父母", () => {
       members: [M("me", "我", "male"), M("f", "父", "male"), ext("old", "原配", "female")],
       relationships: [
         R("e1", "f", "me", RelationType.CHILD),
-        union("u1", "f", "old", "spouse", "principal", 1),
+        union("u1", "f", "old", "spouse", 1),
       ],
       anchorId: "me",
       mode: "parent",
@@ -297,7 +296,7 @@ describe("快速添加父母", () => {
       members: [M("me", "我", "male"), M("f", "父", "male"), ext("old", "原配", "female")],
       relationships: [
         R("e1", "f", "me", RelationType.CHILD),
-        union("u1", "f", "old", "spouse", "principal", 1),
+        union("u1", "f", "old", "spouse", 1),
       ],
       anchorId: "me",
       mode: "parent",
@@ -344,7 +343,7 @@ describe("快速添加兄弟姐妹", () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("me", "我", "male"), M("f", "父", "male"), M("mo", "母", "female")],
       relationships: [
-        union("u1", "f", "mo", "spouse", "principal", 1),
+        union("u1", "f", "mo", "spouse", 1),
         R("e1", "f", "me", RelationType.CHILD, { otherParentId: "mo" }),
         R("e2", "mo", "me", RelationType.CHILD, { otherParentId: "f" }),
       ],
@@ -368,30 +367,38 @@ describe("快速添加兄弟姐妹", () => {
 describe("快速添加配偶 / 伴侣", () => {
   const withWife = () => ({
     members: [M("h", "夫", "male"), ext("w1", "原配", "female")],
-    relationships: [union("u1", "h", "w1", "spouse", "principal", 1)],
+    relationships: [union("u1", "h", "w1", "spouse", 1)],
     anchorId: "h",
     mode: "spouse",
   });
 
-  it("多段婚姻并存制：允许在已有存续婚姻时再娶，并按所选名分记录", async () => {
+  it("多段婚姻并存制：允许在已有存续婚姻时再娶，按先后记为二婚", async () => {
     const { store, dialog, fill, edgesOf } = setup(withWife());
     expect(dialog.activeMarriageBlocked.value).toBe(false);
-    fill({ gender: Gender.FEMALE, marriageKind: "concubine" });
+    fill({ gender: Gender.FEMALE });
     await dialog.handleSubmit();
     const wife = store.members.find((m) => m.name === "新人");
     expect(wife.isSpouseMember).toBe(true);
     const edge = edgesOf((r) => r.relatedId === wife.id)[0];
     expect(edge.relationType).toBe(RelationType.SPOUSE);
-    expect(edge.attrs.kind).toBe("concubine");
-    expect(edge.attrs.orderBy.h).toBe(2);
+    expect(edge.attrs).toEqual({ orderBy: { h: 2, [wife.id]: 1 } });
+    expect(dialog.existingMarriages.value.map((m) => m.ordinalText)).toEqual(["一婚", "二婚"]);
   });
 
-  it("名分选「自动」：按婚序补默认名分（第二段为继室）", async () => {
-    const { store, dialog, fill, edgesOf } = setup(withWife());
-    fill({ gender: Gender.FEMALE });
-    await dialog.handleSubmit();
-    const wife = store.members.find((m) => m.name === "新人");
-    expect(edgesOf((r) => r.relatedId === wife.id)[0].attrs.kind).toBe("successor");
+  it("已离婚可选填离婚日期（公历 + 农历原文）；存续婚姻不写离婚日期", async () => {
+    const a = setup(withWife());
+    a.fill({ gender: Gender.FEMALE, marriageStatus: "divorced", divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七" });
+    await a.dialog.handleSubmit();
+    const ex = a.store.members.find((m) => m.name === "新人");
+    expect(a.edgesOf((r) => r.relatedId === ex.id)[0].attrs).toMatchObject({
+      divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七",
+    });
+
+    const b = setup(withWife());
+    b.fill({ gender: Gender.FEMALE, divorceDate: "1990-05-01" });
+    await b.dialog.handleSubmit();
+    const wife = b.store.members.find((m) => m.name === "新人");
+    expect("divorceDate" in b.edgesOf((r) => r.relatedId === wife.id)[0].attrs).toBe(false);
   });
 
   it("严格一夫一妻制：已有存续婚姻时拒绝新增存续婚姻", async () => {
@@ -409,7 +416,6 @@ describe("快速添加配偶 / 伴侣", () => {
     await a.dialog.handleSubmit();
     const partner = a.store.members.find((m) => m.name === "新人");
     expect(a.edgesOf((r) => r.relatedId === partner.id)[0].relationType).toBe(RelationType.PARTNER);
-    expect(a.edgesOf((r) => r.relatedId === partner.id)[0].attrs.kind).toBeUndefined();
 
     const b = setup({ ...withWife(), policy: "monogamy" });
     b.fill({ gender: Gender.FEMALE, marriageStatus: "divorced" });
@@ -423,8 +429,8 @@ describe("快速添加配偶 / 伴侣", () => {
       policy: "monogamy",
       members: [M("h", "夫", "male"), ext("w1", "前妻", "female"), ext("w2", "现妻", "female")],
       relationships: [
-        union("u1", "h", "w1", "divorced", "principal", 1),
-        union("u2", "h", "w2", "spouse", "successor", 2),
+        union("u1", "h", "w1", "divorced", 1),
+        union("u2", "h", "w2", "spouse", 2),
       ],
       anchorId: "h",
       mode: "spouse",
@@ -439,8 +445,8 @@ describe("快速添加配偶 / 伴侣", () => {
     const { dialog, store } = setup({
       members: [M("h", "夫", "male"), ext("w1", "前妻", "female"), ext("w2", "现妻", "female")],
       relationships: [
-        union("u1", "h", "w1", "divorced", "principal", 1),
-        union("u2", "h", "w2", "spouse", "successor", 2),
+        union("u1", "h", "w1", "divorced", 1),
+        union("u2", "h", "w2", "spouse", 2),
       ],
       anchorId: "h",
       mode: "spouse",
@@ -454,7 +460,7 @@ describe("快速添加配偶 / 伴侣", () => {
   it("伴侣不能切换婚姻状态", () => {
     const { dialog, store } = setup({
       members: [M("h", "夫", "male"), ext("p", "伴侣", "female")],
-      relationships: [union("u1", "h", "p", "partner", null, 1)],
+      relationships: [union("u1", "h", "p", "partner", 1)],
       anchorId: "h",
       mode: "spouse",
     });

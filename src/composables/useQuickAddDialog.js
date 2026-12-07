@@ -11,8 +11,7 @@ import { checkActiveMarriageAllowed, isMonogamy } from "../domain/marriageRules"
 import {
   findParentChildRelation,
   listUnionRelations,
-  marriageKindLabel,
-  marriageKindOptions,
+  marriageOrdinalText,
   partnerIdOf,
 } from "../domain/unionAttrs";
 import { useTreeListStore } from "../stores/treeListStore";
@@ -93,12 +92,12 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     birthDateLunar: "",
     deathDateLunar: "",
     marriageStatus: "active",
+    divorceDate: "",
+    divorceDateLunar: "",
     unionMode: UnionMode.MARRIAGE,
-    marriageKind: "auto",
     otherParentId: null,
     newParentName: "",
     newParentUnion: UnionMode.MARRIAGE,
-    newParentKind: "auto",
   });
 
   const rulesChild = { name: [{ required: true, message: "请输入姓名", trigger: "blur" }] };
@@ -167,6 +166,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   const existingMarriages = computed(() => {
     const anchor = getAnchorMember();
     if (!anchor) return [];
+    let marriageNum = 0;
     return listUnionRelations(anchor.id, treeStore.relationships, UNION_TYPES)
       .map((r) => {
         const spouseId = partnerIdOf(r, anchor.id);
@@ -184,7 +184,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
           spouseBirthDate: spouse?.birthDate ?? null,
           relationType: r.relationType,
           isPartner,
-          kindLabel: isPartner ? "" : marriageKindLabel(r, spouse?.gender),
+          ordinalText: isPartner ? "伴侣" : marriageOrdinalText(++marriageNum),
           statusText,
           isActive: ACTIVE_SPOUSE_TYPES.has(r.relationType),
         };
@@ -196,7 +196,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   const activeMarriageBlocked = computed(
     () => isMonogamy(marriagePolicy.value) && hasActiveMarriage.value,
   );
-  const spouseKindOptions = computed(() => marriageKindOptions(form.gender));
   const activeSpouseNames = computed(() =>
     existingMarriages.value
       .filter((m) => m.isActive)
@@ -209,7 +208,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   const newParentGender = computed(() =>
     getAnchorMember()?.gender === Gender.FEMALE ? Gender.MALE : Gender.FEMALE,
   );
-  const newParentKindOptions = computed(() => marriageKindOptions(newParentGender.value));
   const needSelectOtherParent = computed(() => otherParentOptions.value.length > 1);
 
   const contextInfo = computed(() => {
@@ -269,13 +267,13 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     form.siblingType = AddRole.YOUNGER_BROTHER;
     form.gender = anchor?.gender === Gender.MALE ? Gender.FEMALE : Gender.MALE;
     form.marriageStatus = "active";
+    form.divorceDate = "";
+    form.divorceDateLunar = "";
     form.unionMode = UnionMode.MARRIAGE;
-    form.marriageKind = "auto";
     form.otherParentId =
       otherParentOptions.value.length === 1 ? otherParentOptions.value[0].spouseId : null;
     form.newParentName = "";
     form.newParentUnion = UnionMode.MARRIAGE;
-    form.newParentKind = "auto";
 
     if (mode === "parent") {
       if (!alreadyHasFather.value) form.parentType = AddRole.FATHER;
@@ -468,7 +466,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       memberId: anchorId,
       relatedId: other.id,
       relationType: isPartner ? RelationType.PARTNER : RelationType.SPOUSE,
-      ...(!isPartner && form.newParentKind !== "auto" ? { attrs: { kind: form.newParentKind } } : {}),
     });
     return other.id;
   }
@@ -598,11 +595,16 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       : form.marriageStatus === "divorced"
         ? RelationType.DIVORCED
         : RelationType.SPOUSE;
+    const divorceAttrs = {};
+    if (relType === RelationType.DIVORCED) {
+      if (form.divorceDate) divorceAttrs.divorceDate = form.divorceDate;
+      if (form.divorceDateLunar) divorceAttrs.divorceDateLunar = form.divorceDateLunar;
+    }
     treeStore.addRelationship({
       memberId: anchorId,
       relatedId: spouse.id,
       relationType: relType,
-      ...(!isPartner && form.marriageKind !== "auto" ? { attrs: { kind: form.marriageKind } } : {}),
+      ...(Object.keys(divorceAttrs).length ? { attrs: divorceAttrs } : {}),
     });
     ElMessage.success(isPartner ? `已添加伴侣「${form.name}」` : `已添加配偶「${form.name}」`);
     close(false);
@@ -626,12 +628,10 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     hasActiveMarriage,
     activeMarriageBlocked,
     activeSpouseNames,
-    spouseKindOptions,
     marriagePolicy,
     otherParentOptions,
     needSelectOtherParent,
     isNewOtherParent,
-    newParentKindOptions,
     contextInfo,
     dialogTitle,
     toggleMarriageStatus,

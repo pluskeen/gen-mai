@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { MarriageKind, RelationType } from "../../src/config/relationTypes.js";
+import { RelationType } from "../../src/config/relationTypes.js";
 import {
   listUnionRelations,
+  marriageOrdinalText,
   nextUnionOrder,
   normalizeUnionData,
   withUnionDefaults,
 } from "../../src/domain/unionAttrs.js";
 
-const male = (id, extra = {}) => ({ id, name: `m${id}`, gender: "male", ...extra });
-const female = (id, extra = {}) => ({ id, name: `f${id}`, gender: "female", ...extra });
 const rel = (id, memberId, relatedId, relationType, attrs) => ({
   id, memberId, relatedId, relationType, ...(attrs ? { attrs } : {}),
 });
@@ -16,84 +15,78 @@ const byId = (rels) => new Map(rels.map((r) => [r.id, r]));
 
 describe("unionAttrs", () => {
   describe("normalizeUnionData", () => {
-    it("按数组顺序补婚序，名分按本族一方婚序推断", () => {
-      const members = [male(1), female(2, { isSpouseMember: true }), female(3, { isSpouseMember: true })];
+    it("按数组顺序补婚序", () => {
       const rels = [
         rel(11, 1, 2, RelationType.DIVORCED),
         rel(12, 1, 3, RelationType.SPOUSE),
       ];
 
-      const { relationships, changed } = normalizeUnionData(members, rels);
+      const { relationships, changed } = normalizeUnionData(rels);
       const m = byId(relationships);
 
       expect(changed).toBe(true);
       expect(m.get(12).relationType).toBe(RelationType.SPOUSE);
-      expect(m.get(11).attrs.orderBy).toEqual({ 1: 1, 2: 1 });
-      expect(m.get(12).attrs.orderBy).toEqual({ 1: 2, 3: 1 });
-      expect(m.get(11).attrs.kind).toBe(MarriageKind.PRINCIPAL);
-      expect(m.get(12).attrs.kind).toBe(MarriageKind.SUCCESSOR);
+      expect(m.get(11).attrs).toEqual({ orderBy: { 1: 1, 2: 1 } });
+      expect(m.get(12).attrs).toEqual({ orderBy: { 1: 2, 3: 1 } });
     });
 
-    it("外来配偶在前（memberId）时，名分仍以本族一方婚序为准", () => {
-      const members = [male(1), female(2, { isSpouseMember: true }), female(3, { isSpouseMember: true })];
+    it("保留已有婚序，只为缺失方续号", () => {
       const rels = [
-        rel(11, 2, 1, RelationType.DIVORCED),
-        rel(12, 3, 1, RelationType.SPOUSE),
-      ];
-
-      const m = byId(normalizeUnionData(members, rels).relationships);
-      expect(m.get(12).attrs.kind).toBe(MarriageKind.SUCCESSOR);
-    });
-
-    it("保留已有婚序与名分，只为缺失方续号", () => {
-      const members = [male(1), female(2, { isSpouseMember: true }), female(3, { isSpouseMember: true })];
-      const rels = [
-        rel(11, 1, 2, RelationType.SPOUSE, { orderBy: { 1: 2 }, kind: MarriageKind.CONCUBINE }),
+        rel(11, 1, 2, RelationType.SPOUSE, { orderBy: { 1: 2 } }),
         rel(12, 1, 3, RelationType.SPOUSE),
       ];
 
-      const m = byId(normalizeUnionData(members, rels).relationships);
-      expect(m.get(11).attrs).toEqual({ orderBy: { 1: 2, 2: 1 }, kind: MarriageKind.CONCUBINE });
+      const m = byId(normalizeUnionData(rels).relationships);
+      expect(m.get(11).attrs).toEqual({ orderBy: { 1: 2, 2: 1 } });
       expect(m.get(12).attrs.orderBy["1"]).toBe(3);
     });
 
-    it("不推断子女的另一方父母：未标注时保持缺省，等待确认", () => {
-      const members = [
-        male(1),
-        female(2, { isSpouseMember: true }),
-        female(3, { isSpouseMember: true }),
-        male(4),
+    it("清除已废弃的名分（kind）与出身标注（legitimacy），保留离婚日期", () => {
+      const rels = [
+        rel(11, 1, 2, RelationType.DIVORCED, {
+          orderBy: { 1: 1, 2: 1 }, kind: "principal", divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七",
+        }),
+        rel(13, 1, 4, RelationType.CHILD, { otherParentId: 2, legitimacy: "secondary" }),
       ];
+
+      const { relationships, changed } = normalizeUnionData(rels);
+      const m = byId(relationships);
+      expect(changed).toBe(true);
+      expect(m.get(11).attrs).toEqual({
+        orderBy: { 1: 1, 2: 1 }, divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七",
+      });
+      expect(m.get(13).attrs).toEqual({ otherParentId: 2 });
+    });
+
+    it("不推断子女的另一方父母：未标注时保持缺省，等待确认", () => {
       const rels = [
         rel(11, 1, 2, RelationType.SPOUSE),
         rel(12, 1, 3, RelationType.SPOUSE),
         rel(13, 1, 4, RelationType.CHILD),
       ];
 
-      const m = byId(normalizeUnionData(members, rels).relationships);
+      const m = byId(normalizeUnionData(rels).relationships);
       expect("otherParentId" in m.get(13).attrs).toBe(false);
     });
 
     it("已明确标注（含 null=不详）的 otherParentId 不被覆盖", () => {
-      const members = [male(1), female(2, { isSpouseMember: true }), male(4)];
       const rels = [
         rel(11, 1, 2, RelationType.SPOUSE),
         rel(13, 1, 4, RelationType.CHILD, { otherParentId: null }),
       ];
 
-      const m = byId(normalizeUnionData(members, rels).relationships);
+      const m = byId(normalizeUnionData(rels).relationships);
       expect(m.get(13).attrs.otherParentId).toBeNull();
     });
 
     it("幂等：二次归一化无变化且保持原对象引用", () => {
-      const members = [male(1), female(2, { isSpouseMember: true }), male(4)];
       const rels = [
         rel(11, 1, 2, RelationType.SPOUSE),
         rel(13, 1, 4, RelationType.CHILD),
       ];
 
-      const first = normalizeUnionData(members, rels).relationships;
-      const second = normalizeUnionData(members, first);
+      const first = normalizeUnionData(rels).relationships;
+      const second = normalizeUnionData(first);
 
       expect(second.changed).toBe(false);
       second.relationships.forEach((r, i) => expect(r).toBe(first[i]));
@@ -120,10 +113,17 @@ describe("unionAttrs", () => {
       expect(nextUnionOrder(9, rels)).toBe(1);
     });
 
-    it("withUnionDefaults 伴侣边只补婚序不补名分", () => {
-      const members = new Map([[1, male(1)], [2, female(2, { isSpouseMember: true })]]);
-      const next = withUnionDefaults(rel(11, 1, 2, RelationType.PARTNER), [], members);
+    it("withUnionDefaults 只为结合边补双方婚序", () => {
+      const next = withUnionDefaults(rel(11, 1, 2, RelationType.PARTNER), []);
       expect(next.attrs).toEqual({ orderBy: { 1: 1, 2: 1 } });
+      const child = rel(12, 1, 3, RelationType.CHILD);
+      expect(withUnionDefaults(child, []).attrs).toEqual({});
+    });
+
+    it("marriageOrdinalText 用中文数字记婚次", () => {
+      expect([1, 2, 3, 10, 12, 20, 21, 99].map(marriageOrdinalText)).toEqual([
+        "一婚", "二婚", "三婚", "十婚", "十二婚", "二十婚", "二十一婚", "九十九婚",
+      ]);
     });
   });
 });

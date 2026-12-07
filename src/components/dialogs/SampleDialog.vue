@@ -29,10 +29,10 @@
         </el-form-item>
         <el-form-item label="民间情形">
           <el-checkbox v-model="form.includeFolk" :disabled="!folkAllowed">
-            含多妻 / 侧室 / 非婚伴侣及其子女
+            含多段存续婚姻 / 非婚伴侣及其子女
           </el-checkbox>
           <div class="form-hint">
-            {{ folkAllowed ? '用于演示嫡庶、继亲等称谓与标签' : '当前族谱为严格一夫一妻制，不可用' }}
+            {{ folkAllowed ? '用于演示继亲、同父异母、非婚生等称谓与标签' : '当前族谱为严格一夫一妻制，不可用' }}
           </div>
         </el-form-item>
       </el-form>
@@ -63,7 +63,7 @@ const MIN_TARGET_COUNT = 6
 const MAX_TARGET_COUNT = 300
 const form = reactive({ generations: 3, targetCount: 12, includeFolk: false })
 
-// 民间情形（多妻、侧室、非婚伴侣）与严格一夫一妻制冲突，仅在允许多段婚姻的族谱里可选
+// 民间情形（多段存续婚姻、非婚伴侣）与严格一夫一妻制冲突，仅在允许多段婚姻的族谱里可选
 const treeListStore = useTreeListStore()
 const folkAllowed = computed(() => treeListStore.activeMarriagePolicy !== MarriagePolicy.MONOGAMY)
 

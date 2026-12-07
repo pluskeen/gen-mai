@@ -27,23 +27,33 @@ describe("buildSampleData（示例族谱生成）", () => {
     }
   });
 
-  it("不开民间情形：没有侧室与非婚伴侣；所有关系引用的成员都存在", () => {
+  /** 同一人名下第二段及以后的存续婚姻（民间情形「另娶一房」） */
+  const extraActiveSpouses = (rels) => {
+    const seen = new Set();
+    return rels.filter(r => {
+      if (r.relationType !== RelationType.SPOUSE) return false;
+      if (!seen.has(r.memberId)) { seen.add(r.memberId); return false; }
+      return true;
+    });
+  };
+
+  it("不开民间情形：没有多段存续婚姻与非婚伴侣；所有关系引用的成员都存在", () => {
     for (const { members, rels } of run({}, 20)) {
       const ids = new Set(members.map(m => m.id));
       expect(rels.some(r => r.relationType === RelationType.PARTNER)).toBe(false);
-      expect(rels.some(r => r.attrs?.kind === "concubine")).toBe(false);
+      expect(extraActiveSpouses(rels)).toHaveLength(0);
       expect(rels.every(r => ids.has(r.memberId) && ids.has(r.relatedId))).toBe(true);
     }
   });
 
-  it("开启民间情形：出现侧室与非婚伴侣，且其子女的另一方正确指向她", () => {
-    let concubines = 0;
+  it("开启民间情形：出现另娶一房与非婚伴侣，不写名分，且其子女的另一方正确指向她", () => {
+    let extraWives = 0;
     let partners = 0;
-    for (const { members, rels } of run({ includeFolk: true }, 40)) {
-      for (const r of rels) {
-        const isFolk = r.attrs?.kind === "concubine" || r.relationType === RelationType.PARTNER;
-        if (!isFolk) continue;
-        if (r.relationType === RelationType.PARTNER) partners++; else concubines++;
+    for (const { rels } of run({ includeFolk: true }, 40)) {
+      const folk = [...extraActiveSpouses(rels), ...rels.filter(r => r.relationType === RelationType.PARTNER)];
+      for (const r of folk) {
+        if (r.relationType === RelationType.PARTNER) partners++; else extraWives++;
+        expect(r.attrs?.kind).toBeUndefined();
         // 该父亲与此外来女子至少应有一个孩子指向她
         const pointed = rels.some(e => {
           if (!CHILD_TYPES.has(e.relationType)) return false;
@@ -55,14 +65,14 @@ describe("buildSampleData（示例族谱生成）", () => {
         if (hasKids) expect(pointed).toBe(true);
       }
       // 归一化不会改写已显式给出的 otherParentId
-      const { relationships } = normalizeUnionData(members, rels);
+      const { relationships } = normalizeUnionData(rels);
       rels.forEach((r, i) => {
         if (CHILD_TYPES.has(r.relationType)) {
           expect(relationships[i].attrs.otherParentId).toBe(r.attrs.otherParentId);
         }
       });
     }
-    expect(concubines).toBeGreaterThan(0);
+    expect(extraWives).toBeGreaterThan(0);
     expect(partners).toBeGreaterThan(0);
   });
 });

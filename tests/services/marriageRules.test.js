@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MarriagePolicy, RelationType } from '../../src/config/relationTypes.js'
 import { activeMarriagesOf, checkActiveMarriageAllowed, isMonogamy } from '../../src/domain/marriageRules.js'
-import { marriageKindLabel, marriageKindOptions } from '../../src/domain/unionAttrs.js'
 
 const rels = [
   { id: 1, memberId: 'h', relatedId: 'w1', relationType: RelationType.SPOUSE },
@@ -34,16 +33,5 @@ describe('marriageRules', () => {
     expect(isMonogamy('plural')).toBe(false)
     expect(isMonogamy('xxx')).toBe(false)
     expect(isMonogamy(null)).toBe(false)
-  })
-
-  it('名分文案按配偶性别区分，伴侣固定为「伴侣」', () => {
-    const spouse = { relationType: RelationType.SPOUSE, attrs: { kind: 'principal' } }
-    expect(marriageKindLabel(spouse, 'female')).toBe('正室')
-    expect(marriageKindLabel(spouse, 'male')).toBe('原配')
-    expect(marriageKindLabel({ relationType: RelationType.PARTNER, attrs: {} }, 'female')).toBe('伴侣')
-    expect(marriageKindLabel({ relationType: RelationType.SPOUSE, attrs: {} }, 'female')).toBe('')
-    const opts = marriageKindOptions('female')
-    expect(opts.map(o => o.value)).toContain('concubine')
-    expect(opts.find(o => o.value === 'successor').label).toBe('继室')
   })
 })

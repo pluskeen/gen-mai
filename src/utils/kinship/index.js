@@ -117,7 +117,7 @@ export function calcTitle(baseId, targetId, context, mode = "default") {
 }
 
 // ─────────────────────────────────────────────
-// 内部：称谓标签（名分 / 同父异母 / 出身）
+// 内部：称谓标签（婚序 / 同父异母 / 出身）
 // ─────────────────────────────────────────────
 
 function _collectTags(baseId, targetId, internalPath, indexes) {

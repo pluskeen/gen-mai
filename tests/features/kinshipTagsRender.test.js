@@ -17,7 +17,7 @@ const entry = {
   title: "弟弟",
   tags: [
     { text: "同父异母", sensitive: false },
-    { text: "庶出", sensitive: true },
+    { text: "二婚", sensitive: false },
     { text: "非婚生", sensitive: true },
   ],
 };
@@ -28,22 +28,21 @@ async function render(props) {
 }
 
 describe("卡片称谓标签", () => {
-  it("默认不展示庶出 / 非婚生等敏感标签，只展示普通标签", async () => {
+  it("默认不展示非婚生等敏感标签，只展示普通标签", async () => {
     const html = await render({});
     expect(html).toContain("同父异母");
-    expect(html).not.toContain("庶出");
+    expect(html).toContain("二婚");
     expect(html).not.toContain("非婚生");
   });
 
   it("编辑页开启后展示敏感标签，并带 ft-tag-sensitive 标记供导出时剔除", async () => {
     const html = await render({ showSensitiveTags: true });
-    expect(html).toContain("庶出");
     expect(html).toContain("非婚生");
-    expect(html.match(/ft-tag-sensitive/g)).toHaveLength(2);
+    expect(html.match(/ft-tag-sensitive/g)).toHaveLength(1);
   });
 
   it("没有任何可见标签时不渲染标签行", async () => {
-    const html = await render({ kinshipEntry: { title: "哥哥", tags: [{ text: "庶出", sensitive: true }] } });
+    const html = await render({ kinshipEntry: { title: "哥哥", tags: [{ text: "非婚生", sensitive: true }] } });
     expect(html).not.toContain("ft-kinship-tags");
   });
 

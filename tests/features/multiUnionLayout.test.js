@@ -6,7 +6,7 @@ import { buildFamilyTreeLayout } from "../../src/diagram/layouts/familyTreeLayou
 
 const M = (id, name, gender, extra = {}) => ({ id, name, gender, ...extra });
 
-/** 张父：正室王氏(离)、继室李氏、伴侣赵姑；子女分属不同对象 */
+/** 张父：一婚王氏(离)、二婚李氏、伴侣赵姑；子女分属不同对象 */
 function scenario() {
   const members = [
     M("f", "张父", "male"),
@@ -20,8 +20,8 @@ function scenario() {
   ];
   const rel = (id, memberId, relatedId, relationType, attrs = {}) => ({ id, memberId, relatedId, relationType, attrs });
   const relationships = [
-    rel(1, "f", "w1", "divorced", { kind: "principal", orderBy: { f: 1, w1: 1 } }),
-    rel(2, "f", "w2", "spouse", { kind: "successor", orderBy: { f: 2, w2: 1 } }),
+    rel(1, "f", "w1", "divorced", { orderBy: { f: 1, w1: 1 } }),
+    rel(2, "f", "w2", "spouse", { orderBy: { f: 2, w2: 1 } }),
     rel(3, "f", "p1", "partner", { orderBy: { f: 3, p1: 1 } }),
     // 故意打乱顺序：丙(赵姑) 在前，甲(王氏)、乙(李氏) 在后，丁另一方不详
     rel(4, "f", "c3", "child", { otherParentId: "p1" }),
@@ -49,26 +49,26 @@ describe("多段婚姻 / 伴侣布局", () => {
     expect(root.cardCenters).toHaveLength(4);
   });
 
-  it("角标：名分·婚次·离；伴侣单独标注且不占婚次", () => {
+  it("角标：一婚 / 二婚，离婚加「·离」；伴侣单独标注且不占婚次", () => {
     const { units } = layout();
     const root = units.find((u) => u.id === "f");
     const badge = Object.fromEntries(root.cards.map((c) => [c.id, c.spouseBadge]));
     expect(badge.f).toBe("");
-    expect(badge.w1).toBe("正室·1婚·离");
-    expect(badge.w2).toBe("继室·2婚");
+    expect(badge.w1).toBe("一婚·离");
+    expect(badge.w2).toBe("二婚");
     expect(badge.p1).toBe("伴侣");
     expect(root.cards.find((c) => c.id === "p1").isPartner).toBe(true);
   });
 
-  it("单段默认名分不显示角标；单段非默认名分显示名分", () => {
+  it("单段存续婚姻不显示角标；单段已离婚显示「一婚·离」", () => {
     const members = [M("h", "夫", "male"), M("w", "妻", "female", { isSpouseMember: true })];
-    const mk = (kind) => [
-      { id: 1, memberId: "h", relatedId: "w", relationType: "spouse", attrs: { kind, orderBy: { h: 1, w: 1 } } },
+    const mk = (relationType) => [
+      { id: 1, memberId: "h", relatedId: "w", relationType, attrs: { orderBy: { h: 1, w: 1 } } },
     ];
-    const plain = buildFamilyTreeLayout({ members, relationships: mk("principal") })[0];
+    const plain = buildFamilyTreeLayout({ members, relationships: mk("spouse") })[0];
     expect(plain.cards[1].spouseBadge).toBe("");
-    const concubine = buildFamilyTreeLayout({ members, relationships: mk("concubine") })[0];
-    expect(concubine.cards[1].spouseBadge).toBe("侧室");
+    const divorced = buildFamilyTreeLayout({ members, relationships: mk("divorced") })[0];
+    expect(divorced.cards[1].spouseBadge).toBe("一婚·离");
   });
 
   it("子女按所属夫妻分组排序：王氏 → 李氏 → 赵姑 → 不详", () => {
@@ -150,8 +150,8 @@ describe("一妻多夫布局", () => {
   const relationships = [
     rel(1, "ff", "h1", "child", { otherParentId: null }),
     rel(2, "ff", "h2", "child", { otherParentId: null }),
-    rel(3, "h1", "w", "spouse", { kind: "principal", orderBy: { h1: 1, w: 1 } }),
-    rel(4, "h2", "w", "spouse", { kind: "successor", orderBy: { h2: 1, w: 2 } }),
+    rel(3, "h1", "w", "spouse", { orderBy: { h1: 1, w: 1 } }),
+    rel(4, "h2", "w", "spouse", { orderBy: { h2: 1, w: 2 } }),
     rel(5, "h1", "k1", "child", { otherParentId: "w" }),
     rel(6, "h2", "k2", "child", { otherParentId: "w" }),
   ];

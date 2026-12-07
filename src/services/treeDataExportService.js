@@ -4,7 +4,7 @@
  * 导出：{ exportedAt, trees: [{ id, name, dateCalendar, marriagePolicy, kinshipMode, members, relationships }] }
  * 导入冲突策略：skip | overwrite | duplicate（由调用方决策）。
  * members 可含 birthDateLunar / deathDateLunar（农历原文兜底，本地/导出保留）。
- * relationships 可含 attrs（婚序、名分、另一方父母、长幼）。
+ * relationships 可含 attrs（婚序、离婚日期、另一方父母、长幼）。
  * 关系类型不在当前支持列表中的文件（旧版本导出）整体拒绝导入。
  */
 import { normalizeMarriagePolicy, RELATION_TYPES } from '../config/relationTypes'

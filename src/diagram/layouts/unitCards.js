@@ -1,12 +1,10 @@
 import {
   ADOPTED_TYPES,
   Gender,
-  MarriageKind,
-  MARRIAGE_KIND_LABEL,
   RelationType,
   UNION_TYPES,
 } from "../../config/relationTypes";
-import { attrsOf, parentChildOf } from "../../domain/unionAttrs";
+import { attrsOf, marriageOrdinalText, parentChildOf } from "../../domain/unionAttrs";
 
 /** 水墨色板：浅纸底 + 性别强调色（侧边条 / 头像） */
 const COLOR = {
@@ -49,30 +47,18 @@ const COLOR = {
 
 const CINNABAR = "#a63d32";
 
-/** 按婚序推断的默认名分：第一段为原配/正室，其后为继室/后夫 */
-function defaultKindFor(marriageNum) {
-  return marriageNum <= 1 ? MarriageKind.PRINCIPAL : MarriageKind.SUCCESSOR;
-}
-
 /**
  * 配偶角标：
  *   伴侣            -> 「伴侣」
- *   多段婚姻 / 非默认名分 -> 「名分·n婚·离」（名分按配偶性别取词）
- *   单段默认名分        -> 空；单段已离婚 -> 「1婚·离」
+ *   多段婚姻        -> 「一婚 / 二婚…」，已离婚加「·离」
+ *   单段婚姻        -> 空；单段已离婚 -> 「一婚·离」
  */
-function spouseBadge({ relType, kind, marriageNum, totalMarriages, gender }) {
+function spouseBadge({ relType, marriageNum, totalMarriages }) {
   if (!relType) return "";
   if (relType === RelationType.PARTNER) return "伴侣";
   const divorced = relType === RelationType.DIVORCED;
-  const showKind = !!kind && (totalMarriages > 1 || kind !== defaultKindFor(marriageNum));
-  const kindText = showKind
-    ? MARRIAGE_KIND_LABEL[kind]?.[gender === Gender.MALE ? "male" : "female"] ?? ""
-    : "";
-  const parts = [];
-  if (kindText) parts.push(kindText);
-  if (totalMarriages > 1 || divorced) parts.push(`${marriageNum}婚`);
-  if (divorced) parts.push("离");
-  return parts.join("·");
+  if (totalMarriages <= 1 && !divorced) return "";
+  return divorced ? `${marriageOrdinalText(marriageNum)}·离` : marriageOrdinalText(marriageNum);
 }
 
 function makeCard(member, cardIndex, adoptedIds, currentMemberId, entry, marriageNum, totalMarriages) {
@@ -103,10 +89,8 @@ function makeCard(member, cardIndex, adoptedIds, currentMemberId, entry, marriag
     isAdopted: adoptedIds.has(member.id),
     spouseBadge: spouseBadge({
       relType,
-      kind: entry.kind,
       marriageNum,
       totalMarriages,
-      gender: member.gender,
     }),
     fill: scheme.fill,
     stroke: isCurrent ? CINNABAR : scheme.stroke,

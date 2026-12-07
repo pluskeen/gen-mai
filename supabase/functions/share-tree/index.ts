@@ -103,9 +103,8 @@ function toShareMember(row: any, hiddenFields: string[], birthRankMap: Map<strin
   };
 }
 
-function toShareRelationship(row: any, hiddenFields: string[]) {
+function toShareRelationship(row: any) {
   const attrs = row.attrs && typeof row.attrs === "object" ? { ...row.attrs } : {};
-  if (hiddenFields.includes("birthStatus")) delete attrs.legitimacy;
   return {
     id: row.id,
     memberId: row.member_id,
@@ -227,7 +226,7 @@ Deno.serve(async (req) => {
       marriagePolicy: tree.marriage_policy === "monogamy" ? "monogamy" : "plural",
       hiddenFields,
       members: memberRows.map((row) => toShareMember(row, hiddenFields, birthRankMap)),
-      relationships: (relationshipsRes.data ?? []).map((row) => toShareRelationship(row, hiddenFields)),
+      relationships: (relationshipsRes.data ?? []).map((row) => toShareRelationship(row)),
     });
   } catch (err) {
     return errorResponse(500, "INTERNAL_ERROR", err?.message ?? "Unknown error");

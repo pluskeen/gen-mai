@@ -79,7 +79,7 @@
             v-for="m in otherParentOptions"
             :key="m.spouseId"
             :value="m.spouseId"
-            :label="`${m.spouseName}（${m.kindLabel ? m.kindLabel + '·' : ''}${m.statusText}）`"
+            :label="`${m.spouseName}（${m.statusText}）`"
           />
           <el-option
             v-if="!anchorMember?.isSpouseMember"
@@ -102,12 +102,6 @@
             <el-radio-button value="marriage">婚姻</el-radio-button>
             <el-radio-button value="partner">非婚伴侣</el-radio-button>
           </el-radio-group>
-        </el-form-item>
-        <el-form-item v-if="form.newParentUnion === 'marriage'" label="名分">
-          <el-select v-model="form.newParentKind" style="width:100%">
-            <el-option value="auto" label="自动（按婚序）" />
-            <el-option v-for="o in newParentKindOptions" :key="o.value" :value="o.value" :label="o.label" />
-          </el-select>
         </el-form-item>
       </template>
     </el-form>
@@ -193,13 +187,12 @@
       <div v-if="existingMarriages.length" class="qa-marriages">
         <div class="qa-marriages-header">已有婚姻 / 伴侣记录</div>
         <div
-          v-for="(m, idx) in existingMarriages"
+          v-for="m in existingMarriages"
           :key="m.id"
           class="qa-marriage-row"
         >
-          <span class="qa-marriage-num">第 {{ idx + 1 }} 段</span>
+          <span class="qa-marriage-num">{{ m.ordinalText }}</span>
           <span class="qa-marriage-name">{{ m.spouseName }}</span>
-          <el-tag v-if="m.kindLabel" size="small" effect="plain" class="qa-marriage-kind">{{ m.kindLabel }}</el-tag>
           <span v-if="m.spouseBirthDate" class="qa-marriage-birth">{{ m.spouseBirthDate }}</span>
           <span v-else class="qa-marriage-birth"></span>
           <span v-if="m.isPartner" class="qa-marriage-status qa-marriage-status--partner qa-marriage-status--static">非婚伴侣</span>
@@ -245,22 +238,14 @@
           </el-radio-group>
         </el-form-item>
         <template v-if="form.unionMode === 'marriage'">
-          <el-form-item label="名分">
-            <el-select v-model="form.marriageKind" style="width:100%">
-              <el-option value="auto" label="自动（第一段为原配/正室，其后为继室/后夫）" />
-              <el-option
-                v-for="o in spouseKindOptions"
-                :key="o.value"
-                :value="o.value"
-                :label="o.label"
-              />
-            </el-select>
-          </el-form-item>
           <el-form-item label="婚姻状态" prop="marriageStatus">
             <el-radio-group v-model="form.marriageStatus">
               <el-radio-button value="active">婚姻存续</el-radio-button>
               <el-radio-button value="divorced">已离婚</el-radio-button>
             </el-radio-group>
+          </el-form-item>
+          <el-form-item v-if="form.marriageStatus === 'divorced'" label="离婚日期">
+            <CalendarDateField v-model="form.divorceDate" v-model:lunar-text="form.divorceDateLunar" :default-calendar="dateCalendar" placeholder="选填" />
           </el-form-item>
         </template>
         <div v-else class="qa-block-tip qa-block-tip--info">
@@ -322,11 +307,9 @@ const {
   existingMarriages,
   activeMarriageBlocked,
   activeSpouseNames,
-  spouseKindOptions,
   otherParentOptions,
   needSelectOtherParent,
   isNewOtherParent,
-  newParentKindOptions,
   contextInfo,
   dialogTitle,
   toggleMarriageStatus,
@@ -461,7 +444,6 @@ const {
 }
 .qa-marriage-status--static { cursor: default; }
 .qa-marriage-status--static:hover { opacity: 1; box-shadow: none; }
-.qa-marriage-kind { flex-shrink: 0; }
 .qa-block-tip--info {
   color: #5b6b78;
   background: rgba(92,122,140,0.08);

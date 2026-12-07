@@ -190,7 +190,6 @@ export function buildParentLinksByChild(relationships) {
       adopted: ADOPTED_TYPES.has(r.relationType),
       hasOther: 'otherParentId' in attrs,
       otherParentId: attrs.otherParentId ?? null,
-      legitimacy: attrs.legitimacy ?? null,
     })
   }
   return map

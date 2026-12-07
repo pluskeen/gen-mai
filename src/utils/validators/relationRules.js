@@ -115,7 +115,7 @@ export function checkRelationRules(ctx, members, relationships) {
         relatedMemberId: pc.parentId,
         relationId: r.id,
         message: `「${memberName(pc.parentId)}」有多段婚姻/伴侣，「${memberName(pc.childId)}」属于哪一段尚未确认`,
-        detail: '未确认另一方父/母时，亲属称谓（如嫡母、庶母、同母/异母）无法准确推导。',
+        detail: '未确认另一方父/母时，亲属称谓（如继母、继父、同父异母）无法准确推导。',
         suggestion: '请在「子女归属」中为该子女选择另一方，或标记为不详。',
       })
     }

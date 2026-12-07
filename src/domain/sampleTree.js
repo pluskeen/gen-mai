@@ -228,7 +228,7 @@ export function buildSampleData(generations, targetCount, { includeFolk = false 
             }
           } else {
             nextPairs.push({ fatherId: childId, motherId: wifeId, fatherBirth: childBirth, fatherSurname })
-            // 民间情形：纳侧室 / 另有非婚伴侣，各自再有一房子女（嫡庶、非婚生）
+            // 民间情形：另娶一房（多段存续婚姻）/ 另有非婚伴侣，各自再有一房子女（继母、同父异母、非婚生）
             if (includeFolk && Math.random() < 0.22) {
               const folkBirth = childBirth + randInt(-2, 6)
               const folkId = makeMember(Gender.FEMALE, gen, folkBirth, {
@@ -236,12 +236,7 @@ export function buildSampleData(generations, targetCount, { includeFolk = false 
                 isSpouseMember: true,
               })
               const asPartner = Math.random() < 0.35
-              addRel(
-                childId,
-                folkId,
-                asPartner ? RelationType.PARTNER : RelationType.SPOUSE,
-                asPartner ? undefined : { kind: 'concubine' },
-              )
+              addRel(childId, folkId, asPartner ? RelationType.PARTNER : RelationType.SPOUSE)
               nextPairs.push({ fatherId: childId, motherId: folkId, fatherBirth: childBirth, fatherSurname })
             }
           }

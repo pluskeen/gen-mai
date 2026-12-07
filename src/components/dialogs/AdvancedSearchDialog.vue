@@ -97,31 +97,12 @@
           </el-select>
         </el-form-item>
 
-        <el-form-item label="婚姻名分">
-          <el-select
-            v-model="criteria.unionKinds"
-            multiple
-            collapse-tags
-            collapse-tags-tooltip
-            clearable
-            placeholder="正室 / 继室 / 侧室 / 平妻 / 入赘 / 伴侣…"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="item in unionKindOptions"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
-
         <el-form-item label="出身">
           <el-select
             v-model="criteria.origins"
             multiple
             clearable
-            placeholder="庶出 / 非婚生"
+            placeholder="非婚生"
             style="width: 100%"
           >
             <el-option
@@ -245,7 +226,6 @@ import {
     DEFAULT_ADVANCED_SEARCH_CRITERIA,
     ORIGIN_OPTIONS,
     RELATION_TYPE_OPTIONS,
-    UNION_KIND_OPTIONS,
     runAdvancedMemberSearch,
     summarizeCriteria,
 } from '../../utils/advancedSearch'
@@ -265,7 +245,6 @@ const emit = defineEmits(['update:modelValue', 'locate-member'])
 
 const criteria = reactive({ ...DEFAULT_ADVANCED_SEARCH_CRITERIA })
 const relationTypeOptions = RELATION_TYPE_OPTIONS
-const unionKindOptions = UNION_KIND_OPTIONS
 const originOptions = ORIGIN_OPTIONS
 const selectedRows = ref([])
 const templateName = ref('')

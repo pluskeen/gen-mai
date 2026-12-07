@@ -125,7 +125,7 @@ CREATE TABLE public.relationships (
     UNIQUE (tree_id, member_id, related_id, relation_type) DEFERRABLE INITIALLY DEFERRED
 );
 
-COMMENT ON COLUMN public.relationships.attrs IS '关系附加属性：婚姻边存名分/婚序，亲子边存另一方父母/婚生性，兄弟姐妹边存长者 elderId';
+COMMENT ON COLUMN public.relationships.attrs IS '关系附加属性：婚姻边存婚序 orderBy、离婚日期 divorceDate / divorceDateLunar，亲子边存另一方父母 otherParentId，兄弟姐妹边存长者 elderId';
 
 CREATE INDEX relationships_user_id_idx ON public.relationships (user_id);
 

@@ -29,7 +29,7 @@
           <el-radio-button value="monogamy">仅一段存续</el-radio-button>
         </el-radio-group>
         <p class="ts-hint">
-          「多段并存」允许同一人同时有多段存续婚姻（多妻、多夫、平妻等）；
+          「多段并存」允许同一人同时有多段存续婚姻（多妻、多夫等）；
           「仅一段存续」按现行法律限制，新增婚姻前须先将旧婚姻标为离婚。
         </p>
       </el-form-item>

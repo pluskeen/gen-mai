@@ -27,39 +27,6 @@ export const RelationType = Object.freeze({
 /** 全部合法关系类型（导入校验、数据库约束与此一致） */
 export const RELATION_TYPES = new Set(Object.values(RelationType))
 
-// ── 婚姻名分（婚姻边 attrs.kind）────────────────────────────
-export const MarriageKind = Object.freeze({
-  PRINCIPAL:  'principal',   // 正室 / 原配
-  SUCCESSOR:  'successor',   // 继室 / 后夫（前一段婚姻结束后续娶续嫁）
-  CONCUBINE:  'concubine',   // 侧室 / 妾
-  EQUAL:      'equal',       // 平妻
-  UXORILOCAL: 'uxorilocal',  // 入赘
-  COHABIT:    'cohabit',     // 事实婚姻（未登记 / 未行礼）
-})
-
-// ── 子女出身标注（亲子边 attrs.legitimacy，缺省 = 按双方结合关系自动判定）──
-export const Legitimacy = Object.freeze({
-  LEGITIMATE:   'legitimate',    // 婚生（不显示出身标签）
-  SECONDARY:    'secondary',     // 庶出
-  ILLEGITIMATE: 'illegitimate',  // 非婚生
-})
-
-export const LEGITIMACY_LABEL = Object.freeze({
-  [Legitimacy.LEGITIMATE]:   '婚生',
-  [Legitimacy.SECONDARY]:    '庶出',
-  [Legitimacy.ILLEGITIMATE]: '非婚生',
-})
-
-/** 名分 -> 展示文案，按配偶一方性别区分 */
-export const MARRIAGE_KIND_LABEL = Object.freeze({
-  [MarriageKind.PRINCIPAL]:  { female: '正室', male: '原配' },
-  [MarriageKind.SUCCESSOR]:  { female: '继室', male: '后夫' },
-  [MarriageKind.CONCUBINE]:  { female: '侧室', male: '侧室' },
-  [MarriageKind.EQUAL]:      { female: '平妻', male: '平夫' },
-  [MarriageKind.UXORILOCAL]: { female: '入赘', male: '入赘' },
-  [MarriageKind.COHABIT]:    { female: '事实婚姻', male: '事实婚姻' },
-})
-
 // ── 族谱婚姻制度（trees.marriage_policy）────────────────────
 export const MarriagePolicy = Object.freeze({
   PLURAL:   'plural',    // 允许多段婚姻并存

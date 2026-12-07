@@ -11,8 +11,8 @@
  *
  * PathObject 格式（供 resultCorrector 消费）：
  * {
- *   _titleOverride:       string[]|null, // 直接给定的称谓（嫡母/庶母/继母/继父/继祖父/庶祖母/庶子/继子/伴侣等），跳过 relationship.js
- *   _tags:                {text, sensitive}[], // 附加标签（名分、同夫等），由 index.js 汇总到 UIResult.tags
+ *   _titleOverride:       string[]|null, // 直接给定的称谓（继母/继父/继祖父/继祖母/继子/继女/伴侣等），跳过 relationship.js
+ *   _tags:                {text, sensitive}[], // 附加标签（婚序、同夫等），由 index.js 汇总到 UIResult.tags
  *   pathType:             string,        // 'self'|'spouse'|'child'|'descendant'|'parent'|'ancestor'|
  *                                        //   'sibling'|'peer-of-anchor'|'descendant-of-anchor'|
  *                                        //   'in-law'|'ex-in-law'
@@ -38,7 +38,7 @@
  */
 
 import { ACTIVE_SPOUSE_TYPES } from '../../config/relationTypes.js'
-import { attrsOf, unionOrderOf } from '../../domain/unionAttrs.js'
+import { marriageOrdinalText, unionOrderOf } from '../../domain/unionAttrs.js'
 import { getFatherId, getMotherId } from './anchorFinder.js'
 import {
   classifyStepGrandparent,
@@ -47,7 +47,6 @@ import {
   parentLinkOf,
   stepChildTitle,
   tag,
-  unionKindTagText,
 } from './stepFamily.js'
 
 // ─────────────────────────────────────────────
@@ -85,7 +84,7 @@ function makePath(pathType, relationshipText, upCount, extra = {}) {
     _subjectBirthDate:    extra._subjectBirthDate     ?? null,
     _refBirthDate:        extra._refBirthDate         ?? null,
     _altRelationshipText: extra._altRelationshipText  ?? null,
-    // 继亲/庶出等传统称谓：非空时直接取代 relationship.js 的结果
+    // 继亲等传统称谓：非空时直接取代 relationship.js 的结果
     _titleOverride:       extra._titleOverride        ?? null,
     _tags:                extra._tags                 ?? [],
   }
@@ -166,7 +165,7 @@ function bloodBFS(startId, baseId, prefix, indexes, skipStartSpouses = false, do
       // spouseRelText：专门用于配偶路径，不带排行（如'哥哥'而非'大哥'）
       // 基准人的直接父母（主线）：其另一位配偶不是基准人的生身父/母时，按继亲称谓处理
       const isDirectParent = prefix === '' && nodeType === 'up' && upCount === 1 && downCount === 0
-      // 基准人的祖辈（主线）：同理，非亲生祖父/祖母的另一位配偶按庶/继/嫡祖辈称谓处理
+      // 基准人的祖辈（主线）：同理，非亲生祖父/祖母的另一位配偶按继祖辈称谓处理
       const isGrandparent = prefix === '' && nodeType === 'up' && upCount === 2 && downCount === 0 && viaChildId != null
       const paternalGrand = (spouseRelText ?? '').startsWith('爸爸')
       for (const sp of (spousesByMemberId.get(id) ?? [])) {
@@ -647,7 +646,7 @@ function walkOwnChildren(baseId, indexes, result) {
 }
 
 /**
- * 主线成员：配偶名下、另一方是配偶的子女（例如一妻多夫、再嫁带来的子女）称为继子女/庶子女。
+ * 主线成员：配偶名下、另一方是配偶的子女（例如一妻多夫、再嫁带来的子女）称为继子女。
  * 只处理存续婚姻；这些子女不在基准人的血亲 BFS 中，需要单独登记。
  */
 function addStepChildren(baseId, indexes, result) {
@@ -666,7 +665,7 @@ function addStepChildren(baseId, indexes, result) {
       const spLabel = spMember?.gender === 'male' ? '老公' : '老婆'
       const childLabel = child.gender === 'male' ? '儿子' : '女儿'
       result.set(childId, makePath('child', `${spLabel}的${childLabel}`, 0, {
-        _titleOverride: [stepChildTitle(indexes, link.parentId, sp.spouseId, child.gender)],
+        _titleOverride: [stepChildTitle(child.gender)],
       }))
       break
     }
@@ -730,12 +729,10 @@ export function findPaths(baseId, indexes) {
     const text = sp.isDivorced
       ? (spMember.gender === 'male' ? '前夫' : '前妻')
       : (spMember.gender === 'male' ? '老公' : '老婆')
-    // 名分标签：多段婚姻或非原配时标出（正室/继室/侧室/平妻…）
+    // 多段婚姻时标出是基准人的第几婚
     const unionRel = indexes.unionByPair.get(pairKey(baseId, sp.spouseId))
-    const kind = attrsOf(unionRel).kind
-    const showKind = !!kind && (baseMarriageCount > 1 || kind !== 'principal')
-    const kindText = showKind ? unionKindTagText(unionRel, memberById.get(baseId), spMember) : ''
-    result.set(sp.spouseId, makePath('spouse', text, 0, { _tags: kindText ? [tag(kindText)] : [] }))
+    const orderText = baseMarriageCount > 1 ? marriageOrdinalText(unionOrderOf(unionRel ?? {}, baseId)) : ''
+    result.set(sp.spouseId, makePath('spouse', text, 0, { _tags: orderText ? [tag(orderText)] : [] }))
   }
 
   // 主线判断：
@@ -772,14 +769,14 @@ export function findPaths(baseId, indexes) {
         const spouseMember = baseMemberById.get(spouseId)
         const prefix = spouseMember?.gender === 'male' ? '老公' : '老婆'
         const paths = bloodBFS(spouseId, baseId, prefix, indexes, true)
-        // 配偶名下的直接子女：亲子边写明另一方时按 otherParentId 判定（妾所生为庶子女，其余非己出为继子女）
+        // 配偶名下的直接子女：亲子边写明另一方且不是本人时为继子女
         for (const [id, path] of paths) {
           if (!/^(老公|老婆)的(儿子|女儿)$/.test(path.relationshipText ?? '')) continue
           const link = parentLinkOf(indexes, id, spouseId)
           if (link?.hasOther) {
             if (link.otherParentId === baseId) continue
             const gender = baseMemberById.get(id)?.gender
-            path._titleOverride = [stepChildTitle(indexes, spouseId, link.otherParentId, gender)]
+            path._titleOverride = [stepChildTitle(gender)]
           }
         }
         for (const [id, path] of paths) {

@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Gender, MarriageKind, RelationType } from "../../src/config/relationTypes.js";
+import { Gender, RelationType } from "../../src/config/relationTypes.js";
 import { listUnionRelations } from "../../src/domain/unionAttrs.js";
 import { useTreeStore } from "../../src/stores/treeStore.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
@@ -199,34 +199,10 @@ describe("treeStore", () => {
       expect(store.relationships.find((r) => r.id === rel2.id).attrs.orderBy[String(a.id)]).toBe(1);
       expect(store.relationships.find((r) => r.id === rel1.id).attrs.orderBy[String(a.id)]).toBe(2);
       expect(store.relationships.find((r) => r.id === rel2.id).attrs.orderBy[String(s2.id)]).toBe(1);
-      expect(store.consumeActionDesc()).toContain("第1婚");
+      expect(store.consumeActionDesc()).toContain("上移为一婚");
     });
 
-    it("moveSpouseRelationship：正室/继室互换位置时名分跟着换；其他名分不动", () => {
-      const store = useTreeStore();
-      const a = store.addMember({ name: "A", gender: Gender.MALE });
-      const s1 = store.addMember({ name: "S1", gender: Gender.FEMALE, isSpouseMember: true });
-      const s2 = store.addMember({ name: "S2", gender: Gender.FEMALE, isSpouseMember: true });
-      const s3 = store.addMember({ name: "S3", gender: Gender.FEMALE, isSpouseMember: true });
-      store.addRelationship({ memberId: a.id, relatedId: s1.id, relationType: RelationType.SPOUSE });
-      store.addRelationship({ memberId: a.id, relatedId: s2.id, relationType: RelationType.SPOUSE });
-      store.addRelationship({ memberId: a.id, relatedId: s3.id, relationType: RelationType.SPOUSE, attrs: { kind: "concubine" } });
-      const [r1, r2, r3] = store.relationships;
-      expect(r1.attrs.kind).toBe("principal");
-      expect(r2.attrs.kind).toBe("successor");
-
-      store.moveSpouseRelationship(a.id, r2.id, "up");
-      const kindOf = (id) => store.relationships.find((r) => r.id === id).attrs.kind;
-      expect(kindOf(r2.id)).toBe("principal");
-      expect(kindOf(r1.id)).toBe("successor");
-
-      // 与侧室互换：名分不是正室/继室这一对，不改
-      store.moveSpouseRelationship(a.id, r3.id, "up");
-      expect(kindOf(r3.id)).toBe("concubine");
-      expect(kindOf(r1.id)).toBe("successor");
-    });
-
-    it("addRelationship 为婚姻边补双方婚序与名分", () => {
+    it("addRelationship 为婚姻边补双方婚序", () => {
       const store = useTreeStore();
       const a = store.addMember({ name: "A", gender: Gender.MALE });
       const s1 = store.addMember({ name: "S1", gender: Gender.FEMALE, isSpouseMember: true });
@@ -235,12 +211,27 @@ describe("treeStore", () => {
       store.addRelationship({ memberId: a.id, relatedId: s2.id, relationType: RelationType.SPOUSE });
 
       const [rel1, rel2] = store.relationships;
-      expect(rel1.attrs).toEqual({
-        orderBy: { [a.id]: 1, [s1.id]: 1 },
-        kind: MarriageKind.PRINCIPAL,
-      });
-      expect(rel2.attrs.orderBy).toEqual({ [a.id]: 2, [s2.id]: 1 });
-      expect(rel2.attrs.kind).toBe(MarriageKind.SUCCESSOR);
+      expect(rel1.attrs).toEqual({ orderBy: { [a.id]: 1, [s1.id]: 1 } });
+      expect(rel2.attrs).toEqual({ orderBy: { [a.id]: 2, [s2.id]: 1 } });
+    });
+
+    it("离婚日期：可选填、清空即删除，恢复存续时一并清除", () => {
+      const store = useTreeStore();
+      const a = store.addMember({ name: "A", gender: Gender.MALE });
+      const s1 = store.addMember({ name: "S1", gender: Gender.FEMALE, isSpouseMember: true });
+      store.addRelationship({ memberId: a.id, relatedId: s1.id, relationType: RelationType.DIVORCED });
+      const relId = store.relationships[0].id;
+      const attrsNow = () => store.relationships[0].attrs;
+
+      store.updateRelationship(relId, { attrs: { divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七" } });
+      expect(attrsNow()).toMatchObject({ divorceDate: "1990-05-01", divorceDateLunar: "庚午年四月初七" });
+
+      store.updateRelationship(relId, { attrs: { divorceDateLunar: undefined } });
+      expect("divorceDateLunar" in attrsNow()).toBe(false);
+      expect(attrsNow().divorceDate).toBe("1990-05-01");
+
+      store.updateRelationship(relId, { relationType: RelationType.SPOUSE });
+      expect(attrsNow()).toEqual({ orderBy: { [a.id]: 1, [s1.id]: 1 } });
     });
 
     it("updateRelationship 浅合并 attrs", () => {

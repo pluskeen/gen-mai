@@ -129,7 +129,7 @@ async function loadSharedTree() {
     treeName.value      = data.name
     hiddenFields.value  = data.hiddenFields ?? []
     members.value       = data.members
-    relationships.value = normalizeUnionData(data.members, data.relationships).relationships
+    relationships.value = normalizeUnionData(data.relationships).relationships
     treeStore.setKinshipMode(data.kinshipMode ?? 'default')
     state.value         = 'ready'
     passwordError.value = ''

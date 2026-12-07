@@ -43,23 +43,6 @@
             />
           </el-select>
         </div>
-
-        <div v-if="child.relationId && !child.isAdopted" class="child-line">
-          <span>{{ child.name }} 的出身标注</span>
-          <el-select
-            v-model="legitimacies[child.id]"
-            class="assignment-select"
-            size="small"
-          >
-            <el-option label="自动（按双方关系判定）" :value="AUTO_LEGIT" />
-            <el-option
-              v-for="(label, value) in LEGITIMACY_LABEL"
-              :key="value"
-              :label="label"
-              :value="value"
-            />
-          </el-select>
-        </div>
       </div>
     </div>
 
@@ -76,7 +59,6 @@ import { computed, reactive, watch } from "vue";
 import {
     ADOPTED_TYPES,
     Gender,
-    LEGITIMACY_LABEL,
     CHILD_TYPES,
     RelationType,
     UNION_TYPES,
@@ -91,9 +73,6 @@ const emit = defineEmits(["update:modelValue"]);
 
 const treeStore = useTreeStore();
 const assignments = reactive({});
-const legitimacies = reactive({});
-// 下拉里「自动」用哨兵值（空串在 el-option 中会被当作未选）
-const AUTO_LEGIT = "auto";
 
 const isExternalMember = computed(() => Boolean(props.member?.isSpouseMember));
 
@@ -206,7 +185,6 @@ const childRows = computed(() => {
           gender: child.gender,
           relationId: rel?.id ?? null,
           isAdopted: rel ? ADOPTED_TYPES.has(rel.relationType) : false,
-          legitimacy: rel?.attrs?.legitimacy ?? "",
           ownerExternalId: ownerOf(rel, optionPartners),
           parentName: clanParent?.name ?? props.member?.name ?? "",
           parentRole: roleByGender(clanParent?.gender),
@@ -232,7 +210,6 @@ const childRows = computed(() => {
         gender: child.gender,
         relationId: r.id,
         isAdopted: ADOPTED_TYPES.has(r.relationType),
-        legitimacy: r.attrs?.legitimacy ?? "",
         ownerExternalId: ownerOf(r, spousePartners.value),
         parentName: props.member?.name ?? "",
         parentRole: parentRoleLabel.value,
@@ -289,10 +266,8 @@ watch(
 
     // 重置并按当前关系自动填充默认选项
     Object.keys(assignments).forEach((k) => delete assignments[k]);
-    Object.keys(legitimacies).forEach((k) => delete legitimacies[k]);
     for (const child of childRows.value) {
       assignments[child.id] = inferChoice(child);
-      legitimacies[child.id] = child.legitimacy || AUTO_LEGIT;
     }
   },
   { immediate: true },
@@ -320,17 +295,13 @@ function onSave() {
     const rel = treeStore.relationships.find(
       (r) => r.id === child.relationId,
     );
-    // 领养不适用出身标注；空串 = 自动（清除手动标注）
-    const picked = legitimacies[child.id] ?? (child.legitimacy || AUTO_LEGIT);
-    const nextLegit = isAdopted || picked === AUTO_LEGIT ? "" : picked;
-    const legitChanged = (rel?.attrs?.legitimacy ?? "") !== nextLegit;
     if (
       rel &&
-      (rel.relationType !== targetType || rel.attrs?.otherParentId !== spouseId || legitChanged)
+      (rel.relationType !== targetType || rel.attrs?.otherParentId !== spouseId)
     ) {
       treeStore.updateRelationship(rel.id, {
         relationType: targetType,
-        attrs: { otherParentId: spouseId, legitimacy: nextLegit || undefined },
+        attrs: { otherParentId: spouseId },
       });
     }
   }
@@ -341,7 +312,6 @@ function onSave() {
 
 function onClosed() {
   Object.keys(assignments).forEach((k) => delete assignments[k]);
-  Object.keys(legitimacies).forEach((k) => delete legitimacies[k]);
 }
 </script>
 

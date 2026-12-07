@@ -58,7 +58,7 @@
         </div>
         <el-checkbox v-model="hideAvatars">隐藏头像（用姓名首字代替）</el-checkbox>
         <el-checkbox v-model="includeSensitiveTags">
-          包含「庶出 / 非婚生」标签（默认不导出）
+          包含「非婚生」标签（默认不导出）
         </el-checkbox>
       </template>
     </div>

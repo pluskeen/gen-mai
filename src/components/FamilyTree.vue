@@ -147,7 +147,7 @@ const props = defineProps({
   density: { type: String, default: Density.DEFAULT },
   edgeTheme: { type: String, default: EdgeTheme.INK },
   chrome: { type: String, default: ChromeMode.FULL },
-  /** 展示庶出 / 非婚生等敏感标签（编辑页开启；分享页默认关闭） */
+  /** 展示非婚生等敏感标签（编辑页开启；分享页默认关闭） */
   showSensitiveTags: { type: Boolean, default: false },
   kinshipMode: { type: String, default: "default" },
 });

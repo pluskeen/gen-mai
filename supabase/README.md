@@ -13,9 +13,10 @@ migrations/20261204000001_init_schema.sql
 | 文件 | 内容 |
 |------|------|
 | `20261205120000_add_lunar_date_fields.sql` | 成员农历生卒日期 |
-| `20261206230000_add_marriage_attrs.sql` | `trees.marriage_policy` 婚姻制度、`relationships.attrs` 关系附加属性（名分 / 婚序 / 子女另一方父母 / 出身标注） |
+| `20261206230000_add_marriage_attrs.sql` | `trees.marriage_policy` 婚姻制度、`relationships.attrs` 关系附加属性（婚序 / 子女另一方父母等；名分、出身标注已废弃） |
 | `20261207120000_tree_scoped_keys_push_rpc.sql` | 主键改为 `(tree_id, id)`、关系两端同族谱 / 不重复 / 非自环约束、`members.attrs` 成员扩展属性、`push_tree()` 原子推送函数 |
 | `20261207180000_canonical_relation_types.sql` | **清空全部族谱数据**；关系类型限定为 `child` / `adopted_child` / `sibling` / `spouse` / `divorced` / `partner`；删除 `members.biological_child_ids`；重建 `push_tree()` |
+| `20261207220000_relationship_attrs_comment.sql` | 仅更新 `relationships.attrs` 列注释（名分 / 出身标注废弃，离婚边新增选填离婚日期） |
 
 **`20261207120000` 必须先于对应前端版本执行**：新前端只通过 `push_tree()` 推送，函数不存在时同步会报错（本地数据不受影响）。
 该文件会删除已无法满足新约束的关系行，执行前可先看数量：

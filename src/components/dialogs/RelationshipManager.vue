@@ -31,42 +31,42 @@
       </template>
       <div class="marriage-list">
         <div v-for="(row, idx) in spouseRelations" :key="row.id" class="marriage-item">
-          <span class="marriage-num">{{ idx + 1 }}</span>
-          <el-avatar :size="28" :src="getRelatedMember(row)?.avatar">
-            {{ getRelatedMember(row)?.name?.charAt(0) }}
-          </el-avatar>
-          <span class="marriage-name">{{ getRelatedMember(row)?.name }}</span>
-          <el-select
-            v-if="row.relationType !== RelationType.PARTNER"
-            :model-value="row.attrs?.kind"
-            size="small"
-            class="marriage-kind-select"
-            @update:model-value="(v) => setMarriageKind(row, v)"
-          >
-            <el-option
-              v-for="o in kindOptionsFor(row)"
-              :key="o.value"
-              :value="o.value"
-              :label="o.label"
+          <div class="marriage-line">
+            <span class="marriage-num">{{ marriageNumText[idx] }}</span>
+            <el-avatar :size="28" :src="getRelatedMember(row)?.avatar">
+              {{ getRelatedMember(row)?.name?.charAt(0) }}
+            </el-avatar>
+            <span class="marriage-name">{{ getRelatedMember(row)?.name }}</span>
+            <el-tag
+              :type="row.relationType === RelationType.PARTNER ? 'warning' : row.relationType === RelationType.DIVORCED ? 'info' : 'success'"
+              size="small"
+            >
+              {{ row.relationType === RelationType.PARTNER ? '非婚伴侣' : row.relationType === RelationType.DIVORCED ? '已离婚' : '婚姻存续' }}
+            </el-tag>
+            <el-button-group size="small" style="margin-left:auto">
+              <el-button :disabled="idx === 0" @click="moveRel(row.id, 'up')">&#8593;</el-button>
+              <el-button :disabled="idx === spouseRelations.length - 1" @click="moveRel(row.id, 'down')">&#8595;</el-button>
+            </el-button-group>
+            <el-button
+              v-if="row.relationType !== RelationType.PARTNER"
+              size="small"
+              @click="toggleMarriageStatus(row)"
+            >
+              {{ row.relationType === RelationType.DIVORCED ? '恢复存续' : '标为离婚' }}
+            </el-button>
+          </div>
+          <div v-if="row.relationType === RelationType.DIVORCED" class="marriage-divorce">
+            <span class="marriage-divorce-label">离婚日期（选填）</span>
+            <CalendarDateField
+              class="marriage-divorce-field"
+              :model-value="row.attrs?.divorceDate || ''"
+              :lunar-text="row.attrs?.divorceDateLunar || ''"
+              :default-calendar="treeListStore.activeDateCalendar"
+              placeholder="选择离婚日期"
+              @update:model-value="(v) => setDivorceDate(row, 'divorceDate', v)"
+              @update:lunar-text="(v) => setDivorceDate(row, 'divorceDateLunar', v)"
             />
-          </el-select>
-          <el-tag
-            :type="row.relationType === RelationType.PARTNER ? 'warning' : row.relationType === RelationType.DIVORCED ? 'info' : 'success'"
-            size="small"
-          >
-            {{ row.relationType === RelationType.PARTNER ? '非婚伴侣' : row.relationType === RelationType.DIVORCED ? '已离婚' : '婚姻存续' }}
-          </el-tag>
-          <el-button-group size="small" style="margin-left:auto">
-            <el-button :disabled="idx === 0" @click="moveRel(row.id, 'up')">&#8593;</el-button>
-            <el-button :disabled="idx === spouseRelations.length - 1" @click="moveRel(row.id, 'down')">&#8595;</el-button>
-          </el-button-group>
-          <el-button
-            v-if="row.relationType !== RelationType.PARTNER"
-            size="small"
-            @click="toggleMarriageStatus(row)"
-          >
-            {{ row.relationType === RelationType.DIVORCED ? '恢复存续' : '标为离婚' }}
-          </el-button>
+          </div>
         </div>
       </div>
     </el-card>
@@ -102,10 +102,11 @@ import { ElMessage } from 'element-plus'
 import { computed } from 'vue'
 import { Gender, RelationType, UNION_TYPES } from '../../config/relationTypes'
 import { checkActiveMarriageAllowed } from '../../domain/marriageRules'
-import { listUnionRelations, marriageKindOptions } from '../../domain/unionAttrs'
+import { listUnionRelations, marriageOrdinalText } from '../../domain/unionAttrs'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
 import { relationRoleText } from '../../utils/relationLabels'
+import CalendarDateField from '../forms/CalendarDateField.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -129,12 +130,15 @@ function moveRel(relId, direction) {
   treeStore.moveSpouseRelationship(props.member.id, relId, direction)
 }
 
-function kindOptionsFor(row) {
-  return marriageKindOptions(getRelatedMember(row)?.gender)
-}
+/** 婚姻按先后记为一婚、二婚…；非婚伴侣不计入婚序 */
+const marriageNumText = computed(() => {
+  let n = 0
+  return spouseRelations.value.map(r => r.relationType === RelationType.PARTNER ? '伴侣' : marriageOrdinalText(++n))
+})
 
-function setMarriageKind(row, kind) {
-  treeStore.updateRelationship(row.id, { attrs: { kind } })
+function setDivorceDate(row, key, value) {
+  if ((row.attrs?.[key] || '') === (value || '')) return
+  treeStore.updateRelationship(row.id, { attrs: { [key]: value || undefined } })
 }
 
 function toggleMarriageStatus(row) {
@@ -234,11 +238,32 @@ h4 {
 }
 
 .marriage-item {
+  padding: 6px 4px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.marriage-line {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 4px;
-  border-bottom: 1px solid #f0f0f0;
+}
+
+.marriage-divorce {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 2px 44px;
+}
+
+.marriage-divorce-label {
+  font-size: 12px;
+  color: var(--gm-text-muted);
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.marriage-divorce-field {
+  width: 300px;
 }
 
 .marriage-item:last-child {
@@ -249,18 +274,13 @@ h4 {
   font-size: 12px;
   font-weight: 600;
   color: var(--gm-text-muted);
-  min-width: 24px;
+  min-width: 36px;
 }
 
 .marriage-name {
   font-size: 14px;
   color: #333;
   flex: 1;
-}
-
-.marriage-kind-select {
-  width: 96px;
-  flex-shrink: 0;
 }
 
 .rel-sentence {

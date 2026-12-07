@@ -18,7 +18,7 @@ function buildRawUnits(members, relationships) {
         sharedSpouseEntries.push({ id: oid, relType: r.relationType });
         continue;
       }
-      allSpouseEntries.push({ id: oid, relType: r.relationType, kind: attrsOf(r).kind ?? null });
+      allSpouseEntries.push({ id: oid, relType: r.relationType });
     }
     assigned.add(m.id);
     allSpouseEntries.forEach(({ id }) => assigned.add(id));

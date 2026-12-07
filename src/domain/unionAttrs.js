@@ -1,23 +1,21 @@
 /**
  * 婚姻 / 伴侣边与亲子边的附加属性（relationships.attrs）读写，以及旧数据归一化。
  *
- * 婚姻边（spouse / divorced / partner）attrs：
- *   kind           名分（MarriageKind），partner 边不填
- *   orderBy        { [memberId]: n }，各方视角下的第几段结合，从 1 开始
+ * 结合边（spouse / divorced / partner）attrs：
+ *   orderBy           { [memberId]: n }，各方视角下的第几段结合，从 1 开始
+ *   divorceDate       离婚日期（公历，同成员生卒日期格式），仅 divorced 边，选填
+ *   divorceDateLunar  离婚日期的农历原文兜底，仅 divorced 边，选填
  * 亲子边（child / adopted_child，memberId 是父/母）attrs：
  *   otherParentId  另一方父/母 id；null = 明确不详；缺省 = 尚未确认
- *   legitimacy     出身标注（Legitimacy），缺省 = 按双方结合关系自动判定
  * 同辈边（sibling）attrs：
  *   elderId        年长一方 id，缺省 = 长幼不详
  */
-import {
-  CHILD_TYPES,
-  MARRIAGE_KIND_LABEL,
-  MarriageKind,
-  RelationType,
-  SPOUSE_TYPES,
-  UNION_TYPES,
-} from '../config/relationTypes'
+import { CHILD_TYPES, UNION_TYPES } from '../config/relationTypes'
+
+/** 已废弃的 attrs 字段（婚姻名分、子女出身标注），加载时清除 */
+const OBSOLETE_ATTR_KEYS = ['kind', 'legitimacy']
+/** 离婚日期字段，恢复为存续婚姻时一并清除 */
+export const DIVORCE_DATE_KEYS = ['divorceDate', 'divorceDateLunar']
 
 export function attrsOf(rel) {
   const a = rel?.attrs
@@ -26,21 +24,6 @@ export function attrsOf(rel) {
 
 export function partnerIdOf(rel, memberId) {
   return rel.memberId === memberId ? rel.relatedId : rel.memberId
-}
-
-/** 名分文案：按配偶一方（即被称呼者）的性别取词；非婚伴侣固定为「伴侣」 */
-export function marriageKindLabel(rel, partnerGender) {
-  if (rel.relationType === RelationType.PARTNER) return '伴侣'
-  const kind = attrsOf(rel).kind
-  const label = MARRIAGE_KIND_LABEL[kind]
-  if (!label) return ''
-  return partnerGender === 'male' ? label.male : label.female
-}
-
-/** 名分下拉选项（value 为 MarriageKind），文案按配偶性别区分 */
-export function marriageKindOptions(partnerGender) {
-  const side = partnerGender === 'male' ? 'male' : 'female'
-  return Object.values(MarriageKind).map(kind => ({ value: kind, label: MARRIAGE_KIND_LABEL[kind][side] }))
 }
 
 export function unionOrderOf(rel, memberId) {
@@ -85,24 +68,25 @@ export function findParentChildRelation(parentId, childId, relationships) {
   }) ?? null
 }
 
-/** 婚姻边上「本族一方」：外来配偶的对方；双方同为本族或同为外来时取 memberId */
-function clanSideId(rel, memberMap) {
-  const a = memberMap.get(rel.memberId)
-  const b = memberMap.get(rel.relatedId)
-  if (a?.isSpouseMember && !b?.isSpouseMember) return rel.relatedId
-  return rel.memberId
-}
+const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
 
-function defaultKind(rel, memberMap) {
-  const order = attrsOf(rel).orderBy?.[String(clanSideId(rel, memberMap))]
-  return !Number.isFinite(order) || order <= 1 ? MarriageKind.PRINCIPAL : MarriageKind.SUCCESSOR
+/** 婚次文案：1 → 一婚，2 → 二婚，10 → 十婚，12 → 十二婚 */
+export function marriageOrdinalText(n) {
+  if (!Number.isFinite(n) || n < 1) return ''
+  if (n < 10) return `${CN_DIGITS[n]}婚`
+  if (n < 100) {
+    const tens = Math.floor(n / 10)
+    const ones = n % 10
+    return `${tens === 1 ? '' : CN_DIGITS[tens]}十${ones ? CN_DIGITS[ones] : ''}婚`
+  }
+  return `${n}婚`
 }
 
 /**
- * 新建关系时补全 attrs 默认值：结合边补双方婚序，婚姻边补名分。
+ * 新建关系时补全 attrs 默认值：结合边补双方婚序。
  * relationships 为写入前的现有关系。
  */
-export function withUnionDefaults(rel, relationships, memberMap) {
+export function withUnionDefaults(rel, relationships) {
   const attrs = { ...attrsOf(rel) }
   if (UNION_TYPES.has(rel.relationType)) {
     const orderBy = { ...(attrs.orderBy ?? {}) }
@@ -111,11 +95,7 @@ export function withUnionDefaults(rel, relationships, memberMap) {
     }
     attrs.orderBy = orderBy
   }
-  const next = { ...rel, attrs }
-  if (SPOUSE_TYPES.has(rel.relationType) && !attrs.kind) {
-    attrs.kind = defaultKind(next, memberMap)
-  }
-  return next
+  return { ...rel, attrs }
 }
 
 function cloneRel(r) {
@@ -150,18 +130,17 @@ function fillUnionOrders(rels) {
 }
 
 /**
- * 补全默认值（幂等）：补齐 attrs 对象；结合边补双方婚序（按现有数组顺序）、婚姻边补名分。
+ * 补全默认值（幂等）：补齐 attrs 对象；结合边补双方婚序（按现有数组顺序）；清除已废弃的 attrs 字段。
  * 用于示例数据等只写了配偶边、未经 addRelationship 补默认值的批量数据。
  * 未变化的关系保持原对象引用。
  * @returns {{ relationships: object[], changed: boolean }}
  */
-export function normalizeUnionData(members, relationships) {
-  const memberMap = new Map(members.map(m => [m.id, m]))
+export function normalizeUnionData(relationships) {
   const rels = relationships.map(cloneRel)
 
   fillUnionOrders(rels)
   for (const r of rels) {
-    if (SPOUSE_TYPES.has(r.relationType) && !r.attrs.kind) r.attrs.kind = defaultKind(r, memberMap)
+    for (const key of OBSOLETE_ATTR_KEYS) delete r.attrs[key]
   }
 
   let changed = false

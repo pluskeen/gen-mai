@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { CHILD_TYPES, Gender, MarriageKind, RelationType, UNION_TYPES } from '../config/relationTypes'
+import { CHILD_TYPES, Gender, RelationType, UNION_TYPES } from '../config/relationTypes'
 import { memberName, relationSentence, relationTypeLabel } from '../utils/relationLabels'
 import { listParentIds, syncSiblingOntoParents } from '../domain/siblingTreeLink'
-import { attrsOf, listUnionRelations, normalizeUnionData, partnerIdOf, withUnionDefaults } from '../domain/unionAttrs'
+import { attrsOf, DIVORCE_DATE_KEYS, listUnionRelations, marriageOrdinalText, normalizeUnionData, partnerIdOf, withUnionDefaults } from '../domain/unionAttrs'
 import { nextId, reserveIds } from '../utils/idGen'
 
 /** 核心族谱数据：成员、关系、回收站，以及围绕它们的增删改与多族谱持久化 */
@@ -170,7 +170,7 @@ export const useTreeStore = defineStore('tree', () => {
       id: nextId(),
       ...relationData,
       createdAt: new Date().toISOString()
-    }, relationships.value, memberMap.value)
+    }, relationships.value)
     relationships.value.push(next)
     lastActionDesc.value = `新增关系：${relationSentence(memberMap.value, next)}`
 
@@ -190,13 +190,21 @@ export const useTreeStore = defineStore('tree', () => {
     relationships.value = relationships.value.filter(r => r.id !== id)
   }
 
-  /** 更新一条关系的字段（如关系类型）；data.attrs 与原 attrs 浅合并 */
+  /**
+   * 更新一条关系的字段（如关系类型）；data.attrs 与原 attrs 浅合并，值为 undefined 的字段删除。
+   * 不再是离婚状态时，离婚日期随之清除。
+   */
   function updateRelationship(id, data) {
     const idx = relationships.value.findIndex(r => r.id === id)
     if (idx !== -1) {
       const prev = relationships.value[idx]
       const next = { ...prev, ...data }
-      if (data.attrs) next.attrs = { ...attrsOf(prev), ...data.attrs }
+      if (data.attrs || next.relationType !== RelationType.DIVORCED) {
+        const attrs = { ...attrsOf(prev), ...(data.attrs ?? {}) }
+        if (next.relationType !== RelationType.DIVORCED) DIVORCE_DATE_KEYS.forEach(k => delete attrs[k])
+        Object.keys(attrs).forEach(k => attrs[k] === undefined && delete attrs[k])
+        next.attrs = attrs
+      }
       relationships.value[idx] = next
       if (prev.relationType !== next.relationType) {
         lastActionDesc.value = `修改关系：${relationSentence(memberMap.value, prev)} -> 【${relationTypeLabel(next.relationType)}】`
@@ -213,15 +221,7 @@ export const useTreeStore = defineStore('tree', () => {
     if (pos === -1) return
     const targetPos = direction === 'up' ? pos - 1 : pos + 1
     if (targetPos < 0 || targetPos >= ordered.length) return
-    const a = ordered[pos]
-    const b = ordered[targetPos]
-    // 正室 / 继室是由先后推出的默认名分：互换位置时名分跟着换，避免「先娶的反成继室」
-    const kindA = attrsOf(a).kind
-    const kindB = attrsOf(b).kind
-    const swapKinds =
-      (kindA === MarriageKind.PRINCIPAL && kindB === MarriageKind.SUCCESSOR) ||
-      (kindA === MarriageKind.SUCCESSOR && kindB === MarriageKind.PRINCIPAL)
-    ;[ordered[pos], ordered[targetPos]] = [b, a]
+    ;[ordered[pos], ordered[targetPos]] = [ordered[targetPos], ordered[pos]]
 
     const key = String(memberId)
     const orderById = new Map(ordered.map((r, i) => [r.id, i + 1]))
@@ -229,23 +229,17 @@ export const useTreeStore = defineStore('tree', () => {
       if (!orderById.has(r.id)) return r
       const attrs = attrsOf(r)
       const nextOrder = orderById.get(r.id)
-      const nextKind = swapKinds && (r.id === a.id || r.id === b.id)
-        ? (r.id === a.id ? kindB : kindA)
-        : attrs.kind
-      if (attrs.orderBy?.[key] === nextOrder && attrs.kind === nextKind) return r
-      return {
-        ...r,
-        attrs: { ...attrs, ...(nextKind ? { kind: nextKind } : {}), orderBy: { ...(attrs.orderBy ?? {}), [key]: nextOrder } },
-      }
+      if (attrs.orderBy?.[key] === nextOrder) return r
+      return { ...r, attrs: { ...attrs, orderBy: { ...(attrs.orderBy ?? {}), [key]: nextOrder } } }
     })
 
     const otherId = partnerIdOf(ordered[targetPos], memberId)
-    lastActionDesc.value = `调整婚姻顺序：将【${memberName(memberMap.value, otherId)}】${direction === 'up' ? '上移' : '下移'}为第${targetPos + 1}婚`
+    lastActionDesc.value = `调整婚姻顺序：将【${memberName(memberMap.value, otherId)}】${direction === 'up' ? '上移' : '下移'}为${marriageOrdinalText(targetPos + 1)}`
   }
 
-  /** 补全结合边的婚序 / 名分默认值（如示例数据只写了配偶边），有变化时替换关系数组 */
+  /** 补全结合边的婚序默认值（如示例数据只写了配偶边）并清除废弃字段，有变化时替换关系数组 */
   function normalizeUnions() {
-    const { relationships: next, changed } = normalizeUnionData(members.value, relationships.value)
+    const { relationships: next, changed } = normalizeUnionData(relationships.value)
     if (changed) relationships.value = next
     return changed
   }

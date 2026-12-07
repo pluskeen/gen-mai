@@ -71,7 +71,7 @@
             <el-checkbox v-model="newHiddenFields" value="deathDate">去世日期</el-checkbox>
             <el-checkbox v-model="newHiddenFields" value="avatar">头像</el-checkbox>
             <el-checkbox v-model="newHiddenFields" value="notes">备注</el-checkbox>
-            <el-checkbox v-model="newHiddenFields" value="birthStatus">出身（嫡庶 / 非婚生）</el-checkbox>
+            <el-checkbox v-model="newHiddenFields" value="birthStatus">出身（非婚生）</el-checkbox>
           </div>
         </div>
         <div class="share-config-row">
