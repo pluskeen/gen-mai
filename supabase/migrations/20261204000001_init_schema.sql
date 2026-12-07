@@ -85,6 +85,8 @@ CREATE TABLE public.members (
   CONSTRAINT members_pkey PRIMARY KEY (tree_id, id)
 );
 
+COMMENT ON COLUMN public.members.birth_date_lunar IS '农历出生原文兜底（与 birth_date 公历并存）';
+COMMENT ON COLUMN public.members.death_date_lunar IS '农历去世原文兜底（与 death_date 公历并存）';
 COMMENT ON COLUMN public.members.attrs IS '成员扩展属性（jsonb 对象），新增成员字段优先放这里';
 
 CREATE INDEX members_user_id_idx ON public.members (user_id);

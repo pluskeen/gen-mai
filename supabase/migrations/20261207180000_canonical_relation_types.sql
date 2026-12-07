@@ -169,4 +169,6 @@ ALTER TABLE public.relationships
   ADD CONSTRAINT relationships_type_check
   CHECK (relation_type IN ('child', 'adopted_child', 'sibling', 'spouse', 'divorced', 'partner'));
 
+COMMENT ON COLUMN public.relationships.attrs IS '关系附加属性：婚姻边存名分/婚序，亲子边存另一方父母/婚生性，兄弟姐妹边存长者 elderId';
+
 COMMIT;
