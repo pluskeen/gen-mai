@@ -9,7 +9,7 @@
  *   { ts: string, desc: string, members: any[], relationships: any[], kinshipMode: string }
  */
 
-const MAX = 20
+const MAX = 10
 
 function storageKey(treeId) {
   return `zu_pu_history_${treeId}`

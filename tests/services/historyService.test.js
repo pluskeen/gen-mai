@@ -32,15 +32,15 @@ describe("historyService", () => {
     expect(getSnapshots("tree-1")[0].members[0].name).toBe("A");
   });
 
-  it("超出上限（20条）时自动裁剪最旧的记录", () => {
+  it("超出上限（10条）时自动裁剪最旧的记录", () => {
     for (let i = 0; i < 25; i++) {
       pushSnapshot("tree-1", `第${i}次修改`, { members: [], relationships: [], kinshipMode: "default" });
     }
 
     const snapshots = getSnapshots("tree-1");
-    expect(snapshots).toHaveLength(20);
+    expect(snapshots).toHaveLength(10);
     expect(snapshots[0].desc).toBe("第24次修改");
-    expect(snapshots[19].desc).toBe("第5次修改");
+    expect(snapshots[9].desc).toBe("第15次修改");
   });
 
   it("不同 treeId 的历史互相隔离", () => {

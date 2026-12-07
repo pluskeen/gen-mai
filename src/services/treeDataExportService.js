@@ -91,7 +91,7 @@ export function parseImportFile(jsonText, treeListStore) {
 /**
  * 将单棵 tree 数据写入本地。
  * @param {object} tree - { id, name, dateCalendar?, marriagePolicy?, kinshipMode, members, relationships }
- * @param {{ trees: { id }[], createTree: Function, updateTreeSettings: Function, addTreeIfAbsent: Function }} treeListStore
+ * @param {{ trees: { id }[], createTree: Function, updateTreeSettings: Function }} treeListStore
  * @param {'new'|'overwrite'|'duplicate'} mode
  * @returns {{ id: string, name: string }}
  */
@@ -117,17 +117,8 @@ export function applyImport(tree, treeListStore, mode) {
     return { id: newId, name: `${tree.name}(导入)` }
   }
 
-  // mode === 'new'：保留原始 ID
-  if (tree.id) {
-    // 原始 ID 有效，直接写入并注册到 treeListStore
-    treeListStore.addTreeIfAbsent(tree.id, tree.name, new Date().toISOString(), settings)
-    treeListStore.updateTreeSettings(tree.id, { name: tree.name, ...settings })
-    localStorage.setItem(`zu_pu_tree_${tree.id}`, data)
-    return { id: tree.id, name: tree.name }
-  } else {
-    // 旧格式文件无 ID，生成新 ID
-    const newId = treeListStore.createTree(tree.name, settings)
-    localStorage.setItem(`zu_pu_tree_${newId}`, data)
-    return { id: newId, name: tree.name }
-  }
+  // mode === 'new'：总是生成新 id。保留文件里的原 id 会与其他账号已上云的同 id 族谱冲突，导致同步被拒
+  const newId = treeListStore.createTree(tree.name, settings)
+  localStorage.setItem(`zu_pu_tree_${newId}`, data)
+  return { id: newId, name: tree.name }
 }

@@ -6,7 +6,7 @@
     size="340px"
   >
     <div class="hp-body">
-      <p class="hp-tip">最多保留 20 条快照，点击「恢复」可还原到该时刻状态。</p>
+      <p class="hp-tip">最多保留 10 条快照，点击「恢复」可还原到该时刻状态。</p>
 
       <div v-if="snapshots.length === 0" class="hp-empty">
         <div class="hp-empty-icon">📋</div>
