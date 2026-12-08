@@ -47,7 +47,14 @@ export function computeCompactPositions({ roots, childrenOf, getMainSize, siblin
       merged = mergeContour(merged, childContour, shift);
     });
 
-    let selfLocal = (firstOffset + lastOffset + lastMain) / 2 - getMainSize(idx) / 2;
+    // 父节点应对准「子女实际占位」的中点。子女自己的 localPos 可能 > 0
+    //（例如它也要居中对准自己的多子），只拿 parentOffset + mainSize 会把
+    // 单子女的祖先脊线甩到一侧（本人中心 / 直系折叠时很明显）。
+    const firstChild = children[0];
+    const lastChild = children[children.length - 1];
+    const spanLeft = firstOffset + (localPos.get(firstChild) ?? 0);
+    const spanRight = lastOffset + (localPos.get(lastChild) ?? 0) + lastMain;
+    let selfLocal = (spanLeft + spanRight) / 2 - getMainSize(idx) / 2;
     if (selfLocal < 0) {
       const delta = -selfLocal;
       children.forEach((c) => parentOffset.set(c, parentOffset.get(c) + delta));

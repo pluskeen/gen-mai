@@ -9,6 +9,7 @@
         'is-selected': selectMode && selected,
         'is-path-node': isPathNode,
         'has-kinship': showKinship,
+        'is-landscape': orientation === 'landscape',
       },
     ]"
     :style="{
@@ -38,33 +39,35 @@
       <img v-if="card.avatar" :src="card.avatar" class="ft-avatar-img" :alt="card.name" />
       <span v-else class="ft-avatar-text">{{ card.name?.charAt(0) }}</span>
     </div>
-    <div class="ft-card-name">{{ card.name }}</div>
-    <template v-if="chrome !== 'minimal'">
-      <div v-if="card.isCurrent" class="ft-card-kinship">本人</div>
-      <div v-else-if="kinshipEntry?.title" class="ft-card-kinship">
-        <div v-for="(t, i) in kinshipEntry.title.split(' / ')" :key="i">{{ t }}</div>
-        <div v-if="visibleTags.length" class="ft-kinship-tags" :title="visibleTags.map((t) => t.text).join('·')">
-          <span
-            v-for="t in visibleTags"
-            :key="t.text"
-            class="ft-tag"
-            :class="{ 'ft-tag-sensitive': t.sensitive }"
-          >{{ t.text }}</span>
+    <div class="ft-card-body">
+      <div class="ft-card-name">{{ card.name }}</div>
+      <template v-if="chrome !== 'minimal'">
+        <div v-if="card.isCurrent" class="ft-card-kinship">本人</div>
+        <div v-else-if="kinshipEntry?.title" class="ft-card-kinship">
+          <div v-for="(t, i) in kinshipEntry.title.split(' / ')" :key="i">{{ t }}</div>
+          <div v-if="visibleTags.length" class="ft-kinship-tags" :title="visibleTags.map((t) => t.text).join('·')">
+            <span
+              v-for="t in visibleTags"
+              :key="t.text"
+              class="ft-tag"
+              :class="{ 'ft-tag-sensitive': t.sensitive }"
+            >{{ t.text }}</span>
+          </div>
         </div>
-      </div>
-      <div
-        v-else-if="isKinshipLoading && kinshipEntry == null"
-        class="ft-card-kinship ft-card-kinship--loading"
-      >
-        <span class="ft-kinship-dot" /><span class="ft-kinship-dot" /><span class="ft-kinship-dot" />
-      </div>
-      <div
-        v-else-if="kinshipEntry"
-        class="ft-card-kinship ft-card-kinship--unknown"
-        :title="kinshipHint(kinshipEntry)"
-      >—</div>
-    </template>
-    <div v-else-if="card.isCurrent" class="ft-card-kinship">本人</div>
+        <div
+          v-else-if="isKinshipLoading && kinshipEntry == null"
+          class="ft-card-kinship ft-card-kinship--loading"
+        >
+          <span class="ft-kinship-dot" /><span class="ft-kinship-dot" /><span class="ft-kinship-dot" />
+        </div>
+        <div
+          v-else-if="kinshipEntry"
+          class="ft-card-kinship ft-card-kinship--unknown"
+          :title="kinshipHint(kinshipEntry)"
+        >—</div>
+      </template>
+      <div v-else-if="card.isCurrent" class="ft-card-kinship">本人</div>
+    </div>
     <!-- 角标：精简模式隐藏婚次，保留本人印 / 领 / 故 -->
     <div v-if="card.isCurrent" class="ft-seal" title="本人">本</div>
     <div
@@ -95,6 +98,8 @@ const props = defineProps({
   chrome: { type: String, default: "full" },
   /** 是否展示敏感标签（非婚生）；分享页、导出默认不展示 */
   showSensitiveTags: { type: Boolean, default: false },
+  /** portrait：竖卡；landscape：横卡（横向树） */
+  orientation: { type: String, default: "portrait" },
 });
 const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
 
@@ -194,14 +199,24 @@ onBeforeUnmount(clearPress);
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  /* 无称谓：放大头像+名字并垂直居中；有称谓：缩回并上移腾位 */
-  --ft-avatar-size: 52px;
-  --ft-name-size: 14px;
-  --ft-avatar-glyph: 19px;
-  --ft-body-h: 80px; /* avatar 52 + name mt 8 + name ~20 */
+  /* 随疏密方案缩放；无称谓放大头像+名字，有称谓缩回腾位 */
+  --ft-s: var(--ft-content-scale, 1);
+  --ft-avatar-size: calc(52px * var(--ft-s));
+  --ft-name-size: calc(14px * var(--ft-s));
+  --ft-avatar-glyph: calc(19px * var(--ft-s));
+  --ft-name-mt: calc(8px * var(--ft-s));
+  --ft-kinship-size: calc(10px * var(--ft-s));
+  --ft-tag-size: calc(9px * var(--ft-s));
+  --ft-badge-size: calc(9px * var(--ft-s));
+  --ft-seal-size: calc(16px * var(--ft-s));
+  --ft-seal-font: calc(10px * var(--ft-s));
+  --ft-body-h: calc(80px * var(--ft-s)); /* avatar + name mt + name */
   --ft-card-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ft-card-dur: 0.36s;
-  padding-top: max(12px, calc((var(--card-h, 120px) - 2px - var(--ft-body-h)) / 2));
+  padding-top: max(
+    calc(12px * var(--ft-s)),
+    calc((var(--card-h, 120px) - 2px - var(--ft-body-h)) / 2)
+  );
   cursor: pointer;
   box-shadow: var(--gm-shadow-sm, 0 1px 6px rgba(50, 42, 30, 0.07));
   overflow: visible;
@@ -211,20 +226,139 @@ onBeforeUnmount(clearPress);
     padding-top var(--ft-card-dur) var(--ft-card-ease);
 }
 .ft-card.has-kinship {
-  --ft-avatar-size: 44px;
-  --ft-name-size: 12px;
-  --ft-avatar-glyph: 16px;
-  --ft-body-h: 69px;
-  padding-top: 12px;
+  --ft-avatar-size: calc(44px * var(--ft-s));
+  --ft-name-size: calc(12px * var(--ft-s));
+  --ft-avatar-glyph: calc(16px * var(--ft-s));
+  --ft-body-h: calc(69px * var(--ft-s));
+  padding-top: calc(12px * var(--ft-s));
 }
+
+/* 竖卡正文区：保持原有纵向排版 */
+.ft-card-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+}
+
+/* ── 横卡（横向树）：头像左、文字右，徽章另套定位 ── */
+.ft-card.is-landscape {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: calc(10px * var(--ft-s));
+  padding-top: 0;
+  padding-left: calc(8px * var(--ft-s));
+  padding-right: calc(28px * var(--ft-s));
+  --ft-avatar-size: calc(42px * var(--ft-s));
+  --ft-name-size: calc(13px * var(--ft-s));
+  --ft-avatar-glyph: calc(16px * var(--ft-s));
+  --ft-kinship-size: calc(10px * var(--ft-s));
+  --ft-name-mt: 0px;
+  --ft-body-h: auto;
+}
+.ft-card.is-landscape.has-kinship {
+  --ft-avatar-size: calc(40px * var(--ft-s));
+  --ft-name-size: calc(12px * var(--ft-s));
+  --ft-avatar-glyph: calc(15px * var(--ft-s));
+  padding-top: 0;
+}
+.ft-card.is-landscape .ft-card-body {
+  flex: 1;
+  align-items: flex-start;
+  justify-content: center;
+  gap: calc(2px * var(--ft-s));
+  padding-right: calc(2px * var(--ft-s));
+}
+.ft-card.is-landscape .ft-card-name {
+  margin-top: 0;
+  text-align: left;
+  max-width: 100%;
+}
+.ft-card.is-landscape .ft-card-kinship {
+  margin-top: 0;
+  text-align: left;
+  max-width: 100%;
+}
+.ft-card.is-landscape .ft-kinship-tags {
+  white-space: nowrap;
+}
+/* 横卡徽章：婚次右上；本/故右下竖排感；领养贴近头像下沿 */
+.ft-card.is-landscape .ft-badge-marriage {
+  top: calc(4px * var(--ft-s));
+  right: calc(4px * var(--ft-s));
+}
+.ft-card.is-landscape .ft-seal {
+  top: 50%;
+  bottom: auto;
+  right: calc(4px * var(--ft-s));
+  transform: translateY(-50%);
+}
+.ft-card.is-landscape .ft-badge-deceased {
+  top: auto;
+  bottom: calc(4px * var(--ft-s));
+  right: calc(4px * var(--ft-s));
+}
+/* 本人横卡：「本」印右上，「故」右下，婚次给印让位 */
+.ft-card.is-landscape.is-current .ft-seal {
+  top: calc(4px * var(--ft-s));
+  bottom: auto;
+  transform: none;
+}
+.ft-card.is-landscape.is-current .ft-badge-marriage {
+  right: calc(8px * var(--ft-s) + var(--ft-seal-size, 16px));
+}
+.ft-card.is-landscape.is-current .ft-badge-deceased {
+  right: calc(4px * var(--ft-s));
+  bottom: calc(4px * var(--ft-s));
+  height: auto;
+}
+.ft-card.is-landscape .ft-badge-adopted {
+  top: auto;
+  bottom: calc(4px * var(--ft-s));
+  left: calc(8px * var(--ft-s));
+}
+
 .ft-card:hover {
   box-shadow: var(--gm-shadow-md, 0 3px 14px rgba(50, 42, 30, 0.11));
 }
 .ft-card.is-current {
+  --ft-glow-angle: 0deg;
   border-color: var(--gm-cinnabar, #a63d32);
   border-left-color: var(--gm-cinnabar, #a63d32);
   border-left-width: 3px;
-  box-shadow: 0 0 0 1px var(--gm-cinnabar-soft, rgba(166, 61, 50, 0.12));
+  z-index: 3;
+  box-shadow:
+    0 0 0 1px rgba(166, 61, 50, 0.35),
+    0 0 10px rgba(166, 61, 50, 0.22);
+  animation: ft-current-halo 2.4s ease-in-out infinite;
+}
+/* 只在边框上跑一圈高光，不铺到卡片正面 */
+.ft-card.is-current::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 11px;
+  padding: 2.5px;
+  box-sizing: border-box;
+  background: conic-gradient(
+    from var(--ft-glow-angle),
+    rgba(166, 61, 50, 0.15) 0deg,
+    rgba(166, 61, 50, 0.15) 280deg,
+    rgba(212, 140, 90, 1) 310deg,
+    rgba(255, 220, 180, 0.95) 325deg,
+    rgba(212, 140, 90, 1) 340deg,
+    rgba(166, 61, 50, 0.15) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 4;
+  animation: ft-current-spin 2.2s linear infinite;
 }
 .ft-card.is-deceased {
   opacity: 0.72;
@@ -298,7 +432,7 @@ onBeforeUnmount(clearPress);
 
 /* ── 名字 ── */
 .ft-card-name {
-  margin-top: 8px;
+  margin-top: var(--ft-name-mt, 8px);
   font-family: "Noto Serif SC", "Songti SC", serif;
   font-size: var(--ft-name-size);
   font-weight: 600;
@@ -312,9 +446,9 @@ onBeforeUnmount(clearPress);
   transition: font-size var(--ft-card-dur) var(--ft-card-ease);
 }
 .ft-card-kinship {
-  margin-top: 2px;
+  margin-top: calc(2px * var(--ft-s, 1));
   font-family: "Noto Sans SC", "PingFang SC", sans-serif;
-  font-size: 10px;
+  font-size: var(--ft-kinship-size, 10px);
   font-weight: 400;
   color: var(--gm-text-muted, #7a756c);
   opacity: 0.9;
@@ -325,7 +459,7 @@ onBeforeUnmount(clearPress);
 }
 .ft-kinship-tags {
   margin-top: 1px;
-  font-size: 9px;
+  font-size: var(--ft-tag-size, 9px);
   line-height: 1.2;
   opacity: 0.8;
   white-space: nowrap;
@@ -339,23 +473,23 @@ onBeforeUnmount(clearPress);
 .ft-card-kinship--unknown {
   opacity: 0.45;
   cursor: help;
-  font-size: 12px;
+  font-size: calc(12px * var(--ft-s, 1));
   user-select: none;
 }
 
 /* ── 称呼加载中：三点跳动 ── */
 .ft-card-kinship--loading {
   display: flex;
-  gap: 4px;
+  gap: calc(4px * var(--ft-s, 1));
   align-items: center;
   justify-content: center;
-  margin-top: 5px;
-  height: 13px;
+  margin-top: calc(5px * var(--ft-s, 1));
+  height: calc(13px * var(--ft-s, 1));
 }
 .ft-kinship-dot {
   display: inline-block;
-  width: 5px;
-  height: 5px;
+  width: calc(5px * var(--ft-s, 1));
+  height: calc(5px * var(--ft-s, 1));
   border-radius: 50%;
   background: var(--name-fill);
   opacity: 0.25;
@@ -406,17 +540,17 @@ onBeforeUnmount(clearPress);
 /* ── 朱砂「本」印（右下角；与「故」同排，本人又已故时「故」在其左侧） ── */
 .ft-seal {
   position: absolute;
-  bottom: 4px;
-  right: 4px;
-  width: 16px;
-  height: 16px;
+  bottom: calc(4px * var(--ft-s, 1));
+  right: calc(4px * var(--ft-s, 1));
+  width: var(--ft-seal-size, 16px);
+  height: var(--ft-seal-size, 16px);
   border: 1px solid var(--gm-cinnabar, #a63d32);
   border-radius: 2px;
   color: var(--gm-cinnabar, #a63d32);
   font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 10px;
+  font-size: var(--ft-seal-font, 10px);
   font-weight: 700;
-  line-height: 14px;
+  line-height: calc(var(--ft-seal-size, 16px) - 2px);
   text-align: center;
   background: var(--gm-cinnabar-soft, rgba(166, 61, 50, 0.1));
   pointer-events: none;
@@ -426,10 +560,10 @@ onBeforeUnmount(clearPress);
 /* ── 角标 ── */
 .ft-badge {
   position: absolute;
-  font-size: 9px;
+  font-size: var(--ft-badge-size, 9px);
   font-weight: 600;
   line-height: 1;
-  padding: 2px 5px;
+  padding: calc(2px * var(--ft-s, 1)) calc(5px * var(--ft-s, 1));
   border-radius: 3px;
   pointer-events: none;
   z-index: 2;
@@ -454,21 +588,21 @@ onBeforeUnmount(clearPress);
   color: #3a524c;
 }
 .ft-card.is-current .ft-badge-deceased {
-  right: 23px;
-  height: 16px;
+  right: calc(7px + var(--ft-seal-size, 16px));
+  height: var(--ft-seal-size, 16px);
   box-sizing: border-box;
   display: flex;
   align-items: center;
 }
 .ft-badge-deceased {
-  bottom: 4px;
-  right: 4px;
+  bottom: calc(4px * var(--ft-s, 1));
+  right: calc(4px * var(--ft-s, 1));
   background: rgba(235, 230, 220, 0.95);
   border: 1px solid #b0aaa0;
   color: #6a6560;
   font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 10px;
-  padding: 2px 4px;
+  font-size: var(--ft-seal-font, 10px);
+  padding: calc(2px * var(--ft-s, 1)) calc(4px * var(--ft-s, 1));
   pointer-events: auto;
   cursor: default;
 }
@@ -488,6 +622,26 @@ onBeforeUnmount(clearPress);
   }
 }
 
+@keyframes ft-current-spin {
+  to {
+    --ft-glow-angle: 360deg;
+  }
+}
+
+@keyframes ft-current-halo {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(166, 61, 50, 0.3),
+      0 0 8px rgba(166, 61, 50, 0.18);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(166, 61, 50, 0.5),
+      0 0 14px rgba(166, 61, 50, 0.32);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ft-card {
     transition:
@@ -501,6 +655,16 @@ onBeforeUnmount(clearPress);
   }
   .ft-card-kinship {
     animation: none;
+  }
+  .ft-card.is-current {
+    animation: none;
+    box-shadow:
+      0 0 0 2px rgba(166, 61, 50, 0.5),
+      0 0 12px rgba(166, 61, 50, 0.28);
+  }
+  .ft-card.is-current::before {
+    animation: none;
+    background: rgba(166, 61, 50, 0.7);
   }
 }
 </style>

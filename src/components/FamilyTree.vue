@@ -7,10 +7,12 @@
       `density-${props.density}`,
       `theme-${props.edgeTheme}`,
       `chrome-${props.chrome}`,
+      { 'branch-direct': props.branchMode === 'direct' },
     ]"
     :style="{
       '--card-w': metrics.cardW + 'px',
       '--card-h': metrics.cardH + 'px',
+      '--ft-content-scale': String(metrics.contentScale ?? 1),
     }"
     @wheel.prevent="onWheel"
     @mousedown="onPanStart"
@@ -87,6 +89,7 @@
               :is-kinship-loading="isKinshipLoading"
               :chrome="props.chrome"
               :show-sensitive-tags="props.showSensitiveTags"
+              :orientation="isLandscape ? 'landscape' : 'portrait'"
               @click="onCardClick"
               @contextmenu="onCardCtx"
               @hover="onCardHover"
@@ -94,6 +97,17 @@
               @toggle-select="(id) => emit('toggle-select', id)"
             />
           </template>
+          <!-- 直系优先：旁系折叠 / 展开 -->
+          <button
+            v-if="u.collateralFold"
+            type="button"
+            class="ft-collateral-fold"
+            :class="{ 'is-expanded': u.collateralFold.expanded }"
+            :title="u.collateralFold.expanded ? '收起旁系' : `展开旁系 ${u.collateralFold.count} 支`"
+            @click.stop="toggleCollateral(u.id)"
+          >
+            {{ u.collateralFold.expanded ? "收起旁系" : `旁系 +${u.collateralFold.count}` }}
+          </button>
         </div>
       </div>
     </div>
@@ -120,13 +134,15 @@ import { useViewportPanZoom } from "../composables/useViewportPanZoom";
 import { DEFAULT_EDGE_STYLE } from "../config/edgeStyles";
 import { DEFAULT_LAYOUT_MODE } from "../config/layoutModes";
 import { CHILD_TYPES } from "../config/relationTypes";
+import { LayoutMode } from "../config/layoutModes";
 import {
+  BranchMode,
   ChromeMode,
   Density,
   EdgeTheme,
-  getDensityMetrics,
+  getOrientedCardMetrics,
 } from "../config/viewSchemes";
-import { buildFamilyLayout } from "../diagram";
+import { buildFamilyLayout, layoutDirectionOf } from "../diagram";
 import { buildFamilyEdges, findHighlightedPath } from "../diagram/edges";
 import { findSpouseChildHighlight, mergeHighlight } from "../diagram/edges/spouseHighlight";
 import FamilyTreeCard from "./FamilyTreeCard.vue";
@@ -148,19 +164,46 @@ const props = defineProps({
   density: { type: String, default: Density.DEFAULT },
   edgeTheme: { type: String, default: EdgeTheme.INK },
   chrome: { type: String, default: ChromeMode.FULL },
+  branchMode: { type: String, default: BranchMode.FULL },
   /** 展示非婚生等敏感标签（编辑页开启；分享页默认关闭） */
   showSensitiveTags: { type: Boolean, default: false },
   kinshipMode: { type: String, default: "default" },
 });
 
-const metrics = computed(() => getDensityMetrics(props.density));
-const marriageOffsetY = computed(() => Math.round(metrics.value.cardH * (58 / 120)));
+/** 直系优先下已展开旁系的父单元 mainId */
+const expandedParentIds = ref(new Set());
+
+function toggleCollateral(unitMainId) {
+  const next = new Set(expandedParentIds.value);
+  if (next.has(unitMainId)) next.delete(unitMainId);
+  else next.add(unitMainId);
+  expandedParentIds.value = next;
+}
+
+watch(
+  () => props.branchMode,
+  () => {
+    expandedParentIds.value = new Set();
+  },
+);
+
+const isLandscape = computed(
+  () => layoutDirectionOf(props.layoutMode) === LayoutMode.HORIZONTAL,
+);
+const metrics = computed(() =>
+  getOrientedCardMetrics(props.density, { landscape: isLandscape.value }),
+);
+/** 竖卡婚姻短线的垂直偏移；横卡叠放时不用 */
+const marriageOffsetY = computed(() =>
+  isLandscape.value ? 0 : Math.round(metrics.value.cardH * (58 / 120)),
+);
 const cardMetrics = computed(() => ({
   cardW: metrics.value.cardW,
   cardH: metrics.value.cardH,
   padX: metrics.value.padX,
   padY: metrics.value.padY,
   spouseGap: metrics.value.spouseGap,
+  landscape: metrics.value.landscape,
 }));
 const emit = defineEmits([
   "member-click",
@@ -218,9 +261,9 @@ watch(
   { immediate: true, deep: true },
 );
 
-// 切换布局 / 疏密后自动适应画布
+// 切换布局 / 疏密 / 分支模式后自动适应画布
 watch(
-  () => [props.layoutMode, props.density],
+  () => [props.layoutMode, props.density, props.branchMode],
   () => {
     nextTick(() => {
       setTimeout(() => fitView(canvas.value), 50);
@@ -238,6 +281,8 @@ const layoutUnits = computed(() => {
     members: props.members,
     relationships: props.relationships,
     currentMemberId: props.currentMember?.id ?? null,
+    branchMode: props.branchMode,
+    expandedParentIds: expandedParentIds.value,
     options: {
       cardW: m.cardW,
       cardH: m.cardH,
@@ -246,7 +291,6 @@ const layoutUnits = computed(() => {
       siblingGap: m.siblingGap,
       generationGap: m.generationGap,
       spouseGap: m.spouseGap,
-      unitH: m.cardH + m.padY * 2,
     },
   });
 });
@@ -312,7 +356,7 @@ const svgEdges = computed(() => {
   return buildFamilyEdges({
     layoutUnits: layoutUnits.value,
     relationships: props.relationships,
-    layoutMode: props.layoutMode,
+    layoutMode: layoutDirectionOf(props.layoutMode),
     edgeStyle: props.edgeStyle,
     edgeTheme: props.edgeTheme,
     edgeWidth: m.edgeWidth,
@@ -442,6 +486,7 @@ defineExpose({
 .ft-unit {
   position: absolute;
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   justify-content: center;
   gap: 0;
@@ -450,6 +495,12 @@ defineExpose({
   border-radius: 10px;
   background: rgba(243, 238, 228, 0.55);
   overflow: visible;
+}
+
+/* 横版：横卡纵向叠放 */
+.ft-wrap.layout-horizontal .ft-unit {
+  flex-direction: column;
+  align-items: stretch;
 }
 
 /* 单元内配偶婚姻短线（宽度计入 spouseGap） */
@@ -465,7 +516,18 @@ defineExpose({
     opacity 0.15s,
     background 0.15s,
     height 0.15s,
+    width 0.15s,
     box-shadow 0.15s;
+}
+
+/* 横版婚姻短线：竖向连接叠放的横卡 */
+.ft-wrap.layout-horizontal .ft-marriage-link {
+  width: 2px;
+  height: var(--spouse-gap, 10px);
+  margin-top: 0;
+  margin-left: auto;
+  margin-right: auto;
+  align-self: center;
 }
 
 .ft-wrap.theme-relation .ft-marriage-link {
@@ -496,6 +558,18 @@ defineExpose({
   height: 0;
   opacity: 0.8;
 }
+.ft-wrap.layout-horizontal .ft-marriage-link.is-divorced {
+  border-top: none;
+  border-left: 1.5px dashed var(--gm-marriage-line, #5f7a86);
+  width: 0;
+  height: var(--spouse-gap, 10px);
+}
+.ft-wrap.layout-horizontal .ft-marriage-link.is-partner {
+  border-top: none;
+  border-left: 2px dotted var(--gm-marriage-line, #5f7a86);
+  width: 0;
+  height: var(--spouse-gap, 10px);
+}
 .ft-marriage-link.is-path {
   background: var(--gm-path, #9a6b3f);
   height: 2.5px;
@@ -508,6 +582,12 @@ defineExpose({
   border-top-color: var(--gm-path, #9a6b3f);
   border-top-width: 2px;
   box-shadow: none;
+}
+.ft-wrap.layout-horizontal .ft-marriage-link.is-divorced.is-path,
+.ft-wrap.layout-horizontal .ft-marriage-link.is-partner.is-path {
+  border-top: none;
+  border-left-color: var(--gm-path, #9a6b3f);
+  border-left-width: 2px;
 }
 .ft-marriage-link.is-dimmed {
   opacity: 0.22;
@@ -544,10 +624,10 @@ defineExpose({
   background: rgba(243, 238, 228, 0.96);
   border: 1px solid rgba(90, 80, 60, 0.2);
   border-radius: 4px;
-  padding: 2px 7px;
+  padding: calc(2px * var(--ft-content-scale, 1)) calc(7px * var(--ft-content-scale, 1));
   box-shadow: var(--gm-shadow-sm);
   font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 10px;
+  font-size: calc(10px * var(--ft-content-scale, 1));
   line-height: 1.3;
   white-space: nowrap;
 }
@@ -580,5 +660,39 @@ defineExpose({
 /* 布局样式扩展点：后续新增 layout 模式时，在这里按 .layout-xxx 覆盖卡片视觉 */
 .ft-wrap.layout-vertical .ft-card {
   --layout-style-anchor: initial;
+}
+
+/* ── 旁系折叠按钮 ── */
+.ft-collateral-fold {
+  position: absolute;
+  left: 50%;
+  bottom: -14px;
+  transform: translateX(-50%);
+  z-index: 12;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(90, 80, 60, 0.28);
+  background: rgba(243, 238, 228, 0.96);
+  color: var(--gm-ink-muted, #7a756c);
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--gm-shadow-sm);
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
+.ft-collateral-fold:hover {
+  color: var(--gm-ink, #3a3832);
+  border-color: rgba(74, 106, 124, 0.45);
+  background: rgba(232, 236, 232, 0.98);
+}
+.ft-collateral-fold.is-expanded {
+  color: var(--gm-male, #3f5c6e);
+  border-color: rgba(74, 106, 124, 0.5);
 }
 </style>

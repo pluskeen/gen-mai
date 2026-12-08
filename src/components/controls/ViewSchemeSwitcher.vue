@@ -8,6 +8,7 @@
     >
       <span class="layout-switcher__cycle-label">切换样式</span>
     </button>
+    <div class="layout-switcher__name">{{ currentLabel }}</div>
   </div>
 </template>
 
@@ -28,6 +29,10 @@ const viewSchemeStore = useViewSchemeStore();
 const layoutContext = computed(() => ({
   currentMemberId: treeStore.currentMember?.id ?? null,
 }));
+
+const currentLabel = computed(
+  () => viewSchemeStore.currentScheme?.label ?? "",
+);
 
 function isSchemeAvailable(scheme) {
   if (scheme.requiresCurrentMember && !layoutContext.value.currentMemberId) return false;
@@ -63,6 +68,10 @@ function cycleScheme() {
   top: 84px;
   right: 20px;
   z-index: 99;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 
 .layout-switcher__cycle {
@@ -93,6 +102,20 @@ function cycleScheme() {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
+}
+
+.layout-switcher__name {
+  max-width: 96px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--gm-text-muted, #7a756c);
+  text-align: center;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
 }
 
 @media (max-width: 900px) {

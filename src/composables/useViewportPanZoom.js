@@ -163,16 +163,22 @@ export function useViewportPanZoom() {
 
   function focusMember(memberId, layoutUnits, canvas, cardMetrics) {
     if (!containerRef.value || memberId == null) return;
-    const { cardW, cardH, padX, padY, spouseGap } = cardMetrics;
+    const { cardW, cardH, padX, padY, spouseGap, landscape } = cardMetrics;
 
     let targetCard = null;
     for (const unit of layoutUnits) {
       const card = unit.cards.find((c) => c.id === memberId);
       if (card) {
-        targetCard = {
-          x: unit.x + padX + card.cardIndex * (cardW + spouseGap) + cardW / 2,
-          y: unit.y + padY + cardH / 2,
-        };
+        // 竖卡：配偶横向并排；横卡：配偶纵向叠放
+        targetCard = landscape
+          ? {
+              x: unit.x + padX + cardW / 2,
+              y: unit.y + padY + card.cardIndex * (cardH + spouseGap) + cardH / 2,
+            }
+          : {
+              x: unit.x + padX + card.cardIndex * (cardW + spouseGap) + cardW / 2,
+              y: unit.y + padY + cardH / 2,
+            };
         break;
       }
     }

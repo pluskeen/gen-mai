@@ -70,6 +70,7 @@
         :density="viewSchemeStore.currentScheme.density"
         :edge-theme="viewSchemeStore.currentScheme.edgeTheme"
         :chrome="viewSchemeStore.currentScheme.chrome"
+        :branch-mode="viewSchemeStore.currentScheme.branchMode"
         :kinship-mode="treeStore.kinshipMode"
         :show-sensitive-tags="shouldShowSensitiveTags(hiddenFields)"
         @member-click="m => currentMember = m"

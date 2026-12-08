@@ -17,6 +17,11 @@ export const ChromeMode = Object.freeze({
   MINIMAL: "minimal",
 });
 
+export const BranchMode = Object.freeze({
+  FULL: "full",
+  DIRECT: "direct",
+});
+
 /** 疏密对应的布局度量（FamilyTree 默认值的变体） */
 export const DENSITY_METRICS = Object.freeze({
   [Density.DEFAULT]: Object.freeze({
@@ -29,17 +34,20 @@ export const DENSITY_METRICS = Object.freeze({
     spouseGap: 12,
     edgeWidth: 1.2,
     softWidth: 3.2,
+    /** 卡片内头像 / 字号相对默认的倍率 */
+    contentScale: 1,
   }),
   [Density.POSTER]: Object.freeze({
-    cardW: 100,
-    cardH: 136,
-    padX: 8,
-    padY: 8,
+    cardW: 112,
+    cardH: 152,
+    padX: 10,
+    padY: 10,
     siblingGap: 56,
     generationGap: 96,
-    spouseGap: 16,
+    spouseGap: 18,
     edgeWidth: 1.6,
     softWidth: 4.2,
+    contentScale: 1.22,
   }),
   [Density.COMPACT]: Object.freeze({
     cardW: 76,
@@ -51,12 +59,12 @@ export const DENSITY_METRICS = Object.freeze({
     spouseGap: 10,
     edgeWidth: 1.0,
     softWidth: 2.4,
+    contentScale: 0.88,
   }),
 });
 
 /**
  * 具名视图方案（「切换样式」循环顺序）。
- * 后续自定义弹框可编辑此列表或覆盖单项。
  */
 export const VIEW_SCHEMES = Object.freeze([
   Object.freeze({
@@ -67,6 +75,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
+    branchMode: BranchMode.FULL,
     requiresCurrentMember: false,
   }),
   Object.freeze({
@@ -77,6 +86,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
+    branchMode: BranchMode.FULL,
     requiresCurrentMember: false,
   }),
   Object.freeze({
@@ -87,6 +97,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
+    branchMode: BranchMode.FULL,
     requiresCurrentMember: false,
   }),
   Object.freeze({
@@ -97,6 +108,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.POSTER,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
+    branchMode: BranchMode.FULL,
     requiresCurrentMember: false,
   }),
   Object.freeze({
@@ -107,6 +119,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.RELATION,
     chrome: ChromeMode.FULL,
+    branchMode: BranchMode.FULL,
     requiresCurrentMember: false,
   }),
   Object.freeze({
@@ -117,6 +130,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.COMPACT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.MINIMAL,
+    branchMode: BranchMode.FULL,
     requiresCurrentMember: false,
   }),
   Object.freeze({
@@ -127,7 +141,30 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
+    branchMode: BranchMode.FULL,
     requiresCurrentMember: false,
+  }),
+  Object.freeze({
+    id: "ego-center",
+    label: "本人中心",
+    layoutMode: LayoutMode.EGO,
+    edgeStyle: EdgeStyle.ELBOW,
+    density: Density.DEFAULT,
+    edgeTheme: EdgeTheme.INK,
+    chrome: ChromeMode.FULL,
+    branchMode: BranchMode.FULL,
+    requiresCurrentMember: true,
+  }),
+  Object.freeze({
+    id: "direct-line",
+    label: "直系优先",
+    layoutMode: LayoutMode.VERTICAL,
+    edgeStyle: EdgeStyle.ELBOW,
+    density: Density.DEFAULT,
+    edgeTheme: EdgeTheme.INK,
+    chrome: ChromeMode.FULL,
+    branchMode: BranchMode.DIRECT,
+    requiresCurrentMember: true,
   }),
 ]);
 
@@ -151,4 +188,28 @@ export function findSchemeIndexById(id) {
 
 export function getDensityMetrics(density) {
   return DENSITY_METRICS[density] ?? DENSITY_METRICS[Density.DEFAULT];
+}
+
+/**
+ * 按树方向取卡片度量。
+ * 纵向树用竖卡；横向树用横卡（配偶在单元内纵向叠放）。
+ */
+export function getOrientedCardMetrics(density, { landscape = false } = {}) {
+  const base = getDensityMetrics(density);
+  if (!landscape) {
+    return {
+      ...base,
+      landscape: false,
+    };
+  }
+  const s = base.contentScale ?? 1;
+  return {
+    ...base,
+    landscape: true,
+    cardW: Math.round(152 * s),
+    cardH: Math.round(64 * s),
+    padX: Math.max(6, Math.round(base.padX * 1.1)),
+    padY: Math.max(6, Math.round(base.padY * 1.1)),
+    spouseGap: Math.max(8, Math.round(10 * s)),
+  };
 }
