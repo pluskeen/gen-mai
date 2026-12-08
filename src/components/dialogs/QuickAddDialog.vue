@@ -229,7 +229,6 @@ const props = defineProps({
   modelValue:  { type: Boolean, default: false },
   anchorMember:{ type: Object,  default: null },
   initialMode: { type: String,  default: 'child' },
-  presetOtherParentId: { type: [String, Number], default: null },
 })
 const emit = defineEmits(['update:modelValue'])
 const treeListStore = useTreeListStore()
@@ -262,7 +261,6 @@ const {
 } = useQuickAddDialog({
   getAnchorMember: () => props.anchorMember,
   getInitialMode: () => props.initialMode,
-  getPresetOtherParent: () => props.presetOtherParentId,
   getVisible: toRef(props, 'modelValue'),
   close: (v) => emit('update:modelValue', v),
 })

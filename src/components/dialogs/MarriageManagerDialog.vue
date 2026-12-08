@@ -46,18 +46,17 @@
         </div>
       </div>
 
-      <!-- 另一方不详：子女的另一方明确未知，如私生子、生母不明 -->
-      <div v-if="groups" class="mm-extra">
+      <!-- 另一方不详：有这类子女时才展示；空时不占位（与「归属未确认」一致） -->
+      <div v-if="groups && groups.unknown.length" class="mm-extra">
         <div class="mm-extra-head">
           <span class="mm-extra-title">另一方不详</span>
           <el-button size="small" link type="primary" @click="addChild(UNKNOWN_PARENT)">+ 子女</el-button>
         </div>
-        <div v-if="groups.unknown.length" class="mm-kids">
+        <div class="mm-kids">
           <span v-for="c in groups.unknown" :key="c.id" class="mm-kid">
             {{ c.name }}<em v-if="c.isAdopted" class="mm-kid-tag">养</em>
           </span>
         </div>
-        <div v-else class="mm-kids-empty">暂无</div>
       </div>
 
       <!-- 归属未确认：这些子女还没标明另一方，需要到「子女归属」中确认 -->
@@ -261,7 +260,6 @@ const tagType = (m) => (m.isPartner ? 'warning' : m.isActive ? 'success' : 'info
 }
 .mm-extra-title { font-size: 13px; font-weight: 600; color: #444; }
 .mm-extra .mm-kids { padding: 0; }
-.mm-extra .mm-kids-empty { padding: 0; }
 .mm-hint { margin-top: 6px; font-size: 12px; color: #c05a20; }
 .mm-assign {
   display: flex;

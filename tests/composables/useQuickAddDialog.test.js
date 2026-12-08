@@ -28,7 +28,7 @@ const union = (id, a, b, type, oa, ob = 1) =>
   R(id, a, b, type, { orderBy: { [a]: oa, [b]: ob } });
 
 /** 建好族谱与对话框 composable；返回常用句柄 */
-function setup({ policy = "plural", members = [], relationships = [], anchorId, mode = "child", getPreset = () => null }) {
+function setup({ policy = "plural", members = [], relationships = [], anchorId, mode = "child" }) {
   setActivePinia(createPinia());
   const list = useTreeListStore();
   const id = list.createTree("测试", { marriagePolicy: policy });
@@ -42,7 +42,6 @@ function setup({ policy = "plural", members = [], relationships = [], anchorId, 
     getInitialMode: () => mode,
     getVisible: () => false,
     close: () => {},
-    getPresetOtherParent: getPreset,
   });
   dialog.switchMode(mode);
   const fill = (patch) => Object.assign(dialog.form, { name: "新人", birthDate: "2000-01-01" }, patch);
@@ -432,37 +431,6 @@ describe("快速添加父母", () => {
     await dialog.handleSubmit();
     expect(store.members).toHaveLength(before);
     expect(msg.error).toHaveBeenCalledWith("已有爸爸，无法重复添加");
-  });
-});
-
-describe("从家庭面板某段结合下添加子女（预选另一方）", () => {
-  // 每次新建数组，避免用例之间共享 store 数据
-  const twoWives = () => ({
-    members: [M("f", "张父", "male"), ext("w1", "王氏", "female"), ext("w2", "李氏", "female")],
-    relationships: [union("u1", "f", "w1", "divorced", 1), union("u2", "f", "w2", "spouse", 2)],
-    anchorId: "f",
-  });
-
-  it("预选的另一方覆盖默认值，多段婚姻下也不再需要手动选", async () => {
-    const { store, dialog, fill, edgesOf } = setup({ ...twoWives(), mode: "child", getPreset: () => "w2" });
-    expect(dialog.form.otherParentId).toBe("w2");
-    fill({ childType: AddRole.SON });
-    await dialog.handleSubmit();
-    const child = store.members.find((m) => m.name === "新人");
-    expect(edgesOf((r) => r.relatedId === child.id)[0].attrs.otherParentId).toBe("w2");
-  });
-
-  it("预选「不详」时写入 otherParentId: null", async () => {
-    const { store, dialog, fill, edgesOf } = setup({ ...twoWives(), mode: "child", getPreset: () => UNKNOWN_PARENT });
-    fill({});
-    await dialog.handleSubmit();
-    const child = store.members.find((m) => m.name === "新人");
-    expect(edgesOf((r) => r.relatedId === child.id)[0].attrs).toEqual({ otherParentId: null });
-  });
-
-  it("没有预选时保持原行为：多段婚姻下必须手动选", () => {
-    const { dialog } = setup({ ...twoWives(), mode: "child" });
-    expect(dialog.form.otherParentId).toBeNull();
   });
 });
 

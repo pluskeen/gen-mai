@@ -1,8 +1,7 @@
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessage } from "element-plus";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import {
   CHILD_TYPES,
-  Gender,
   RelationType,
   UNION_TYPES,
 } from "../config/relationTypes";
@@ -14,48 +13,20 @@ import {
   partnerIdOf,
 } from "../domain/unionAttrs";
 import { useTreeStore } from "../stores/treeStore";
-import { buildPreviewHtml, describeGraphChanges } from "../domain/changePreview";
+import {
+  AddRole,
+  NEW_PARENT,
+  ROLE_LABEL,
+  UNKNOWN_PARENT,
+  genderOfRole,
+  isElderRole,
+  otherParentRoleOf,
+} from "./addRoles";
+import { applyAddChild } from "./useAddChild";
+import { useGraphWritePreview } from "./useGraphWritePreview";
 import { useMarriageManager, UnionMode } from "./useMarriageManager";
 
-/** 子女「另一方」选项：明确不详（如私生子、生母不明） */
-export const UNKNOWN_PARENT = "__unknown__";
-/** 子女「另一方」选项：当场新建一位外来配偶 / 伴侣作为另一方 */
-export const NEW_PARENT = "__new__";
-
-/** 表单里选的称谓：决定新成员的性别、是否领养、长幼；写库时换算为与性别无关的关系类型 */
-export const AddRole = Object.freeze({
-  FATHER: "father",
-  MOTHER: "mother",
-  SON: "son",
-  DAUGHTER: "daughter",
-  ADOPTED_SON: "adopted_son",
-  ADOPTED_DAUGHTER: "adopted_daughter",
-  ELDER_BROTHER: "elder_brother",
-  YOUNGER_BROTHER: "younger_brother",
-  ELDER_SISTER: "elder_sister",
-  YOUNGER_SISTER: "younger_sister",
-});
-
-const ROLE_LABEL = {
-  [AddRole.FATHER]: "爸爸",
-  [AddRole.MOTHER]: "妈妈",
-  [AddRole.SON]: "儿子",
-  [AddRole.DAUGHTER]: "女儿",
-  [AddRole.ADOPTED_SON]: "养子",
-  [AddRole.ADOPTED_DAUGHTER]: "养女",
-  [AddRole.ELDER_BROTHER]: "哥哥",
-  [AddRole.YOUNGER_BROTHER]: "弟弟",
-  [AddRole.ELDER_SISTER]: "姐姐",
-  [AddRole.YOUNGER_SISTER]: "妹妹",
-};
-const FEMALE_ROLES = new Set([
-  AddRole.MOTHER, AddRole.DAUGHTER, AddRole.ADOPTED_DAUGHTER, AddRole.ELDER_SISTER, AddRole.YOUNGER_SISTER,
-]);
-const genderOfRole = (role) => (FEMALE_ROLES.has(role) ? Gender.FEMALE : Gender.MALE);
-const childRelTypeOf = (role) =>
-  role === AddRole.ADOPTED_SON || role === AddRole.ADOPTED_DAUGHTER ? RelationType.ADOPTED_CHILD : RelationType.CHILD;
-const isElderRole = (role) => role === AddRole.ELDER_BROTHER || role === AddRole.ELDER_SISTER;
-const otherParentRoleOf = (role) => (role === AddRole.FATHER ? AddRole.MOTHER : AddRole.FATHER);
+export { AddRole, NEW_PARENT, UNKNOWN_PARENT } from "./addRoles";
 
 const MODES = [
   { value: "child", label: "添加子女" },
@@ -65,13 +36,9 @@ const MODES = [
 
 /**
  * 快速添加弹框：模式切换、上下文计算与提交逻辑。
- * @param {import('vue').ToRefs | object} options
- * @param {() => object|null} options.getAnchorMember
- * @param {() => string} options.getInitialMode
- * @param {() => boolean} options.getVisible
- * @param {(v: boolean) => void} options.close
+ * 子女写入复用 applyAddChild；从家庭面板添加子女请用 useAddChild / AddChildDialog。
  */
-export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible, close, getPresetOtherParent = () => null }) {
+export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible, close }) {
   const treeStore = useTreeStore();
   const {
     marriagePolicy,
@@ -80,6 +47,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     activeSpouseNames,
     canHaveActiveMarriage,
   } = useMarriageManager({ getAnchorMember });
+  const { notify, finish, previewThenCommit } = useGraphWritePreview({ treeStore, close });
   const formRef = ref(null);
   const selectedMode = ref(getInitialMode() || "child");
 
@@ -160,7 +128,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     return null;
   }
 
-  /** 锚点已有的父（role=FATHER）/ 母（role=MOTHER）的 id */
   function getExistingParentId(role) {
     const anchor = getAnchorMember();
     return anchor ? findParentId(anchor.id, genderOfRole(role)) : null;
@@ -171,14 +138,12 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   const parentBothExist = computed(() => alreadyHasFather.value && alreadyHasMother.value);
   const canAddSibling = computed(() => alreadyHasFather.value || alreadyHasMother.value);
 
-  /** 添加父母时已有的另一方父/母（如添加妈妈时的爸爸） */
   const existingCoParent = computed(() => {
     if (!form.parentType) return null;
     const id = getExistingParentId(otherParentRoleOf(form.parentType));
     return id != null ? treeStore.memberMap.get(id) ?? null : null;
   });
 
-  /** 另一方父/母现有的配偶 / 伴侣中，性别对得上的人，可直接选为要添加的父/母 */
   const parentCandidates = computed(() => {
     const anchor = getAnchorMember();
     const coParent = existingCoParent.value;
@@ -209,10 +174,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
 
   const otherParentOptions = computed(() => existingMarriages.value);
   const isNewOtherParent = computed(() => form.otherParentId === NEW_PARENT);
-  /** 新建另一方的性别：与锚点相反（锚点性别未知时按女性） */
-  const newParentGender = computed(() =>
-    getAnchorMember()?.gender === Gender.FEMALE ? Gender.MALE : Gender.FEMALE,
-  );
   const needSelectOtherParent = computed(() => otherParentOptions.value.length > 1);
 
   const contextInfo = computed(() => {
@@ -248,9 +209,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     form.siblingType = AddRole.YOUNGER_BROTHER;
     form.otherParentId =
       otherParentOptions.value.length === 1 ? otherParentOptions.value[0].spouseId : null;
-    // 从家庭面板某段结合下进入时，另一方已确定，覆盖默认值
-    const preset = getPresetOtherParent();
-    if (mode === "child" && preset != null) form.otherParentId = preset;
     form.newParentName = "";
     form.newParentUnion = UnionMode.MARRIAGE;
 
@@ -265,7 +223,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     nextTick(() => formRef.value?.clearValidate?.());
   }
 
-  // 同步执行：必须在赋值的当下完成，不能拖到提交流程中的微任务里，否则会读到试跑产生的临时状态
+  // 同步执行：必须在赋值的当下完成，不能拖到提交流程中的微任务里
   watch(
     () => form.parentType,
     () => {
@@ -279,7 +237,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     initFormForMode(mode);
   }
 
-  /** 没有父母时仍可切到兄弟姐妹面板，由面板本身给出提示与「去添加父母」入口 */
   function onModeTabClick(mode) {
     switchMode(mode);
   }
@@ -297,61 +254,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
 
   function onClosed() {
     initFormForMode("child");
-  }
-
-  /**
-   * 试跑期间（recorder 非空）不弹出提示、不关闭弹框，而是把提示收集起来；
-   * 正式提交时才真正弹出。error 会阻断提交，warning 会出现在预览里。
-   */
-  let recorder = null;
-  const notify = {
-    success(msg) {
-      if (!recorder) ElMessage.success(msg);
-    },
-    warning(msg) {
-      if (recorder) recorder.push({ type: "warning", text: msg });
-      else ElMessage.warning(msg);
-    },
-    error(msg) {
-      if (recorder) recorder.push({ type: "error", text: msg });
-      else ElMessage.error(msg);
-    },
-  };
-  function finish() {
-    if (!recorder) close(false);
-  }
-
-  const cloneRows = (rows) => JSON.parse(JSON.stringify(rows ?? []));
-
-  /**
-   * 在克隆出来的数据上试跑 run，结束后还原 store。
-   * 原数组从不被原地修改（store 的增删改都是替换 ref 或新建数组），
-   * 所以把 ref 指回原数组即可完整还原，不会残留试跑数据。
-   */
-  function simulate(run) {
-    const origMembers = treeStore.members;
-    const origRels = treeStore.relationships;
-    const origBin = treeStore.recycleBin;
-    treeStore.members = cloneRows(origMembers);
-    treeStore.relationships = cloneRows(origRels);
-    treeStore.recycleBin = cloneRows(origBin);
-    recorder = [];
-    try {
-      run(); // 必须同步：中间不能让出事件循环，否则 watch 等异步回调会读到试跑状态
-      return {
-        notes: recorder,
-        members: treeStore.members,
-        relationships: treeStore.relationships,
-        beforeMembers: origMembers,
-        beforeRels: origRels,
-      };
-    } finally {
-      recorder = null;
-      treeStore.members = origMembers;
-      treeStore.relationships = origRels;
-      treeStore.recycleBin = origBin;
-      treeStore.consumeActionDesc(); // 丢弃试跑产生的操作记录描述
-    }
   }
 
   async function handleSubmit() {
@@ -394,131 +296,42 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       }
     }
 
-    const isDeceased = !!form.deathDate;
     const birthDate = form.birthDate || null;
     const deathDate = form.deathDate || null;
-    const birthDateLunar = birthDate ? (form.birthDateLunar || "") : "";
-    const deathDateLunar = deathDate ? (form.deathDateLunar || "") : "";
-    const payload = { anchor, anchorId: anchor.id, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased };
+    const payload = {
+      anchor,
+      anchorId: anchor.id,
+      birthDate,
+      deathDate,
+      birthDateLunar: birthDate ? form.birthDateLunar || "" : "",
+      deathDateLunar: deathDate ? form.deathDateLunar || "" : "",
+      isDeceased: !!deathDate,
+    };
 
-    // 先试跑一遍拿到真实变更清单；有阻断性错误则直接报错、不写入
-    let sim;
-    try {
-      sim = simulate(() => runSubmit(payload));
-    } catch {
-      ElMessage.error("添加失败");
-      return;
-    }
-    const blocking = sim.notes.filter((n) => n.type === "error");
-    if (blocking.length) {
-      blocking.forEach((n) => ElMessage.error(n.text));
-      return;
-    }
-    const changeLines = describeGraphChanges({
-      beforeMembers: sim.beforeMembers,
-      beforeRels: sim.beforeRels,
-      afterMembers: sim.members,
-      afterRels: sim.relationships,
+    await previewThenCommit({
+      run: () => runSubmit(payload),
+      birthDate,
+      warnMissingBirth: !isExistingParentPick.value,
     });
-    if (!changeLines.length) return;
-
-    const warnings = sim.notes.filter((n) => n.type === "warning").map((n) => n.text);
-    if (!birthDate && !isExistingParentPick.value) {
-      warnings.unshift("未填写出生日期，将影响称呼的推导精度");
-    }
-    try {
-      await ElMessageBox.confirm(buildPreviewHtml(changeLines, warnings), "确认添加", {
-        confirmButtonText: "确认添加",
-        cancelButtonText: "返回修改",
-        type: warnings.length ? "warning" : "info",
-        dangerouslyUseHTMLString: true,
-      });
-    } catch {
-      return; // 取消：不写入
-    }
-
-    try {
-      runSubmit(payload);
-    } catch {
-      ElMessage.error("添加失败");
-    }
   }
 
   function runSubmit(payload) {
-    if (selectedMode.value === "child") submitChild(payload);
-    else if (selectedMode.value === "parent") submitParent(payload);
-    else if (selectedMode.value === "sibling") submitSibling(payload);
+    if (selectedMode.value === "child") {
+      applyAddChild({
+        treeStore,
+        anchor: payload.anchor,
+        form,
+        existingMarriages: existingMarriages.value,
+        notify,
+        finish,
+      });
+    } else if (selectedMode.value === "parent") {
+      submitParent(payload);
+    } else if (selectedMode.value === "sibling") {
+      submitSibling(payload);
+    }
   }
 
-  function submitChild({ anchor, anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
-    const childGender = genderOfRole(form.childType);
-    const childRelType = childRelTypeOf(form.childType);
-    const child = treeStore.addMember({
-      name: form.name,
-      gender: childGender,
-      birthDate,
-      deathDate,
-      birthDateLunar,
-      deathDateLunar,
-      isDeceased,
-    });
-    const isExternalAnchor = !!anchor.isSpouseMember;
-    // 不改写 form（试跑与正式提交要读到同样的选择），用本地变量保存另一方 id
-    let chosenOther = form.otherParentId;
-    if (!isExternalAnchor && isNewOtherParent.value) {
-      chosenOther = createOtherParent(anchorId);
-    }
-
-    if (isExternalAnchor) {
-      const partnerId =
-        (chosenOther !== UNKNOWN_PARENT && chosenOther) ||
-        existingMarriages.value.find((m) => m.isActive)?.spouseId ||
-        existingMarriages.value[0]?.spouseId;
-      if (!partnerId) {
-        notify.error("该外来配偶没有关联的主线成员（数据不完整），无法为其添加子女；请先删除后，从主线成员处重新「添加配偶」");
-        treeStore.deleteMember(child.id);
-        return;
-      }
-      treeStore.addRelationship({
-        memberId: partnerId,
-        relatedId: child.id,
-        relationType: childRelType,
-        attrs: { otherParentId: anchorId },
-      });
-    } else {
-      const otherUnknown = chosenOther === UNKNOWN_PARENT;
-      const otherParentId = otherUnknown ? null : chosenOther;
-      treeStore.addRelationship({
-        memberId: anchorId,
-        relatedId: child.id,
-        relationType: childRelType,
-        ...(otherUnknown
-          ? { attrs: { otherParentId: null } }
-          : otherParentId
-            ? { attrs: { otherParentId } }
-            : {}),
-      });
-      if (otherParentId) {
-        const otherParent = treeStore.memberMap.get(otherParentId);
-        // 外来配偶不写镜像边：亲子边上的 attrs.otherParentId 已足以表达
-        if (!otherParent?.isSpouseMember) {
-          treeStore.addRelationship({
-            memberId: otherParentId,
-            relatedId: child.id,
-            relationType: childRelType,
-            attrs: { otherParentId: anchorId },
-          });
-        }
-      }
-    }
-    notify.success(`已添加${ROLE_LABEL[form.childType]}「${form.name}」`);
-    finish();
-  }
-
-  /**
-   * 把 parentId 记为 childId 的父/母，另一方为 coParentId：
-   * 族内成员写一条亲子边；外来配偶不写亲子边，只记在另一方到子女的边上
-   */
   function linkParent(parentId, childId, coParentId, relationType = RelationType.CHILD) {
     if (!treeStore.memberMap.get(parentId)?.isSpouseMember) {
       treeStore.addRelationship({
@@ -532,11 +345,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     if (rel) treeStore.updateRelationship(rel.id, { attrs: { otherParentId: parentId } });
   }
 
-  /**
-   * 另一方名下的其他子女，只有能确定与锚点同父同母时才一并挂到 parentId 下：
-   * 另一方只有与 parentId 这一段结合、该子女的另一方尚未确认、且还没有同性别的父/母。
-   * 已归属别的婚姻 / 伴侣或明确「不详」的子女不动，避免同父异母被错挂。
-   */
   function attachFullSiblings(coParentId, parentId, anchorId) {
     const unions = listUnionRelations(coParentId, treeStore.relationships, UNION_TYPES);
     if (unions.length !== 1 || partnerIdOf(unions[0], coParentId) !== parentId) return;
@@ -553,22 +361,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       if (findParentId(r.relatedId, gender) != null) continue;
       linkParent(parentId, r.relatedId, coParentId, r.relationType);
     }
-  }
-
-  /** 新建外来配偶 / 伴侣并与锚点建立结合，返回其 id（用作子女的另一方） */
-  function createOtherParent(anchorId) {
-    const isPartner = form.newParentUnion === UnionMode.PARTNER;
-    const other = treeStore.addMember({
-      name: form.newParentName.trim(),
-      gender: newParentGender.value,
-      isSpouseMember: true,
-    });
-    treeStore.addRelationship({
-      memberId: anchorId,
-      relatedId: other.id,
-      relationType: isPartner ? RelationType.PARTNER : RelationType.SPOUSE,
-    });
-    return other.id;
   }
 
   function submitParent({ anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
@@ -645,7 +437,6 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       notify.error("请选择称谓");
       return;
     }
-    // 没有父母时面板已直接提示且确定按钮禁用，这里静默兜底，不再弹出二次提示
     if (!canAddSibling.value) return;
     const sibling = treeStore.addMember({
       name: form.name,

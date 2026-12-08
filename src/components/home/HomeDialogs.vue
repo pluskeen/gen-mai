@@ -6,8 +6,14 @@
     :model-value="quickAddDialogVisible"
     :anchor-member="quickAddAnchorMember"
     :initial-mode="quickAddMode"
-    :preset-other-parent-id="quickAddPresetOtherParent"
     @update:model-value="emit('update:quickAddDialogVisible', $event)"
+  />
+  <AddChildDialog
+    :model-value="addChildDialogVisible"
+    :anchor-member="addChildAnchorMember"
+    :preset-other-parent-id="addChildPresetOtherParent"
+    locked-other-parent
+    @update:model-value="emit('update:addChildDialogVisible', $event)"
   />
   <MemberEditDialog :model-value="editDialogVisible" :member="editingMember" @update:model-value="emit('update:editDialogVisible', $event)" />
   <SpouseMemberDialog :model-value="spouseMemberDialogVisible" :member="spouseMember" @update:model-value="emit('update:spouseMemberDialogVisible', $event)" />
@@ -21,6 +27,7 @@
 </template>
 
 <script setup>
+import AddChildDialog from "../dialogs/AddChildDialog.vue";
 import AddMemberDialog from "../dialogs/AddMemberDialog.vue";
 import MemberEditDialog from "../dialogs/MemberEditDialog.vue";
 import QuickAddDialog from "../dialogs/QuickAddDialog.vue";
@@ -37,7 +44,9 @@ defineProps({
   quickAddDialogVisible: { type: Boolean, default: false },
   quickAddAnchorMember: { type: Object, default: null },
   quickAddMode: { type: String, default: "child" },
-  quickAddPresetOtherParent: { type: [String, Number], default: null },
+  addChildDialogVisible: { type: Boolean, default: false },
+  addChildAnchorMember: { type: Object, default: null },
+  addChildPresetOtherParent: { type: [String, Number], default: null },
   editDialogVisible: { type: Boolean, default: false },
   editingMember: { type: Object, default: null },
   spouseMemberDialogVisible: { type: Boolean, default: false },
@@ -52,6 +61,7 @@ const emit = defineEmits([
   "update:sampleDialogVisible",
   "update:addMemberDialogVisible",
   "update:quickAddDialogVisible",
+  "update:addChildDialogVisible",
   "update:editDialogVisible",
   "update:spouseMemberDialogVisible",
   "update:marriageManagerVisible",
