@@ -1,7 +1,56 @@
 /**
- * 生成示例族谱所需的姓名素材及始祖出生年区间
- * 仅供 SampleDialog 随机生成数据使用
+ * 生成示例族谱所需的姓名素材、始祖出生年区间，以及可复现的种子预设
+ * 仅供 SampleDialog / sampleTree 使用
  */
+
+/**
+ * 示例预设。
+ * - kind: 'seed'  随机生成器 + 固定种子（可复现）
+ * - kind: 'fixed' 固定历史切片（如唐朝近支），不走随机
+ * includeFolk 仅在族谱允许多段婚姻时生效。
+ */
+export const SAMPLE_PRESETS = Object.freeze([
+  Object.freeze({
+    id: 'tang',
+    kind: 'fixed',
+    label: '唐朝近支',
+    description: '李渊至李显一支示意（非完整帝系），含头像，适合演示称呼与旁系',
+    generations: 4,
+    targetCount: 16,
+    includeFolk: false,
+  }),
+  Object.freeze({
+    id: 'classic',
+    kind: 'seed',
+    label: '经典三世',
+    description: '三代小家，结构清晰，适合入门体验',
+    seed: 202612081,
+    generations: 3,
+    targetCount: 14,
+    includeFolk: false,
+  }),
+  Object.freeze({
+    id: 'clan',
+    kind: 'seed',
+    label: '五世大家',
+    description: '代数多、人口多，便于压测树图与称谓',
+    seed: 20340,
+    generations: 5,
+    targetCount: 60,
+    includeFolk: false,
+  }),
+  Object.freeze({
+    id: 'folk',
+    kind: 'seed',
+    label: '复杂婚姻',
+    description: '含再婚、多段存续婚姻与非婚伴侣及其子女',
+    seed: 1039,
+    generations: 4,
+    targetCount: 36,
+    includeFolk: true,
+  }),
+])
+
 
 // ── 姓氏（男方/宗族姓氏池） ──────────────────────────────────
 export const SURNAMES = [

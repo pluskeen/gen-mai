@@ -6,7 +6,7 @@
     size="340px"
   >
     <div class="hp-body">
-      <p class="hp-tip">最多保留 10 条快照，点击「恢复」可还原到该时刻状态。</p>
+      <p class="hp-tip">最多保留 10 条。每条是该操作发生前的整图，点「恢复」即撤销该操作（可找回误删成员）。</p>
 
       <div v-if="snapshots.length === 0" class="hp-empty">
         <div class="hp-empty-icon">📋</div>
@@ -22,7 +22,7 @@
           <div class="hp-info">
             <div class="hp-desc">{{ snap.desc }}</div>
             <div class="hp-meta">
-              {{ formatTime(snap.ts) }} · {{ snap.members.length }} 位成员 · {{ snap.relationships.length }} 条关系
+              {{ formatTime(snap.ts) }} · 操作前 {{ snap.members.length }} 人 / {{ snap.relationships.length }} 条关系
             </div>
           </div>
           <button class="hp-btn" @click="restore(i)">恢复</button>
@@ -32,30 +32,6 @@
       <div v-if="snapshots.length > 0" class="hp-clear-row">
         <button class="hp-clear-btn" @click="handleClearHistory">清除全部历史</button>
       </div>
-
-      <div class="hp-recycle-head">回收站（{{ recycleItems.length }}）</div>
-      <div v-if="recycleItems.length === 0" class="hp-empty hp-empty--small">
-        <p>回收站为空</p>
-      </div>
-      <div v-else class="hp-list">
-        <div
-          v-for="item in recycleItems"
-          :key="item.recycleId"
-          class="hp-item"
-        >
-          <div class="hp-info">
-            <div class="hp-desc">{{ item.member?.name || `#${item.member?.id}` }}</div>
-            <div class="hp-meta">
-              {{ formatTime(item.deletedAt) }} · {{ item.relationships?.length || 0 }} 条关系
-            </div>
-          </div>
-          <button class="hp-btn" @click="restoreRecycle(item.recycleId)">恢复</button>
-          <button class="hp-btn hp-btn--danger" @click="purgeRecycle(item.recycleId)">彻底删除</button>
-        </div>
-      </div>
-      <div v-if="recycleItems.length > 0" class="hp-clear-row">
-        <button class="hp-clear-btn" @click="clearRecycle">清空回收站</button>
-      </div>
     </div>
   </el-drawer>
 </template>
@@ -63,7 +39,7 @@
 <script setup>
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, ref, watch } from 'vue'
-import { clearHistory, getSnapshots } from '../../services/historyService'
+import { clearHistory, getSnapshots, pauseHistory, resumeHistory } from '../../services/historyService'
 import { useTreeStore } from '../../stores/treeStore'
 import { useTreeListStore } from '../../stores/treeListStore'
 
@@ -79,7 +55,6 @@ const visible = computed({
 
 const treeStore   = useTreeStore()
 const treeListStore = useTreeListStore()
-const recycleItems  = computed(() => treeStore.recycleBin)
 
 // 每次打开抽屉时从 localStorage 刷新
 const snapshots = ref([])
@@ -96,17 +71,17 @@ async function restore(index) {
   if (!snap) return
   try {
     await ElMessageBox.confirm(
-      `恢复到「${snap.desc}」（${formatTime(snap.ts)}）的状态？当前未保存的变更将丢失。`,
+      `撤销「${snap.desc}」（${formatTime(snap.ts)}），恢复到该操作之前？\n当前未保存的变更将丢失。`,
       '恢复历史记录',
       { confirmButtonText: '确认恢复', cancelButtonText: '取消', type: 'warning' }
     )
-    treeStore.members.splice(0, treeStore.members.length,
-      ...JSON.parse(JSON.stringify(snap.members)))
-    treeStore.relationships.splice(0, treeStore.relationships.length,
-      ...JSON.parse(JSON.stringify(snap.relationships)))
-    treeStore.normalizeUnions()
-    treeStore.setKinshipMode(snap.kinshipMode ?? 'default')
-    ElMessage.success('已恢复')
+    pauseHistory()
+    try {
+      treeStore.applyHistorySnapshot(snap)
+    } finally {
+      resumeHistory()
+    }
+    ElMessage.success('已恢复到操作前状态')
     visible.value = false
     emit('restored')
   } catch { /* 用户取消 */ }
@@ -122,45 +97,6 @@ async function handleClearHistory() {
     clearHistory(treeListStore.activeTreeId)
     snapshots.value = []
     ElMessage.success('历史记录已清除')
-  } catch { /* 用户取消 */ }
-}
-
-async function restoreRecycle(recycleId) {
-  const ok = treeStore.restoreFromRecycle(recycleId)
-  if (ok) {
-    ElMessage.success('已从回收站恢复')
-    snapshots.value = getSnapshots(treeListStore.activeTreeId)
-    emit('restored')
-  } else {
-    ElMessage.warning('恢复失败，可能成员已存在')
-  }
-}
-
-async function purgeRecycle(recycleId) {
-  try {
-    await ElMessageBox.confirm(
-      '确认彻底删除该回收站记录？删除后不可恢复。',
-      '彻底删除',
-      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
-    )
-    const ok = treeStore.purgeFromRecycle(recycleId)
-    if (ok) {
-      ElMessage.success('已彻底删除')
-      emit('restored')
-    }
-  } catch { /* 用户取消 */ }
-}
-
-async function clearRecycle() {
-  try {
-    await ElMessageBox.confirm(
-      '确认清空回收站？清空后将无法恢复。',
-      '清空回收站',
-      { confirmButtonText: '清空', cancelButtonText: '取消', type: 'warning' }
-    )
-    treeStore.clearRecycleBin()
-    ElMessage.success('回收站已清空')
-    emit('restored')
   } catch { /* 用户取消 */ }
 }
 
@@ -198,10 +134,6 @@ function formatTime(ts) {
   padding: 40px 0;
   color: var(--gm-text-muted, #aaa);
   font-size: 13px;
-}
-.hp-empty--small {
-  padding: 8px 0 4px;
-  text-align: left;
 }
 .hp-empty-icon { font-size: 32px; margin-bottom: 8px; }
 .hp-empty p { margin: 0; }
@@ -256,20 +188,6 @@ function formatTime(ts) {
   transition: background 0.12s;
 }
 .hp-btn:hover { background: rgba(74, 124, 87, 0.1); }
-.hp-btn--danger {
-  border-color: rgba(220, 60, 60, 0.35);
-  color: #c0392b;
-}
-.hp-btn--danger:hover {
-  background: rgba(220, 60, 60, 0.08);
-}
-
-.hp-recycle-head {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--el-text-color-secondary);
-  margin-top: 8px;
-}
 
 .hp-clear-row {
   padding-top: 4px;

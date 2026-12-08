@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { clearHistory, getSnapshots, pushSnapshot } from "../../src/services/historyService.js";
+import {
+  clearHistory,
+  getSnapshots,
+  isHistoryPaused,
+  pauseHistory,
+  pushSnapshot,
+  resetHistoryPauseForTests,
+  resumeHistory,
+} from "../../src/services/historyService.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
 
 installLocalStorageMock();
@@ -7,6 +15,7 @@ installLocalStorageMock();
 describe("historyService", () => {
   beforeEach(() => {
     localStorage.clear();
+    resetHistoryPauseForTests();
   });
 
   it("getSnapshots 对空历史返回空数组", () => {
@@ -64,5 +73,22 @@ describe("historyService", () => {
     localStorage.setItem("zu_pu_history_tree-1", "{not-json");
 
     expect(getSnapshots("tree-1")).toEqual([]);
+  });
+
+  it("pauseHistory 期间 pushSnapshot 不入栈，支持嵌套", () => {
+    pauseHistory();
+    expect(isHistoryPaused()).toBe(true);
+    pushSnapshot("tree-1", "试跑", { members: [{ id: 1 }], relationships: [], kinshipMode: "default" });
+    expect(getSnapshots("tree-1")).toEqual([]);
+
+    pauseHistory();
+    resumeHistory();
+    expect(isHistoryPaused()).toBe(true);
+    resumeHistory();
+    expect(isHistoryPaused()).toBe(false);
+
+    pushSnapshot("tree-1", "正式", { members: [{ id: 2 }], relationships: [], kinshipMode: "default" });
+    expect(getSnapshots("tree-1")).toHaveLength(1);
+    expect(getSnapshots("tree-1")[0].desc).toBe("正式");
   });
 });

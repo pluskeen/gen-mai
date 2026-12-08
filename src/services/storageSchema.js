@@ -1,11 +1,12 @@
 /**
  * 本地存储 schema 版本。
  * 升级时在此追加迁移；启动时由 main.js 调用 ensureStorageSchema()（须在 Pinia 水合前）。
+ * 不保留旧数据兼容：语义不兼容时直接清空或改写。
  */
 
 export const STORAGE_SCHEMA_KEY = "gm_storage_schema_version";
 /** 当前 schema 版本号 */
-export const STORAGE_SCHEMA_VERSION = 3;
+export const STORAGE_SCHEMA_VERSION = 4;
 
 /** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 */
 const TREE_DATA_PREFIXES = ["zu_pu_tree_", "zu_pu_history_", "zu_pu_cloud_ts_"];
@@ -19,14 +20,40 @@ const OBSOLETE_KEYS = [
   "gm_pending_view_scheme",
 ];
 
-/** v3：关系改为与性别无关的单一存法（child / adopted_child / sibling），旧族谱数据不再兼容，直接清空 */
-function migrateToV3() {
+function listLocalStorageKeys() {
   const keys = [];
   for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
-  for (const key of keys) {
-    if (TREE_DATA_PREFIXES.some((p) => key?.startsWith(p))) localStorage.removeItem(key);
+  return keys.filter(Boolean);
+}
+
+/** v3：关系改为与性别无关的单一存法，旧族谱数据直接清空 */
+function migrateToV3() {
+  for (const key of listLocalStorageKeys()) {
+    if (TREE_DATA_PREFIXES.some((p) => key.startsWith(p))) localStorage.removeItem(key);
   }
   OBSOLETE_KEYS.forEach((key) => localStorage.removeItem(key));
+}
+
+/**
+ * v4：操作历史改为「操作前」快照；去掉成员回收站。
+ * 旧历史语义错误，直接清空；树数据里的 recycleBin 字段剔除。
+ */
+function migrateToV4() {
+  for (const key of listLocalStorageKeys()) {
+    if (key.startsWith("zu_pu_history_")) {
+      localStorage.removeItem(key);
+      continue;
+    }
+    if (!key.startsWith("zu_pu_tree_")) continue;
+    try {
+      const data = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (!data || typeof data !== "object" || !("recycleBin" in data)) continue;
+      delete data.recycleBin;
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch {
+      localStorage.removeItem(key);
+    }
+  }
 }
 
 /**
@@ -38,6 +65,7 @@ export function ensureStorageSchema() {
   if (current >= STORAGE_SCHEMA_VERSION) return;
 
   if (current < 3) migrateToV3();
+  if (current < 4) migrateToV4();
 
   localStorage.setItem(STORAGE_SCHEMA_KEY, String(STORAGE_SCHEMA_VERSION));
 }

@@ -90,8 +90,8 @@ export function checkRelationRules(ctx, members, relationships) {
           relatedMemberId: pc.parentId,
           relationId: r.id,
           message: `「${memberName(pc.childId)}」记录的另一方父/母已不存在（可能已被删除）`,
-          detail: '另一方成员被删除后，子女归属仍指向该成员；从回收站恢复后会自动生效。',
-          suggestion: '请从回收站恢复该成员，或在「子女归属」中重新选择另一方 / 标为不详。',
+          detail: '另一方成员被删除后，子女归属仍指向该成员；可通过操作历史回滚，或改选另一方。',
+          suggestion: '请在操作历史中恢复删除前状态，或在「子女归属」中重新选择另一方 / 标为不详。',
         })
       } else if (other != null && !partners.has(other)) {
         pushIssue({

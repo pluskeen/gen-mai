@@ -25,10 +25,11 @@
         class="sync-btn"
         :disabled="authStore.syncStatus === 'syncing'"
         @click="$emit('sync')"
-        title="立即同步到云端"
+        title="上传到云端"
       >
-        <span :class="{ spinning: authStore.syncStatus === 'syncing' }">↑</span>
-        同步
+        <el-icon :size="14" :class="{ spinning: authStore.syncStatus === 'syncing' }">
+          <Upload />
+        </el-icon>
       </button>
     </div>
   </div>
@@ -39,6 +40,7 @@
 </template>
 
 <script setup>
+import { Upload } from '@element-plus/icons-vue'
 import { computed, ref } from 'vue'
 import { useAuthStore } from '../stores/authStore'
 import AccountSettingsDialog from './dialogs/AccountSettingsDialog.vue'
@@ -186,21 +188,19 @@ function formatTime(d) {
   background: none;
   border: 1px solid rgba(74, 124, 87, 0.4);
   border-radius: 5px;
-  padding: 3px 8px;
-  font-size: 11px;
+  padding: 3px 6px;
   color: #4a7c57;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 3px;
-  white-space: nowrap;
+  justify-content: center;
+  line-height: 1;
   transition: background 0.12s;
 }
 .sync-btn:hover:not(:disabled) { background: rgba(74, 124, 87, 0.1); }
 .sync-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .spinning {
-  display: inline-block;
   animation: spin 0.7s linear infinite;
 }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }

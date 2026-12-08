@@ -80,16 +80,12 @@
       <el-row :gutter="16">
         <el-col :span="24">
           <el-form-item label="头像">
-            <div style="display: flex; align-items: center; gap: 12px">
-              <el-avatar :size="46" :src="formData.avatar">
-                {{ formData.name?.charAt(0) }}
-              </el-avatar>
-              <el-input
-                v-model="formData.avatar"
-                placeholder="头像图片 URL"
-                style="flex: 1"
-              />
-            </div>
+            <AvatarPicker
+              v-model="formData.avatar"
+              :gender="formData.gender"
+              :birth-date="formData.birthDate"
+              :name-hint="formData.name"
+            />
           </el-form-item>
         </el-col>
       </el-row>
@@ -139,6 +135,7 @@ import { computed, ref, watch } from "vue";
 import { Gender } from "../../config/relationTypes";
 import { useTreeListStore } from "../../stores/treeListStore";
 import { useTreeStore } from "../../stores/treeStore";
+import AvatarPicker from "../forms/AvatarPicker.vue";
 import CalendarDateField from "../forms/CalendarDateField.vue";
 
 const props = defineProps({

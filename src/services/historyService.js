@@ -5,11 +5,35 @@
  * 每棵树的历史存储在 localStorage['zu_pu_history_{treeId}']，
  * 格式为 JSON 数组（最新在前），最多保留 MAX 条。
  *
+ * 快照语义（操作前）：
+ *   每条记录保存「该操作发生之前」的整图，描述为即将发生的操作。
+ *   恢复某条 = 撤销该操作（回到操作前状态）。
+ *
  * 快照结构：
  *   { ts: string, desc: string, members: any[], relationships: any[], kinshipMode: string }
  */
 
 const MAX = 10
+
+/** 暂停记史（恢复历史、试跑写入等场景），支持嵌套 */
+let pauseDepth = 0
+
+export function pauseHistory() {
+  pauseDepth += 1
+}
+
+export function resumeHistory() {
+  pauseDepth = Math.max(0, pauseDepth - 1)
+}
+
+export function isHistoryPaused() {
+  return pauseDepth > 0
+}
+
+/** 测试用：重置暂停计数 */
+export function resetHistoryPauseForTests() {
+  pauseDepth = 0
+}
 
 function storageKey(treeId) {
   return `zu_pu_history_${treeId}`
@@ -28,19 +52,20 @@ export function getSnapshots(treeId) {
 }
 
 /**
- * 压入一条快照，并自动裁剪超出 MAX 的旧条目
+ * 压入一条「操作前」快照，并自动裁剪超出 MAX 的旧条目
  * @param {string} treeId
  * @param {string} desc  - 操作描述，如"删除成员 张三"
- * @param {{ members: any[], relationships: any[], kinshipMode: string }} state
+ * @param {{ members: any[], relationships: any[], kinshipMode: string }} state - 操作发生前的状态
  */
 export function pushSnapshot(treeId, desc, state) {
+  if (isHistoryPaused()) return
   const list = getSnapshots(treeId)
   list.unshift({
     ts:            new Date().toISOString(),
     desc:          desc || '数据变更',
-    members:       JSON.parse(JSON.stringify(state.members)),
-    relationships: JSON.parse(JSON.stringify(state.relationships)),
-    kinshipMode:   state.kinshipMode,
+    members:       JSON.parse(JSON.stringify(state.members ?? [])),
+    relationships: JSON.parse(JSON.stringify(state.relationships ?? [])),
+    kinshipMode:   state.kinshipMode ?? 'default',
   })
   localStorage.setItem(storageKey(treeId), JSON.stringify(list.slice(0, MAX)))
 }

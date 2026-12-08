@@ -44,6 +44,31 @@ describe("storageSchema", () => {
     expect(localStorage.getItem("zu_pu_cloud_ts_t1")).toBeNull();
     expect(localStorage.getItem("tree-list")).toBeNull();
     expect(localStorage.getItem("viewScheme")).toBe("{}");
+    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe("4");
+  });
+
+  it("升级到 v4 时清空旧操作历史，并剔除树数据中的 recycleBin", () => {
+    localStorage.setItem(STORAGE_SCHEMA_KEY, "3");
+    localStorage.setItem(
+      "zu_pu_tree_t1",
+      JSON.stringify({
+        members: [{ id: 1, name: "A" }],
+        relationships: [],
+        recycleBin: [{ recycleId: "x" }],
+        kinshipMode: "default",
+      }),
+    );
+    localStorage.setItem("zu_pu_history_t1", JSON.stringify([{ desc: "旧语义" }]));
+    localStorage.setItem("zu_pu_cloud_ts_t1", "2026-01-01");
+
+    ensureStorageSchema();
+
+    expect(localStorage.getItem("zu_pu_history_t1")).toBeNull();
+    expect(localStorage.getItem("zu_pu_cloud_ts_t1")).toBe("2026-01-01");
+    const tree = JSON.parse(localStorage.getItem("zu_pu_tree_t1"));
+    expect(tree.members).toHaveLength(1);
+    expect(tree.recycleBin).toBeUndefined();
+    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe("4");
   });
 
   it("已是最新版本时不再迁移", () => {

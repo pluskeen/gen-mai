@@ -1,7 +1,7 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { watch } from 'vue'
 import { normalizeMarriagePolicy } from '../config/relationTypes'
-import { pushSnapshot } from '../services/historyService'
+import { isHistoryPaused, pushSnapshot } from '../services/historyService'
 import { fetchCloudTrees, getCloudUpdatedAt, getLocalCloudTs, pullTree, pushTree, setLocalCloudTs, SyncConflictError, updateTreeMeta } from '../services/syncService'
 import { useAuthStore } from '../stores/authStore'
 import { useTreeListStore } from '../stores/treeListStore'
@@ -310,23 +310,33 @@ export function useCloudSync({ onTreeChanged } = {}) {
     }
   )
 
-  // ── 数据变更自动保存（防抖 500ms）+ 自动云同步 ───────────
+  // ── 操作历史：记录「操作前」基线；本地保存 / 云同步仍防抖 ──
+  function cloneGraphState() {
+    return {
+      members:       JSON.parse(JSON.stringify(treeStore.members)),
+      relationships: JSON.parse(JSON.stringify(treeStore.relationships)),
+      kinshipMode:   treeStore.kinshipMode,
+    }
+  }
+
+  let baseline = cloneGraphState()
   let _saveTimer = null
+
   watch(
     () => [treeStore.members, treeStore.relationships, treeStore.kinshipMode],
     () => {
       const treeId = treeListStore.activeTreeId
       if (!treeId) return
+
+      const desc = treeStore.consumeActionDesc()
+      // 有操作描述时，立刻把「变更前」基线入栈；暂停记史（恢复/试跑）时只丢弃描述
+      if (desc && !isHistoryPaused()) {
+        pushSnapshot(treeId, desc, baseline)
+      }
+      baseline = cloneGraphState()
+
       clearTimeout(_saveTimer)
       _saveTimer = setTimeout(async () => {
-        const desc = treeStore.consumeActionDesc()
-        if (desc) {
-          pushSnapshot(treeId, desc, {
-            members:       treeStore.members,
-            relationships: treeStore.relationships,
-            kinshipMode:   treeStore.kinshipMode,
-          })
-        }
         treeStore.saveTree(treeId)
         if (authStore.isLoggedIn) await syncToCloud(treeId)
       }, 500)

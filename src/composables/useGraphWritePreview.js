@@ -1,5 +1,6 @@
 import { ElMessage, ElMessageBox } from "element-plus";
 import { buildPreviewHtml, describeGraphChanges } from "../domain/changePreview";
+import { pauseHistory, resumeHistory } from "../services/historyService";
 
 /**
  * 族谱写入的「先试跑、再确认、后提交」会话。
@@ -36,10 +37,9 @@ export function useGraphWritePreview({ treeStore, close }) {
   function simulate(run) {
     const origMembers = treeStore.members;
     const origRels = treeStore.relationships;
-    const origBin = treeStore.recycleBin;
+    pauseHistory();
     treeStore.members = cloneRows(origMembers);
     treeStore.relationships = cloneRows(origRels);
-    treeStore.recycleBin = cloneRows(origBin);
     recorder = [];
     try {
       run();
@@ -54,8 +54,8 @@ export function useGraphWritePreview({ treeStore, close }) {
       recorder = null;
       treeStore.members = origMembers;
       treeStore.relationships = origRels;
-      treeStore.recycleBin = origBin;
       treeStore.consumeActionDesc();
+      resumeHistory();
     }
   }
 

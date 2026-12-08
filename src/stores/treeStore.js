@@ -6,11 +6,10 @@ import { listParentIds, syncSiblingOntoParents } from '../domain/siblingTreeLink
 import { attrsOf, DIVORCE_DATE_KEYS, listUnionRelations, marriageOrdinalText, normalizeUnionData, partnerIdOf, withUnionDefaults } from '../domain/unionAttrs'
 import { nextId, reserveIds } from '../utils/idGen'
 
-/** 核心族谱数据：成员、关系、回收站，以及围绕它们的增删改与多族谱持久化 */
+/** 核心族谱数据：成员、关系，以及围绕它们的增删改与多族谱持久化 */
 export const useTreeStore = defineStore('tree', () => {
   const members = ref([])
   const relationships = ref([])
-  const recycleBin = ref([])
   const currentMember = ref(null)
   const kinshipMode   = ref('default')
   // 最近一次操作的中文描述，供 HistoryPanel 等 UI 展示后即被消费清空
@@ -89,67 +88,15 @@ export const useTreeStore = defineStore('tree', () => {
     }
   }
 
-  /** 删除成员：本体与相关关系移入回收站快照后再从当前数据中移除 */
+  /** 删除成员及其相关关系；误删请用操作历史整树回滚 */
   function deleteMember(id) {
     const target = members.value.find(m => m.id === id)
     const name = target?.name || ''
     const relatedRels = relationships.value.filter(r => r.memberId === id || r.relatedId === id)
-    const relCount = relatedRels.length
-    if (target) {
-      recycleBin.value.unshift({
-        recycleId: `${id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        deletedAt: new Date().toISOString(),
-        member: JSON.parse(JSON.stringify(target)),
-        relationships: JSON.parse(JSON.stringify(relatedRels)),
-      })
-    }
-    lastActionDesc.value = `删除成员【${name}】（已移入回收站，同时删除${relCount}条关系）`
+    lastActionDesc.value = `删除成员【${name}】（同时删除${relatedRels.length}条关系）`
     members.value = members.value.filter(m => m.id !== id)
     relationships.value = relationships.value.filter(r => r.memberId !== id && r.relatedId !== id)
     if (currentMember.value?.id === id) currentMember.value = null
-  }
-
-  /** 从回收站恢复成员，仅恢复两端仍存在且尚未存在的关系；成员已存在或不存在快照时返回 false */
-  function restoreFromRecycle(recycleId) {
-    const idx = recycleBin.value.findIndex(i => i.recycleId === recycleId)
-    if (idx === -1) return false
-
-    const item = recycleBin.value[idx]
-    const member = item.member
-    if (!member || members.value.some(m => m.id === member.id)) return false
-
-    members.value.push(JSON.parse(JSON.stringify(member)))
-
-    // 仅恢复仍然引用有效成员的关系
-    const memberIdSet = new Set(members.value.map(m => m.id))
-    const existingRelIdSet = new Set(relationships.value.map(r => r.id))
-    const relsToRestore = (item.relationships ?? []).filter(r => {
-      const validEnds = memberIdSet.has(r.memberId) && memberIdSet.has(r.relatedId)
-      const idUnused = !existingRelIdSet.has(r.id)
-      return validEnds && idUnused
-    })
-
-    relationships.value.push(...JSON.parse(JSON.stringify(relsToRestore)))
-    recycleBin.value.splice(idx, 1)
-    lastActionDesc.value = `恢复成员【${member.name || member.id}】（恢复${relsToRestore.length}条关系）`
-    return true
-  }
-
-  /** 彻底删除回收站中的一项快照（不可再恢复） */
-  function purgeFromRecycle(recycleId) {
-    const idx = recycleBin.value.findIndex(i => i.recycleId === recycleId)
-    if (idx === -1) return false
-    const item = recycleBin.value[idx]
-    recycleBin.value.splice(idx, 1)
-    lastActionDesc.value = `彻底删除回收站成员【${item?.member?.name || item?.member?.id || ''}】`
-    return true
-  }
-
-  /** 清空回收站 */
-  function clearRecycleBin() {
-    const count = recycleBin.value.length
-    recycleBin.value = []
-    lastActionDesc.value = `清空回收站（${count}项）`
   }
 
   /** 静默写入亲子边（供同辈挂树复用，避免递归触发 sibling 同步） */
@@ -256,12 +203,11 @@ export const useTreeStore = defineStore('tree', () => {
     return relationships.value.some(r => CHILD_TYPES.has(r.relationType) && r.memberId === member.id)
   })
 
-  /** 清空当前族谱的全部数据（成员、关系、回收站、当前选中） */
+  /** 清空当前族谱的全部数据（成员、关系、当前选中） */
   function clearAll() {
     lastActionDesc.value = `清除图谱（${members.value.length}位成员，${relationships.value.length}条关系）`
     members.value = []
     relationships.value = []
-    recycleBin.value = []
     currentMember.value = null
   }
 
@@ -288,19 +234,33 @@ export const useTreeStore = defineStore('tree', () => {
         const data = JSON.parse(raw)
         members.value       = data.members       ?? []
         relationships.value = data.relationships ?? []
-        recycleBin.value    = data.recycleBin    ?? []
         kinshipMode.value   = data.kinshipMode   ?? 'default'
         reserveLoadedIds()
         normalizeUnions()
       } catch {
-        members.value = []; relationships.value = []; recycleBin.value = []
+        members.value = []; relationships.value = []
         kinshipMode.value = 'default'
       }
     } else {
-      members.value = []; relationships.value = []; recycleBin.value = []
+      members.value = []; relationships.value = []
       kinshipMode.value = 'default'
     }
     currentMember.value = null
+    lastActionDesc.value = ''
+  }
+
+  /**
+   * 用操作历史快照覆盖当前图（不写 lastActionDesc，避免再记一条历史）。
+   * 调用方应配合 pauseHistory，防止 watch 误入栈。
+   */
+  function applyHistorySnapshot(snap) {
+    members.value = JSON.parse(JSON.stringify(snap?.members ?? []))
+    relationships.value = JSON.parse(JSON.stringify(snap?.relationships ?? []))
+    kinshipMode.value = snap?.kinshipMode ?? 'default'
+    currentMember.value = null
+    lastActionDesc.value = ''
+    reserveLoadedIds()
+    normalizeUnions()
   }
 
   /** 把当前 state 写入 localStorage，落到指定族谱 id 下 */
@@ -309,7 +269,6 @@ export const useTreeStore = defineStore('tree', () => {
     localStorage.setItem(`zu_pu_tree_${id}`, JSON.stringify({
       members:       members.value,
       relationships: relationships.value,
-      recycleBin:    recycleBin.value,
       kinshipMode:   kinshipMode.value,
     }))
   }
@@ -317,7 +276,6 @@ export const useTreeStore = defineStore('tree', () => {
   return {
     members,
     relationships,
-    recycleBin,
     currentMember,
     kinshipMode,
     memberMap,
@@ -325,9 +283,6 @@ export const useTreeStore = defineStore('tree', () => {
     addMember,
     updateMember,
     deleteMember,
-    restoreFromRecycle,
-    purgeFromRecycle,
-    clearRecycleBin,
     addRelationship,
     deleteRelationship,
     updateRelationship,
@@ -338,6 +293,7 @@ export const useTreeStore = defineStore('tree', () => {
     bulkImport,
     loadTree,
     saveTree,
+    applyHistorySnapshot,
     consumeActionDesc,
     normalizeUnions,
     listParentIdsFor: (memberId) => listParentIds(memberId, relationships.value),

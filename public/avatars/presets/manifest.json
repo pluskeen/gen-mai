@@ -1,0 +1,434 @@
+[
+  {
+    "id": "ink-cn/f-adult-01",
+    "style": "ink-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/ink-cn/f-adult-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/f-adult-02",
+    "style": "ink-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/ink-cn/f-adult-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/f-adult-03",
+    "style": "ink-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/ink-cn/f-adult-03.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/f-adult-04",
+    "style": "ink-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/ink-cn/f-adult-04.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/f-adult-05",
+    "style": "ink-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/ink-cn/f-adult-05.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/f-child-01",
+    "style": "ink-cn",
+    "gender": "f",
+    "age": "child",
+    "src": "/avatars/presets/ink-cn/f-child-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/f-elder-01",
+    "style": "ink-cn",
+    "gender": "f",
+    "age": "elder",
+    "src": "/avatars/presets/ink-cn/f-elder-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/f-elder-02",
+    "style": "ink-cn",
+    "gender": "f",
+    "age": "elder",
+    "src": "/avatars/presets/ink-cn/f-elder-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/m-adult-01",
+    "style": "ink-cn",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/ink-cn/m-adult-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/m-adult-02",
+    "style": "ink-cn",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/ink-cn/m-adult-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/m-adult-03",
+    "style": "ink-cn",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/ink-cn/m-adult-03.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/m-adult-04",
+    "style": "ink-cn",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/ink-cn/m-adult-04.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/m-child-01",
+    "style": "ink-cn",
+    "gender": "m",
+    "age": "child",
+    "src": "/avatars/presets/ink-cn/m-child-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/m-elder-01",
+    "style": "ink-cn",
+    "gender": "m",
+    "age": "elder",
+    "src": "/avatars/presets/ink-cn/m-elder-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/m-elder-02",
+    "style": "ink-cn",
+    "gender": "m",
+    "age": "elder",
+    "src": "/avatars/presets/ink-cn/m-elder-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "ink-cn/m-elder-03",
+    "style": "ink-cn",
+    "gender": "m",
+    "age": "elder",
+    "src": "/avatars/presets/ink-cn/m-elder-03.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/f-adult-01",
+    "style": "modern-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-cn/f-adult-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/f-adult-02",
+    "style": "modern-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-cn/f-adult-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/f-adult-03",
+    "style": "modern-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-cn/f-adult-03.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/f-adult-04",
+    "style": "modern-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-cn/f-adult-04.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/f-adult-05",
+    "style": "modern-cn",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-cn/f-adult-05.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/f-child-01",
+    "style": "modern-cn",
+    "gender": "f",
+    "age": "child",
+    "src": "/avatars/presets/modern-cn/f-child-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/f-child-02",
+    "style": "modern-cn",
+    "gender": "f",
+    "age": "child",
+    "src": "/avatars/presets/modern-cn/f-child-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/f-elder-01",
+    "style": "modern-cn",
+    "gender": "f",
+    "age": "elder",
+    "src": "/avatars/presets/modern-cn/f-elder-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/m-adult-01",
+    "style": "modern-cn",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/modern-cn/m-adult-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/m-adult-02",
+    "style": "modern-cn",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/modern-cn/m-adult-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/m-adult-03",
+    "style": "modern-cn",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/modern-cn/m-adult-03.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/m-adult-04",
+    "style": "modern-cn",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/modern-cn/m-adult-04.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/m-child-01",
+    "style": "modern-cn",
+    "gender": "m",
+    "age": "child",
+    "src": "/avatars/presets/modern-cn/m-child-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/m-elder-01",
+    "style": "modern-cn",
+    "gender": "m",
+    "age": "elder",
+    "src": "/avatars/presets/modern-cn/m-elder-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/m-elder-02",
+    "style": "modern-cn",
+    "gender": "m",
+    "age": "elder",
+    "src": "/avatars/presets/modern-cn/m-elder-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-cn/m-elder-03",
+    "style": "modern-cn",
+    "gender": "m",
+    "age": "elder",
+    "src": "/avatars/presets/modern-cn/m-elder-03.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/f-adult-01",
+    "style": "modern-intl",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/f-adult-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/f-adult-02",
+    "style": "modern-intl",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/f-adult-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/f-adult-03",
+    "style": "modern-intl",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/f-adult-03.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/f-adult-04",
+    "style": "modern-intl",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/f-adult-04.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/f-adult-05",
+    "style": "modern-intl",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/f-adult-05.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/f-adult-06",
+    "style": "modern-intl",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/f-adult-06.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/f-adult-07",
+    "style": "modern-intl",
+    "gender": "f",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/f-adult-07.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/f-elder-01",
+    "style": "modern-intl",
+    "gender": "f",
+    "age": "elder",
+    "src": "/avatars/presets/modern-intl/f-elder-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/m-adult-01",
+    "style": "modern-intl",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/m-adult-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/m-adult-02",
+    "style": "modern-intl",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/m-adult-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/m-adult-03",
+    "style": "modern-intl",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/m-adult-03.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/m-adult-04",
+    "style": "modern-intl",
+    "gender": "m",
+    "age": "adult",
+    "src": "/avatars/presets/modern-intl/m-adult-04.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/m-child-01",
+    "style": "modern-intl",
+    "gender": "m",
+    "age": "child",
+    "src": "/avatars/presets/modern-intl/m-child-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/m-child-02",
+    "style": "modern-intl",
+    "gender": "m",
+    "age": "child",
+    "src": "/avatars/presets/modern-intl/m-child-02.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/m-elder-01",
+    "style": "modern-intl",
+    "gender": "m",
+    "age": "elder",
+    "src": "/avatars/presets/modern-intl/m-elder-01.png",
+    "w": 112,
+    "h": 112
+  },
+  {
+    "id": "modern-intl/m-elder-02",
+    "style": "modern-intl",
+    "gender": "m",
+    "age": "elder",
+    "src": "/avatars/presets/modern-intl/m-elder-02.png",
+    "w": 112,
+    "h": 112
+  }
+]

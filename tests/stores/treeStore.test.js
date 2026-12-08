@@ -95,8 +95,8 @@ describe("treeStore", () => {
     });
   });
 
-  describe("deleteMember / restoreFromRecycle / purgeFromRecycle", () => {
-    it("删除成员会连带删除相关关系，并写入回收站快照", () => {
+  describe("deleteMember", () => {
+    it("删除成员会连带删除相关关系", () => {
       const store = useTreeStore();
       const a = store.addMember({ name: "A", gender: Gender.MALE });
       const b = store.addMember({ name: "B", gender: Gender.MALE });
@@ -106,63 +106,15 @@ describe("treeStore", () => {
 
       expect(store.members.some((m) => m.id === b.id)).toBe(false);
       expect(store.relationships).toHaveLength(0);
-      expect(store.recycleBin).toHaveLength(1);
-      expect(store.recycleBin[0].member.id).toBe(b.id);
-      expect(store.recycleBin[0].relationships).toHaveLength(1);
+      expect(store.consumeActionDesc()).toContain("删除成员【B】");
     });
 
-    it("从回收站恢复成员与仍然有效的关系", () => {
-      const store = useTreeStore();
-      const a = store.addMember({ name: "A", gender: Gender.MALE });
-      const b = store.addMember({ name: "B", gender: Gender.MALE });
-      store.addRelationship({ memberId: b.id, relatedId: a.id, relationType: RelationType.CHILD });
-      store.deleteMember(b.id);
-      const recycleId = store.recycleBin[0].recycleId;
-
-      const ok = store.restoreFromRecycle(recycleId);
-
-      expect(ok).toBe(true);
-      expect(store.members.some((m) => m.id === b.id)).toBe(true);
-      expect(store.relationships).toHaveLength(1);
-      expect(store.recycleBin).toHaveLength(0);
-    });
-
-    it("成员已存在时恢复失败，返回 false", () => {
-      const store = useTreeStore();
-      const a = store.addMember({ name: "A", gender: Gender.MALE });
-      const b = store.addMember({ name: "B", gender: Gender.MALE });
-      store.deleteMember(b.id);
-      const recycleId = store.recycleBin[0].recycleId;
-      // 重新添加一个同 id 的成员（模拟已存在场景不常见，这里直接验证不存在快照的分支）
-      expect(store.restoreFromRecycle("not-exist")).toBe(false);
-
-      store.restoreFromRecycle(recycleId);
-      // 已恢复过一次后，快照已被移除，再恢复应失败
-      expect(store.restoreFromRecycle(recycleId)).toBe(false);
-      void a;
-    });
-
-    it("purgeFromRecycle 彻底删除快照，不可再恢复", () => {
+    it("删除当前选中成员时清空 currentMember", () => {
       const store = useTreeStore();
       const b = store.addMember({ name: "B", gender: Gender.MALE });
+      store.setCurrentMember(b);
       store.deleteMember(b.id);
-      const recycleId = store.recycleBin[0].recycleId;
-
-      expect(store.purgeFromRecycle(recycleId)).toBe(true);
-      expect(store.recycleBin).toHaveLength(0);
-      expect(store.restoreFromRecycle(recycleId)).toBe(false);
-    });
-
-    it("clearRecycleBin 清空全部快照", () => {
-      const store = useTreeStore();
-      const b = store.addMember({ name: "B", gender: Gender.MALE });
-      const c = store.addMember({ name: "C", gender: Gender.MALE });
-      store.deleteMember(b.id);
-      store.deleteMember(c.id);
-
-      store.clearRecycleBin();
-
-      expect(store.recycleBin).toHaveLength(0);
+      expect(store.currentMember).toBeNull();
     });
   });
 
@@ -292,7 +244,6 @@ describe("treeStore", () => {
 
     expect(store.members).toHaveLength(0);
     expect(store.relationships).toHaveLength(0);
-    expect(store.recycleBin).toHaveLength(0);
     expect(store.currentMember).toBeNull();
   });
 
@@ -354,6 +305,33 @@ describe("treeStore", () => {
     const desc = store.consumeActionDesc();
 
     expect(desc).toContain("A");
+    expect(store.consumeActionDesc()).toBe("");
+  });
+
+  it("applyHistorySnapshot 覆盖图数据并清空操作描述", () => {
+    const store = useTreeStore();
+    store.addMember({ name: "现有", gender: Gender.MALE });
+    expect(store.consumeActionDesc()).toBeTruthy();
+
+    store.applyHistorySnapshot({
+      members: [{ id: 42, name: "历史成员", gender: Gender.FEMALE }],
+      relationships: [],
+      kinshipMode: "north",
+    });
+
+    expect(store.members).toHaveLength(1);
+    expect(store.members[0]).toMatchObject({ id: 42, name: "历史成员" });
+    expect(store.kinshipMode).toBe("north");
+    expect(store.currentMember).toBeNull();
+    expect(store.consumeActionDesc()).toBe("");
+  });
+
+  it("loadTree 会清空遗留的操作描述", () => {
+    const store = useTreeStore();
+    store.addMember({ name: "A", gender: Gender.MALE });
+    expect(store.consumeActionDesc()).toBeTruthy();
+    store.addMember({ name: "B", gender: Gender.MALE }); // 留下描述
+    store.loadTree("never-saved-tree");
     expect(store.consumeActionDesc()).toBe("");
   });
 });
