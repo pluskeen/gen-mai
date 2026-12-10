@@ -1,5 +1,4 @@
 import {
-  ADOPTED_TYPES,
   Gender,
   RelationType,
   UNION_TYPES,
@@ -61,7 +60,7 @@ function spouseBadge({ relType, marriageNum, totalMarriages }) {
   return divorced ? `${marriageOrdinalText(marriageNum)}·离` : marriageOrdinalText(marriageNum);
 }
 
-function makeCard(member, cardIndex, adoptedIds, currentMemberId, entry, marriageNum, totalMarriages) {
+function makeCard(member, cardIndex, currentMemberId, entry, marriageNum, totalMarriages) {
   const relType = entry.relType;
   const isDeceased = !!member.isDeceased || !!member.deathDate;
   const isCurrent = member.id === currentMemberId;
@@ -86,7 +85,6 @@ function makeCard(member, cardIndex, adoptedIds, currentMemberId, entry, marriag
     isDeceased,
     isDivorced: isEx,
     isPartner,
-    isAdopted: adoptedIds.has(member.id),
     spouseBadge: spouseBadge({
       relType,
       marriageNum,
@@ -153,11 +151,6 @@ function buildParentChips(members, relationships, rawUnits) {
 
 export function buildUnitCards({ members, relationships, rawUnits, currentMemberId }) {
   const memberMap = new Map(members.map((m) => [m.id, m]));
-  const adoptedIds = new Set(
-    relationships
-      .filter((r) => ADOPTED_TYPES.has(r.relationType))
-      .map((r) => r.relatedId),
-  );
 
   const cardsByUnit = rawUnits.map((u) => {
     // 婚次只统计婚姻，非婚伴侣不占婚次
@@ -176,7 +169,7 @@ export function buildUnitCards({ members, relationships, rawUnits, currentMember
       const m = memberMap.get(entry.id);
       if (!m) return;
       cards.push(
-        makeCard(m, cardIndex, adoptedIds, currentMemberId, entry, marriageNum, totalMarriages),
+        makeCard(m, cardIndex, currentMemberId, entry, marriageNum, totalMarriages),
       );
     });
     return cards;

@@ -77,8 +77,9 @@ export function applyAdoptedChildNormalize(
 ) {
   if (!isAdopted || pathType !== "child")
     return { results: rawResults, fix: null };
-  const normalized = targetGender === "male" ? "儿子" : "女儿";
-  return { results: [normalized], fix: "adopted-child-normalized" };
+  // 领养独立成词，不再归一成亲生的儿/女
+  const normalized = targetGender === "male" ? "养子" : "养女";
+  return { results: [normalized], fix: "adopted-child-atomic" };
 }
 
 // ─────────────────────────────────────────────

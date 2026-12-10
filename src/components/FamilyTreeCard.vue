@@ -75,7 +75,6 @@
       class="ft-badge ft-badge-marriage"
       :class="{ 'ft-badge-partner': card.isPartner }"
     >{{ card.spouseBadge }}</div>
-    <div v-if="card.isAdopted" class="ft-badge ft-badge-adopted">领</div>
     <div
       v-if="card.isDeceased"
       class="ft-badge ft-badge-deceased"
@@ -284,7 +283,7 @@ onBeforeUnmount(clearPress);
 .ft-card.is-landscape .ft-kinship-tags {
   white-space: nowrap;
 }
-/* 横卡徽章：婚次右上；本/故右下竖排感；领养贴近头像下沿 */
+/* 横卡徽章：婚次右上；本/故右下竖排感 */
 .ft-card.is-landscape .ft-badge-marriage {
   top: calc(4px * var(--ft-s));
   right: calc(4px * var(--ft-s));
@@ -314,12 +313,6 @@ onBeforeUnmount(clearPress);
   bottom: calc(4px * var(--ft-s));
   height: auto;
 }
-.ft-card.is-landscape .ft-badge-adopted {
-  top: auto;
-  bottom: calc(4px * var(--ft-s));
-  left: calc(8px * var(--ft-s));
-}
-
 .ft-card:hover {
   box-shadow: var(--gm-shadow-md, 0 3px 14px rgba(50, 42, 30, 0.11));
 }
@@ -579,13 +572,6 @@ onBeforeUnmount(clearPress);
   border-color: #b9ad94;
   color: #6b5d3d;
   border-style: dashed;
-}
-.ft-badge-adopted {
-  bottom: 4px;
-  left: 6px;
-  background: rgba(239, 244, 241, 0.95);
-  border: 1px solid #9bb5ac;
-  color: #3a524c;
 }
 .ft-card.is-current .ft-badge-deceased {
   right: calc(7px + var(--ft-seal-size, 16px));
