@@ -13,21 +13,10 @@
           type="info"
           @click="clear"
         >
-          清除（用首字）
+          用姓名首字
         </el-button>
       </div>
     </div>
-
-    <el-collapse v-model="advanced" class="avatar-picker-advanced">
-      <el-collapse-item title="高级：自定义 URL" name="url">
-        <el-input
-          :model-value="modelValue"
-          placeholder="头像图片 URL"
-          clearable
-          @update:model-value="emit('update:modelValue', $event || '')"
-        />
-      </el-collapse-item>
-    </el-collapse>
 
     <el-dialog
       v-model="open"
@@ -39,23 +28,30 @@
       @open="onOpen"
     >
       <div class="avatar-picker-filters">
-        <el-radio-group v-model="styleId" size="small">
-          <el-radio-button
-            v-for="s in AVATAR_STYLES"
-            :key="s.id"
-            :value="s.id"
-          >
-            {{ s.label }}
-          </el-radio-button>
-        </el-radio-group>
-        <div class="avatar-picker-chips">
+        <div class="avatar-picker-filter-row">
+          <span class="avatar-picker-filter-label">风格</span>
+          <el-radio-group v-model="styleId" size="small">
+            <el-radio-button
+              v-for="s in AVATAR_STYLES"
+              :key="s.id"
+              :value="s.id"
+            >
+              {{ s.label }}
+            </el-radio-button>
+          </el-radio-group>
+        </div>
+        <div class="avatar-picker-filter-row">
+          <span class="avatar-picker-filter-label">性别</span>
           <el-radio-group v-model="genderFilter" size="small">
-            <el-radio-button value="all">性别不限</el-radio-button>
+            <el-radio-button value="all">不限</el-radio-button>
             <el-radio-button :value="Gender.MALE">男</el-radio-button>
             <el-radio-button :value="Gender.FEMALE">女</el-radio-button>
           </el-radio-group>
+        </div>
+        <div class="avatar-picker-filter-row">
+          <span class="avatar-picker-filter-label">年龄</span>
           <el-radio-group v-model="ageFilter" size="small">
-            <el-radio-button value="all">年龄不限</el-radio-button>
+            <el-radio-button value="all">不限</el-radio-button>
             <el-radio-button
               v-for="a in AVATAR_AGES"
               :key="a.id"
@@ -109,7 +105,6 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const open = ref(false)
-const advanced = ref([])
 const styleId = ref(AVATAR_STYLES[0].id)
 const genderFilter = ref('all')
 const ageFilter = ref('all')
@@ -160,27 +155,6 @@ function clear() {
   flex-wrap: wrap;
 }
 
-.avatar-picker-advanced {
-  margin-top: 8px;
-  border: none;
-}
-
-.avatar-picker-advanced :deep(.el-collapse-item__header) {
-  height: 32px;
-  line-height: 32px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  border: none;
-}
-
-.avatar-picker-advanced :deep(.el-collapse-item__wrap) {
-  border: none;
-}
-
-.avatar-picker-advanced :deep(.el-collapse-item__content) {
-  padding-bottom: 4px;
-}
-
 .avatar-picker-filters {
   display: flex;
   flex-direction: column;
@@ -188,10 +162,18 @@ function clear() {
   margin-bottom: 14px;
 }
 
-.avatar-picker-chips {
+.avatar-picker-filter-row {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.avatar-picker-filter-label {
+  flex: 0 0 2.5em;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  line-height: 1;
 }
 
 .avatar-picker-grid {

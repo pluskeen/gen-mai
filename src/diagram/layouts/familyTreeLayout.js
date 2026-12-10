@@ -2,13 +2,10 @@ import { buildFamilyUnitGraph } from "./familyUnits";
 import { buildUnitCards } from "./unitCards";
 import { computeCompactPositions } from "./compactTree";
 import {
-  buildEgoOrientedTree,
-  classifyDirectUnits,
+  buildBranchFolds,
   collectVisibleUnitIndices,
-  countCollateralChildren,
-  findUnitIndexByMemberId,
-  invertParentOf,
-} from "./focusGraph";
+  defaultExpandedParentMainIds,
+} from "./branchFold";
 
 function materializeUnits({
   rawUnits,
@@ -21,7 +18,7 @@ function materializeUnits({
   options,
   isVertical,
   visibleSet,
-  collateralFolds,
+  branchFolds,
 }) {
   const CARD_W = options.cardW ?? 88;
   const CARD_H = options.cardH ?? 120;
@@ -119,9 +116,27 @@ function materializeUnits({
       mainCY: PAD_Y + CARD_H / 2,
       coupleCX,
       coupleCY,
-      collateralFold: collateralFolds?.get(idx) ?? null,
+      branchFold: branchFolds?.get(idx) ?? null,
     };
   });
+}
+
+function applyBranchFolding({ rawUnits, childrenOf, roots, expandedParentIds }) {
+  const expanded =
+    expandedParentIds ?? defaultExpandedParentMainIds(rawUnits, childrenOf);
+  const visibleSet = collectVisibleUnitIndices({
+    rawUnits,
+    childrenOf,
+    roots,
+    expandedParentMainIds: expanded,
+  });
+  const branchFolds = buildBranchFolds({
+    rawUnits,
+    childrenOf,
+    visibleSet,
+    expandedParentMainIds: expanded,
+  });
+  return { visibleSet, branchFolds };
 }
 
 export function buildFamilyTreeLayout({
@@ -130,8 +145,6 @@ export function buildFamilyTreeLayout({
   currentMemberId,
   options = {},
   direction = "vertical",
-  focusMode = null,
-  branchMode = "full",
   expandedParentIds = null,
 }) {
   if (!members?.length) return [];
@@ -148,51 +161,12 @@ export function buildFamilyTreeLayout({
     currentMemberId,
   });
 
-  const egoIdx = findUnitIndexByMemberId(rawUnits, currentMemberId);
-
-  // ── 本人中心：重根为上祖下裔，含同辈及其分支 ──
-  if (focusMode === "ego" && egoIdx >= 0) {
-    const egoTree = buildEgoOrientedTree({ rawUnits, childrenOf, egoIdx });
-    return materializeUnits({
-      rawUnits,
-      roots: egoTree.roots,
-      childrenOf: egoTree.childrenOf,
-      level: egoTree.level,
-      cardsByUnit,
-      parentChipsByUnit,
-      sharedSpousesByUnit,
-      options,
-      isVertical: true,
-      visibleSet: egoTree.claimed,
-      collateralFolds: null,
-    });
-  }
-
-  // ── 直系优先：隐藏旁系，父节点可展开 ──
-  let visibleSet = null;
-  let collateralFolds = null;
-  if (branchMode === "direct" && egoIdx >= 0) {
-    const parentOf = invertParentOf(childrenOf);
-    const directUnits = classifyDirectUnits(egoIdx, childrenOf, parentOf);
-    const expanded = expandedParentIds ?? new Set();
-    visibleSet = collectVisibleUnitIndices({
-      rawUnits,
-      childrenOf,
-      directUnits,
-      expandedParentMainIds: expanded,
-    });
-
-    collateralFolds = new Map();
-    for (let p = 0; p < rawUnits.length; p++) {
-      if (!visibleSet.has(p)) continue;
-      const count = countCollateralChildren(p, childrenOf, directUnits);
-      if (count <= 0) continue;
-      collateralFolds.set(p, {
-        count,
-        expanded: expanded.has(rawUnits[p].mainId),
-      });
-    }
-  }
+  const { visibleSet, branchFolds } = applyBranchFolding({
+    rawUnits,
+    childrenOf,
+    roots,
+    expandedParentIds,
+  });
 
   return materializeUnits({
     rawUnits,
@@ -205,6 +179,13 @@ export function buildFamilyTreeLayout({
     options,
     isVertical,
     visibleSet,
-    collateralFolds,
+    branchFolds,
   });
+}
+
+/** 供 UI 重置展开集（默认全展开） */
+export function buildDefaultExpandedParentIds({ members, relationships }) {
+  if (!members?.length) return new Set();
+  const { rawUnits, childrenOf } = buildFamilyUnitGraph({ members, relationships });
+  return defaultExpandedParentMainIds(rawUnits, childrenOf);
 }

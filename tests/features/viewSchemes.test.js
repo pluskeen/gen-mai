@@ -12,7 +12,7 @@ import {
 
 describe("viewSchemes", () => {
   it("具名方案数量与顺序稳定", () => {
-    expect(VIEW_SCHEMES).toHaveLength(9);
+    expect(VIEW_SCHEMES).toHaveLength(7);
     expect(VIEW_SCHEMES.map((s) => s.id)).toEqual([
       "classic-curve",
       "neat-polyline",
@@ -21,8 +21,6 @@ describe("viewSchemes", () => {
       "relation-color",
       "compact-read",
       "horizontal-elbow",
-      "ego-center",
-      "direct-line",
     ]);
   });
 
@@ -38,15 +36,9 @@ describe("viewSchemes", () => {
     expect(getViewScheme("relation-color").edgeTheme).toBe(EdgeTheme.RELATION);
   });
 
-  it("本人中心 / 直系优先参数正确", () => {
-    expect(getViewScheme("ego-center")).toMatchObject({
-      layoutMode: "ego",
-      requiresCurrentMember: true,
-    });
-    expect(getViewScheme("direct-line")).toMatchObject({
-      branchMode: "direct",
-      requiresCurrentMember: true,
-    });
+  it("已移除的方案回退到默认", () => {
+    expect(getViewScheme("ego-center").id).toBe("classic-curve");
+    expect(getViewScheme("direct-line").id).toBe("classic-curve");
   });
 
   it("疏密度量：海报更大、精简更紧，内容倍率同步", () => {

@@ -7,7 +7,6 @@
       `density-${props.density}`,
       `theme-${props.edgeTheme}`,
       `chrome-${props.chrome}`,
-      { 'branch-direct': props.branchMode === 'direct' },
     ]"
     :style="{
       '--card-w': metrics.cardW + 'px',
@@ -97,16 +96,19 @@
               @toggle-select="(id) => emit('toggle-select', id)"
             />
           </template>
-          <!-- 直系优先：旁系折叠 / 展开 -->
+          <!-- 树支展开 / 收起 -->
           <button
-            v-if="u.collateralFold"
+            v-if="u.branchFold"
             type="button"
-            class="ft-collateral-fold"
-            :class="{ 'is-expanded': u.collateralFold.expanded }"
-            :title="u.collateralFold.expanded ? '收起旁系' : `展开旁系 ${u.collateralFold.count} 支`"
-            @click.stop="toggleCollateral(u.id)"
+            class="ft-branch-fold"
+            :class="{ 'is-expanded': u.branchFold.expanded }"
+            :aria-label="u.branchFold.expanded ? '收起下级' : `展开 ${u.branchFold.count} 个下级`"
+            :title="u.branchFold.expanded ? '收起下级' : `展开 ${u.branchFold.count} 个下级`"
+            @mousedown.stop
+            @touchstart.stop
+            @click.stop="toggleBranch(u.id)"
           >
-            {{ u.collateralFold.expanded ? "收起旁系" : `旁系 +${u.collateralFold.count}` }}
+            <span aria-hidden="true">{{ u.branchFold.expanded ? "−" : "+" }}</span>
           </button>
         </div>
       </div>
@@ -136,13 +138,17 @@ import { DEFAULT_LAYOUT_MODE } from "../config/layoutModes";
 import { CHILD_TYPES } from "../config/relationTypes";
 import { LayoutMode } from "../config/layoutModes";
 import {
-  BranchMode,
   ChromeMode,
   Density,
   EdgeTheme,
   getOrientedCardMetrics,
 } from "../config/viewSchemes";
-import { buildFamilyLayout, layoutDirectionOf } from "../diagram";
+import {
+  buildDefaultExpandedParentIds,
+  buildFamilyLayout,
+  layoutDirectionOf,
+  reconcileExpandedParentIds,
+} from "../diagram";
 import { buildFamilyEdges, findHighlightedPath } from "../diagram/edges";
 import { findSpouseChildHighlight, mergeHighlight } from "../diagram/edges/spouseHighlight";
 import FamilyTreeCard from "./FamilyTreeCard.vue";
@@ -164,28 +170,45 @@ const props = defineProps({
   density: { type: String, default: Density.DEFAULT },
   edgeTheme: { type: String, default: EdgeTheme.INK },
   chrome: { type: String, default: ChromeMode.FULL },
-  branchMode: { type: String, default: BranchMode.FULL },
   /** 展示非婚生等敏感标签（编辑页开启；分享页默认关闭） */
   showSensitiveTags: { type: Boolean, default: false },
   kinshipMode: { type: String, default: "default" },
 });
 
-/** 直系优先下已展开旁系的父单元 mainId */
-const expandedParentIds = ref(new Set());
+/** 已展开子树的父单元 mainId；null = 默认全展开 */
+const expandedParentIds = ref(null);
+/** 上一轮可折叠父节点，用于改谱后合并展开集 */
+const lastFoldableIds = ref(new Set());
 
-function toggleCollateral(unitMainId) {
-  const next = new Set(expandedParentIds.value);
+/** 从当前布局反推展开集，避免再算一遍族谱图 */
+function expandedIdsFromLayout() {
+  const ids = new Set();
+  for (const u of layoutUnits.value) {
+    if (u.branchFold?.expanded) ids.add(u.id);
+  }
+  return ids;
+}
+
+function toggleBranch(unitMainId) {
+  const next = new Set(expandedParentIds.value ?? expandedIdsFromLayout());
   if (next.has(unitMainId)) next.delete(unitMainId);
   else next.add(unitMainId);
   expandedParentIds.value = next;
+  nextTick(() => {
+    clearCurrentIfHidden();
+    scheduleFitView();
+  });
 }
 
-watch(
-  () => props.branchMode,
-  () => {
-    expandedParentIds.value = new Set();
-  },
-);
+/** 收起后若本人已不在可见树上，取消选中，避免「选中却看不见」 */
+function clearCurrentIfHidden() {
+  const cur = props.currentMember?.id;
+  if (cur == null) return;
+  const visible = layoutUnits.value.some(
+    (u) => u.id === cur || u.cards?.some((c) => c.id === cur),
+  );
+  if (!visible) emit("member-click", null);
+}
 
 const isLandscape = computed(
   () => layoutDirectionOf(props.layoutMode) === LayoutMode.HORIZONTAL,
@@ -261,15 +284,14 @@ watch(
   { immediate: true, deep: true },
 );
 
-// 切换布局 / 疏密 / 分支模式后自动适应画布
-watch(
-  () => [props.layoutMode, props.density, props.branchMode],
-  () => {
-    nextTick(() => {
-      setTimeout(() => fitView(canvas.value), 50);
-    });
-  },
-);
+let _fitTimer = null;
+function scheduleFitView() {
+  clearTimeout(_fitTimer);
+  nextTick(() => {
+    clearTimeout(_fitTimer);
+    _fitTimer = setTimeout(() => fitView(canvas.value), 50);
+  });
+}
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  构建家庭单元 + 树结构 + 布局
@@ -281,7 +303,6 @@ const layoutUnits = computed(() => {
     members: props.members,
     relationships: props.relationships,
     currentMemberId: props.currentMember?.id ?? null,
-    branchMode: props.branchMode,
     expandedParentIds: expandedParentIds.value,
     options: {
       cardW: m.cardW,
@@ -294,6 +315,58 @@ const layoutUnits = computed(() => {
     },
   });
 });
+
+// 切换布局方向：重置展开；疏密 / 展开变化：只适配画布
+watch(
+  () => props.layoutMode,
+  (mode, prev) => {
+    if (mode !== prev) {
+      expandedParentIds.value = null;
+      lastFoldableIds.value = buildDefaultExpandedParentIds({
+        members: props.members,
+        relationships: props.relationships,
+      });
+    }
+    scheduleFitView();
+  },
+);
+
+watch(
+  () => props.density,
+  () => scheduleFitView(),
+);
+
+// 改谱：仅当可折叠父节点集合变化时合并展开集（改姓名等不打扰视口）
+watch(
+  () => [props.members, props.relationships],
+  () => {
+    const nextFoldable = buildDefaultExpandedParentIds({
+      members: props.members,
+      relationships: props.relationships,
+    });
+    const prevFold = lastFoldableIds.value;
+    const foldChanged =
+      nextFoldable.size !== prevFold.size ||
+      [...nextFoldable].some((id) => !prevFold.has(id));
+    const prevExpanded = expandedParentIds.value;
+    const reconciled = reconcileExpandedParentIds(
+      prevExpanded,
+      prevFold,
+      nextFoldable,
+    );
+    lastFoldableIds.value = nextFoldable;
+
+    const expandedSame =
+      (reconciled == null && prevExpanded == null) ||
+      (reconciled != null &&
+        prevExpanded != null &&
+        reconciled.size === prevExpanded.size &&
+        [...reconciled].every((id) => prevExpanded.has(id)));
+    if (!expandedSame) expandedParentIds.value = reconciled;
+    if (foldChanged || !expandedSame) scheduleFitView();
+  },
+  { deep: true, immediate: true },
+);
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  SVG 连线
@@ -662,36 +735,40 @@ defineExpose({
   --layout-style-anchor: initial;
 }
 
-/* ── 旁系折叠按钮 ── */
-.ft-collateral-fold {
+/* ── 树支展开 / 收起 ── */
+.ft-branch-fold {
   position: absolute;
   left: 50%;
-  bottom: -14px;
+  bottom: -13px;
   transform: translateX(-50%);
   z-index: 12;
-  padding: 2px 10px;
-  border-radius: 999px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
   border: 1px solid rgba(90, 80, 60, 0.28);
   background: rgba(243, 238, 228, 0.96);
   color: var(--gm-ink-muted, #7a756c);
   font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  line-height: 1;
   cursor: pointer;
-  white-space: nowrap;
   box-shadow: var(--gm-shadow-sm);
   transition:
     background 0.12s,
     border-color 0.12s,
     color 0.12s;
 }
-.ft-collateral-fold:hover {
+.ft-branch-fold:hover {
   color: var(--gm-ink, #3a3832);
   border-color: rgba(74, 106, 124, 0.45);
   background: rgba(232, 236, 232, 0.98);
 }
-.ft-collateral-fold.is-expanded {
+.ft-branch-fold.is-expanded {
   color: var(--gm-male, #3f5c6e);
   border-color: rgba(74, 106, 124, 0.5);
 }

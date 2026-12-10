@@ -35,6 +35,9 @@ export function buildTangSampleData() {
       createdAt: nowIso(),
       updatedAt: nowIso(),
       ...data,
+      // 示例不标已故：满屏「故」不好看；只留出生日作年代感
+      deathDate: '',
+      isDeceased: false,
     }
     members.push(member)
     byKey[key] = member
@@ -71,8 +74,6 @@ export function buildTangSampleData() {
     name: '李渊',
     gender: Gender.MALE,
     birthDate: '0566-01-01',
-    deathDate: '0635-06-25',
-    isDeceased: true,
     avatar: AVATAR('li-yuan.webp'),
     notes: '唐高祖',
   })
@@ -80,8 +81,6 @@ export function buildTangSampleData() {
     name: '窦氏',
     gender: Gender.FEMALE,
     birthDate: '0569-01-01',
-    deathDate: '0613-01-01',
-    isDeceased: true,
     isSpouseMember: true,
     avatar: AVATAR('dou-shi.webp'),
     notes: '太穆皇后',
@@ -92,8 +91,6 @@ export function buildTangSampleData() {
     name: '李建成',
     gender: Gender.MALE,
     birthDate: '0589-01-01',
-    deathDate: '0626-07-02',
-    isDeceased: true,
     avatar: AVATAR('li-jiancheng.webp'),
     notes: '隐太子',
   })
@@ -101,8 +98,6 @@ export function buildTangSampleData() {
     name: '郑观音',
     gender: Gender.FEMALE,
     birthDate: '0590-01-01',
-    deathDate: '0626-07-02',
-    isDeceased: true,
     isSpouseMember: true,
     avatar: AVATAR('zheng-guanyin.webp'),
   })
@@ -110,8 +105,6 @@ export function buildTangSampleData() {
     name: '李世民',
     gender: Gender.MALE,
     birthDate: '0598-01-28',
-    deathDate: '0649-07-10',
-    isDeceased: true,
     avatar: AVATAR('li-shimin.webp'),
     notes: '唐太宗',
   })
@@ -119,8 +112,6 @@ export function buildTangSampleData() {
     name: '长孙氏',
     gender: Gender.FEMALE,
     birthDate: '0601-01-01',
-    deathDate: '0636-07-28',
-    isDeceased: true,
     isSpouseMember: true,
     avatar: AVATAR('zhangsun.webp'),
     notes: '文德皇后',
@@ -129,8 +120,6 @@ export function buildTangSampleData() {
     name: '李元吉',
     gender: Gender.MALE,
     birthDate: '0603-01-01',
-    deathDate: '0626-07-02',
-    isDeceased: true,
     avatar: AVATAR('li-yuanji.webp'),
     notes: '巢刺王',
   })
@@ -140,16 +129,12 @@ export function buildTangSampleData() {
     name: '李承宗',
     gender: Gender.MALE,
     birthDate: '0610-01-01',
-    deathDate: '0631-01-01',
-    isDeceased: true,
     avatar: AVATAR('li-chengzong.webp'),
   })
   addMember('李承乾', {
     name: '李承乾',
     gender: Gender.MALE,
     birthDate: '0619-01-01',
-    deathDate: '0645-01-01',
-    isDeceased: true,
     avatar: AVATAR('li-chengqian.webp'),
     notes: '恒山王',
   })
@@ -157,8 +142,6 @@ export function buildTangSampleData() {
     name: '李泰',
     gender: Gender.MALE,
     birthDate: '0620-01-01',
-    deathDate: '0653-01-01',
-    isDeceased: true,
     avatar: AVATAR('li-tai.webp'),
     notes: '濮王',
   })
@@ -166,16 +149,12 @@ export function buildTangSampleData() {
     name: '城阳公主',
     gender: Gender.FEMALE,
     birthDate: '0622-01-01',
-    deathDate: '0670-01-01',
-    isDeceased: true,
     avatar: AVATAR('chengyang.webp'),
   })
   addMember('李治', {
     name: '李治',
     gender: Gender.MALE,
     birthDate: '0628-06-21',
-    deathDate: '0683-12-27',
-    isDeceased: true,
     avatar: AVATAR('li-zhi.webp'),
     notes: '唐高宗',
   })
@@ -183,8 +162,6 @@ export function buildTangSampleData() {
     name: '武则天',
     gender: Gender.FEMALE,
     birthDate: '0624-02-17',
-    deathDate: '0705-12-16',
-    isDeceased: true,
     isSpouseMember: true,
     avatar: AVATAR('wu-zetian.webp'),
     notes: '则天皇后',
@@ -195,8 +172,6 @@ export function buildTangSampleData() {
     name: '李弘',
     gender: Gender.MALE,
     birthDate: '0652-01-01',
-    deathDate: '0675-01-01',
-    isDeceased: true,
     avatar: AVATAR('li-hong.webp'),
     notes: '孝敬皇帝',
   })
@@ -204,8 +179,6 @@ export function buildTangSampleData() {
     name: '李显',
     gender: Gender.MALE,
     birthDate: '0656-11-26',
-    deathDate: '0710-07-03',
-    isDeceased: true,
     avatar: AVATAR('li-xian.webp'),
     notes: '唐中宗',
   })
@@ -213,8 +186,6 @@ export function buildTangSampleData() {
     name: '太平公主',
     gender: Gender.FEMALE,
     birthDate: '0665-01-01',
-    deathDate: '0713-01-01',
-    isDeceased: true,
     avatar: AVATAR('taiping.webp'),
   })
 

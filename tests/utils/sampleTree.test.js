@@ -162,6 +162,7 @@ describe("buildSampleData（示例族谱生成）", () => {
     expect(preset.kind).toBe("fixed");
     expect(members).toHaveLength(16);
     expect(members.every((m) => m.avatar.startsWith("/avatars/tang/"))).toBe(true);
+    expect(members.every((m) => m.isDeceased === false && m.deathDate === "")).toBe(true);
     expect(members.some((m) => m.name === "李世民")).toBe(true);
     expect(members.some((m) => m.name === "武则天" && m.isSpouseMember)).toBe(true);
 

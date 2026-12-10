@@ -19,41 +19,21 @@ import {
   findSchemeIndexById,
   VIEW_SCHEMES,
 } from "../../config/viewSchemes";
-import { isLayoutModeAvailable } from "../../diagram";
-import { useTreeStore } from "../../stores/treeStore";
 import { useViewSchemeStore } from "../../stores/viewSchemeStore";
 
-const treeStore = useTreeStore();
 const viewSchemeStore = useViewSchemeStore();
-
-const layoutContext = computed(() => ({
-  currentMemberId: treeStore.currentMember?.id ?? null,
-}));
 
 const currentLabel = computed(
   () => viewSchemeStore.currentScheme?.label ?? "",
 );
 
-function isSchemeAvailable(scheme) {
-  if (scheme.requiresCurrentMember && !layoutContext.value.currentMemberId) return false;
-  return isLayoutModeAvailable(scheme.layoutMode, layoutContext.value);
-}
-
 function cycleScheme() {
   const currentId = viewSchemeStore.schemeId;
   const currentIndex = findSchemeIndexById(currentId);
   const start = currentIndex >= 0 ? currentIndex + 1 : 0;
+  const next = VIEW_SCHEMES[(start) % VIEW_SCHEMES.length];
 
-  let next = null;
-  for (let step = 0; step < VIEW_SCHEMES.length; step++) {
-    const scheme = VIEW_SCHEMES[(start + step) % VIEW_SCHEMES.length];
-    if (!isSchemeAvailable(scheme)) continue;
-    if (scheme.id === currentId) continue;
-    next = scheme;
-    break;
-  }
-
-  if (!next) {
+  if (!next || next.id === currentId) {
     ElMessage.info("暂无其他可用样式");
     return;
   }

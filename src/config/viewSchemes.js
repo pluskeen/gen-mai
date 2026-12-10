@@ -17,11 +17,6 @@ export const ChromeMode = Object.freeze({
   MINIMAL: "minimal",
 });
 
-export const BranchMode = Object.freeze({
-  FULL: "full",
-  DIRECT: "direct",
-});
-
 /** 疏密对应的布局度量（FamilyTree 默认值的变体） */
 export const DENSITY_METRICS = Object.freeze({
   [Density.DEFAULT]: Object.freeze({
@@ -75,8 +70,6 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
-    branchMode: BranchMode.FULL,
-    requiresCurrentMember: false,
   }),
   Object.freeze({
     id: "neat-polyline",
@@ -86,8 +79,6 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
-    branchMode: BranchMode.FULL,
-    requiresCurrentMember: false,
   }),
   Object.freeze({
     id: "genealogy-elbow",
@@ -97,8 +88,6 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
-    branchMode: BranchMode.FULL,
-    requiresCurrentMember: false,
   }),
   Object.freeze({
     id: "poster-genealogy",
@@ -108,8 +97,6 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.POSTER,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
-    branchMode: BranchMode.FULL,
-    requiresCurrentMember: false,
   }),
   Object.freeze({
     id: "relation-color",
@@ -119,8 +106,6 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.RELATION,
     chrome: ChromeMode.FULL,
-    branchMode: BranchMode.FULL,
-    requiresCurrentMember: false,
   }),
   Object.freeze({
     id: "compact-read",
@@ -130,8 +115,6 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.COMPACT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.MINIMAL,
-    branchMode: BranchMode.FULL,
-    requiresCurrentMember: false,
   }),
   Object.freeze({
     id: "horizontal-elbow",
@@ -141,30 +124,6 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
-    branchMode: BranchMode.FULL,
-    requiresCurrentMember: false,
-  }),
-  Object.freeze({
-    id: "ego-center",
-    label: "本人中心",
-    layoutMode: LayoutMode.EGO,
-    edgeStyle: EdgeStyle.ELBOW,
-    density: Density.DEFAULT,
-    edgeTheme: EdgeTheme.INK,
-    chrome: ChromeMode.FULL,
-    branchMode: BranchMode.FULL,
-    requiresCurrentMember: true,
-  }),
-  Object.freeze({
-    id: "direct-line",
-    label: "直系优先",
-    layoutMode: LayoutMode.VERTICAL,
-    edgeStyle: EdgeStyle.ELBOW,
-    density: Density.DEFAULT,
-    edgeTheme: EdgeTheme.INK,
-    chrome: ChromeMode.FULL,
-    branchMode: BranchMode.DIRECT,
-    requiresCurrentMember: true,
   }),
 ]);
 
