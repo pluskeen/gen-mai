@@ -241,6 +241,8 @@ function _finalize(
     baseSex,
     displayTitle,
   );
+  result.relationCode = relationCode ?? null;
+  result.rank = rank ?? null;
   if (!displayTitle && relationCode) {
     result.unreachableReason = "关系路径超出称呼库支持范围";
   }

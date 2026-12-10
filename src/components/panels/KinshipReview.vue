@@ -82,7 +82,30 @@
             <span class="kr-path">{{ row.fixSummary }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="别名" width="72" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.relationCode"
+              link
+              type="primary"
+              size="small"
+              @click="openAliasDialog(row)"
+            >
+              {{ row.hasAlias ? '已改' : '改' }}
+            </el-button>
+            <span v-else class="kr-path">—</span>
+          </template>
+        </el-table-column>
       </el-table>
+
+      <TitleAliasDialog
+        v-model="aliasDialogVisible"
+        :viewer-name="currentMember?.name ?? ''"
+        :target-name="aliasTarget?.name ?? ''"
+        :relation-code="aliasTarget?.relationCode ?? ''"
+        :standard-title="aliasTarget?.standardTitle ?? ''"
+        :standard-titles="aliasTarget?.standardTitles ?? []"
+      />
 
       <!-- 不可达成员 -->
       <template v-if="unreachableFiltered.length">
@@ -118,6 +141,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import TitleAliasDialog from '../dialogs/TitleAliasDialog.vue'
 import { Gender } from '../../config/relationTypes'
 import { useTreeStore } from '../../stores/treeStore'
 import { calcAllTitles } from '../../utils/kinship/index.js'
@@ -128,6 +152,8 @@ const emit = defineEmits(['update:modelValue'])
 
 const treeStore = useTreeStore()
 const searchText  = ref('')
+const aliasDialogVisible = ref(false)
+const aliasTarget = ref(null)
 
 const currentMember = computed(() => treeStore.currentMember)
 
@@ -146,6 +172,8 @@ const reachable = computed(() =>
     .filter(m => m.id !== currentMember.value?.id && allTitles.value.get(m.id)?.title != null)
     .map(m => {
       const r = allTitles.value.get(m.id)
+      const code = r.relationCode ?? null
+      const standardTitles = Array.isArray(r.finalResults) ? r.finalResults : []
       return {
         ...m,
         title:                  r.title,
@@ -153,10 +181,25 @@ const reachable = computed(() =>
         relationshipResultText: r.relationshipResultText,
         fixSummary:             r.fixSummary,
         tags:                   r.tags ?? [],
+        relationCode:           code,
+        standardTitles,
+        standardTitle:          standardTitles[0] ?? '',
+        hasAlias:               !!(code && treeStore.titleAliases?.[code]),
       }
     })
     .sort((a, b) => (a.pathText?.length ?? 0) - (b.pathText?.length ?? 0)),
 )
+
+function openAliasDialog(row) {
+  if (!row?.relationCode) return
+  aliasTarget.value = {
+    name: row.name,
+    relationCode: row.relationCode,
+    standardTitle: row.standardTitle,
+    standardTitles: row.standardTitles,
+  }
+  aliasDialogVisible.value = true
+}
 
 const unreachable = computed(() =>
   treeStore.members

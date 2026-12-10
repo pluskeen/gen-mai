@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "test:kinship": "vitest run tests/kinship",
     "build:kinship-lexicon": "node scripts/build-kinship-lexicon.mjs",
+    "build:kinship-dialects": "node scripts/build-kinship-dialect-lexicons.mjs",
     "deploy": "npm run build && npx wrangler pages deploy dist --project-name=gen-mai"
   },
   "type": "module",
