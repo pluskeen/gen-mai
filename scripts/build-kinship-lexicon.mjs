@@ -128,7 +128,7 @@ function expandRankVariants(code, lexicon) {
     else sibLabel = rank === 1 ? '大妹' : `${ol}妹`
 
     const titles = oracleText(`${prefixText}${sibLabel}`)
-    if (titles?.length) lexicon[`${code}#${rank}`] = titles
+    if (titles?.length) lexicon[`${code}#${rank}`] = titles.slice(0, 3)
   }
 }
 
@@ -150,7 +150,7 @@ for (const code of codes) {
     continue
   }
   hitByDepth.set(depth, (hitByDepth.get(depth) ?? 0) + 1)
-  lexicon[code] = titles
+  lexicon[code] = titles.slice(0, 3)
   expandRankVariants(code, lexicon)
 }
 

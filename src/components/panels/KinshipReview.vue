@@ -137,7 +137,7 @@ const allTitles = computed(() => {
     currentMember.value.id,
     treeStore.members,
     treeStore.relationships,
-    treeStore.kinshipMode,
+    treeStore.titleAliases,
   )
 })
 

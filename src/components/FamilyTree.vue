@@ -172,7 +172,7 @@ const props = defineProps({
   chrome: { type: String, default: ChromeMode.FULL },
   /** 展示非婚生等敏感标签（编辑页开启；分享页默认关闭） */
   showSensitiveTags: { type: Boolean, default: false },
-  kinshipMode: { type: String, default: "default" },
+  titleAliases: { type: Object, default: () => ({}) },
 });
 
 /** 已展开子树的父单元 mainId；null = 默认全展开 */
@@ -276,10 +276,10 @@ watch(
     () => props.currentMember,
     () => props.members,
     () => props.relationships,
-    () => props.kinshipMode,
+    () => props.titleAliases,
   ],
-  ([member, members, relationships, mode]) => {
-    recomputeKinship(member, members, relationships, mode);
+  ([member, members, relationships, aliases]) => {
+    recomputeKinship(member, members, relationships, aliases ?? {});
   },
   { immediate: true, deep: true },
 );

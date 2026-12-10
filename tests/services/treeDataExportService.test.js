@@ -44,7 +44,7 @@ describe("exportService", () => {
         name: "导入的族谱",
         dateCalendar: "solar",
         marriagePolicy: "plural",
-        kinshipMode: "default",
+        titleAliases: {},
         members: [],
         relationships: [],
       });
@@ -65,7 +65,7 @@ describe("exportService", () => {
       name: "族谱A",
       dateCalendar: "lunar",
       marriagePolicy: "monogamy",
-      kinshipMode: "north",
+      titleAliases: { f: "爹" },
       members: [{ id: 1 }],
       relationships: [],
     };
@@ -90,7 +90,7 @@ describe("exportService", () => {
         dateCalendar: "lunar",
         marriagePolicy: "monogamy",
       });
-      expect(JSON.parse(localStorage.getItem("zu_pu_tree_t1")).kinshipMode).toBe("north");
+      expect(JSON.parse(localStorage.getItem("zu_pu_tree_t1")).titleAliases).toEqual({ f: "爹" });
     });
 
     it("duplicate 模式：新建副本 id，名称追加 (导入)", () => {

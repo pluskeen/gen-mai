@@ -1,13 +1,22 @@
 /**
  * 族谱 JSON 数据导入 / 导出。
  *
- * 导出：{ exportedAt, trees: [{ id, name, dateCalendar, marriagePolicy, kinshipMode, members, relationships }] }
+ * 导出：{ exportedAt, trees: [{ id, name, dateCalendar, marriagePolicy, titleAliases, members, relationships }] }
  * 导入冲突策略：skip | overwrite | duplicate（由调用方决策）。
  * members 可含 birthDateLunar / deathDateLunar（农历原文兜底，本地/导出保留）。
  * relationships 可含 attrs（婚序、离婚日期、另一方父母、长幼）。
  * 关系类型不在当前支持列表中的文件（旧版本导出）整体拒绝导入。
  */
 import { normalizeMarriagePolicy, RELATION_TYPES } from '../config/relationTypes'
+
+function normalizeTitleAliases(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out = {}
+  for (const [code, label] of Object.entries(raw)) {
+    if (typeof label === 'string' && label) out[code] = label
+  }
+  return out
+}
 
 /**
  * 将指定族谱导出为 JSON 文件并触发下载。
@@ -26,7 +35,7 @@ export function exportTrees(treeIds, treeListStore) {
         name:          meta.name,
         dateCalendar:  meta.dateCalendar  ?? 'solar',
         marriagePolicy: normalizeMarriagePolicy(meta.marriagePolicy),
-        kinshipMode:   data.kinshipMode   ?? 'default',
+        titleAliases:  normalizeTitleAliases(data.titleAliases),
         members:       data.members       ?? [],
         relationships: data.relationships ?? [],
       }
@@ -36,7 +45,7 @@ export function exportTrees(treeIds, treeListStore) {
         name: meta.name,
         dateCalendar: meta.dateCalendar ?? 'solar',
         marriagePolicy: normalizeMarriagePolicy(meta.marriagePolicy),
-        kinshipMode: 'default',
+        titleAliases: {},
         members: [],
         relationships: [],
       }
@@ -80,7 +89,7 @@ export function parseImportFile(jsonText, treeListStore) {
       name:          tree.name ?? '导入的族谱',
       dateCalendar:  tree.dateCalendar === 'lunar' ? 'lunar' : 'solar',
       marriagePolicy: normalizeMarriagePolicy(tree.marriagePolicy),
-      kinshipMode:   tree.kinshipMode   ?? 'default',
+      titleAliases:  normalizeTitleAliases(tree.titleAliases),
       members:       tree.members       ?? [],
       relationships: tree.relationships ?? [],
     }
@@ -96,7 +105,7 @@ export function parseImportFile(jsonText, treeListStore) {
 
 /**
  * 将单棵 tree 数据写入本地。
- * @param {object} tree - { id, name, dateCalendar?, marriagePolicy?, kinshipMode, members, relationships }
+ * @param {object} tree - { id, name, dateCalendar?, marriagePolicy?, titleAliases, members, relationships }
  * @param {{ trees: { id }[], createTree: Function, updateTreeSettings: Function }} treeListStore
  * @param {'new'|'overwrite'|'duplicate'} mode
  * @returns {{ id: string, name: string }}
@@ -106,7 +115,7 @@ export function applyImport(tree, treeListStore, mode) {
   const marriagePolicy = normalizeMarriagePolicy(tree.marriagePolicy)
   const settings = { dateCalendar, marriagePolicy }
   const data = JSON.stringify({
-    kinshipMode:   tree.kinshipMode,
+    titleAliases:  normalizeTitleAliases(tree.titleAliases),
     members:       tree.members,
     relationships: tree.relationships,
   })

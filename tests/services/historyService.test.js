@@ -23,8 +23,8 @@ describe("historyService", () => {
   });
 
   it("pushSnapshot 追加快照且最新在前", () => {
-    pushSnapshot("tree-1", "新增成员", { members: [{ id: 1 }], relationships: [], kinshipMode: "default" });
-    pushSnapshot("tree-1", "删除成员", { members: [], relationships: [], kinshipMode: "default" });
+    pushSnapshot("tree-1", "新增成员", { members: [{ id: 1 }], relationships: [], titleAliases: {} });
+    pushSnapshot("tree-1", "删除成员", { members: [], relationships: [], titleAliases: {} });
 
     const snapshots = getSnapshots("tree-1");
     expect(snapshots).toHaveLength(2);
@@ -34,7 +34,7 @@ describe("historyService", () => {
 
   it("快照深拷贝 members/relationships，不与调用方共享引用", () => {
     const members = [{ id: 1, name: "A" }];
-    pushSnapshot("tree-1", "test", { members, relationships: [], kinshipMode: "default" });
+    pushSnapshot("tree-1", "test", { members, relationships: [], titleAliases: {} });
 
     members[0].name = "B";
 
@@ -43,7 +43,7 @@ describe("historyService", () => {
 
   it("超出上限（10条）时自动裁剪最旧的记录", () => {
     for (let i = 0; i < 25; i++) {
-      pushSnapshot("tree-1", `第${i}次修改`, { members: [], relationships: [], kinshipMode: "default" });
+      pushSnapshot("tree-1", `第${i}次修改`, { members: [], relationships: [], titleAliases: {} });
     }
 
     const snapshots = getSnapshots("tree-1");
@@ -53,8 +53,8 @@ describe("historyService", () => {
   });
 
   it("不同 treeId 的历史互相隔离", () => {
-    pushSnapshot("tree-a", "A的修改", { members: [], relationships: [], kinshipMode: "default" });
-    pushSnapshot("tree-b", "B的修改", { members: [], relationships: [], kinshipMode: "default" });
+    pushSnapshot("tree-a", "A的修改", { members: [], relationships: [], titleAliases: {} });
+    pushSnapshot("tree-b", "B的修改", { members: [], relationships: [], titleAliases: {} });
 
     expect(getSnapshots("tree-a")).toHaveLength(1);
     expect(getSnapshots("tree-b")).toHaveLength(1);
@@ -62,7 +62,7 @@ describe("historyService", () => {
   });
 
   it("clearHistory 清除指定族谱的全部历史", () => {
-    pushSnapshot("tree-1", "test", { members: [], relationships: [], kinshipMode: "default" });
+    pushSnapshot("tree-1", "test", { members: [], relationships: [], titleAliases: {} });
 
     clearHistory("tree-1");
 
@@ -78,7 +78,7 @@ describe("historyService", () => {
   it("pauseHistory 期间 pushSnapshot 不入栈，支持嵌套", () => {
     pauseHistory();
     expect(isHistoryPaused()).toBe(true);
-    pushSnapshot("tree-1", "试跑", { members: [{ id: 1 }], relationships: [], kinshipMode: "default" });
+    pushSnapshot("tree-1", "试跑", { members: [{ id: 1 }], relationships: [], titleAliases: {} });
     expect(getSnapshots("tree-1")).toEqual([]);
 
     pauseHistory();
@@ -87,7 +87,7 @@ describe("historyService", () => {
     resumeHistory();
     expect(isHistoryPaused()).toBe(false);
 
-    pushSnapshot("tree-1", "正式", { members: [{ id: 2 }], relationships: [], kinshipMode: "default" });
+    pushSnapshot("tree-1", "正式", { members: [{ id: 2 }], relationships: [], titleAliases: {} });
     expect(getSnapshots("tree-1")).toHaveLength(1);
     expect(getSnapshots("tree-1")[0].desc).toBe("正式");
   });

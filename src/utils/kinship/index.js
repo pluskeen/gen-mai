@@ -3,8 +3,8 @@
  *
  * 导出：
  *   buildContext(baseId, members, relationships) → 预处理上下文
- *   calcTitle(baseId, targetId, context, mode)   → 单人 UIResult
- *   calcAllTitles(baseId, members, relationships, mode) → Map<id, UIResult>
+ *   calcTitle(baseId, targetId, context, titleAliases)   → 单人 UIResult
+ *   calcAllTitles(baseId, members, relationships, titleAliases) → Map<id, UIResult>
  *
  * 流水线：buildIndexes → findPaths → lookupTitles → applyCorrections → buildUIResult
  */
@@ -65,10 +65,10 @@ export function buildContext(baseId, members, relationships) {
  * @param {string|number} baseId
  * @param {string|number} targetId
  * @param {object}        context   - buildContext 的返回值
- * @param {string}        [mode='default'] - 'default' | 'guangdong' | 'north'
+ * @param {Record<string, string>} [titleAliases={}]
  * @returns {object} UIResult
  */
-export function calcTitle(baseId, targetId, context, mode = "default") {
+export function calcTitle(baseId, targetId, context, titleAliases = {}) {
   const { indexes, pathMap, ancestorChain, baseSex, relationships } = context;
   const { memberById, activeSpousesByMemberId } = indexes;
 
@@ -98,7 +98,7 @@ export function calcTitle(baseId, targetId, context, mode = "default") {
     internalPath,
     ancestorChain,
     baseSex,
-    mode,
+    titleAliases,
     spouseBirthDate,
   );
 
@@ -180,7 +180,7 @@ function _finalize(
   internalPath,
   ancestorChain,
   baseSex,
-  _mode,
+  titleAliases = {},
   spouseBirthDate = null,
 ) {
   const { pathType, relationCode, altRelationCode, rank } = internalPath;
@@ -227,10 +227,8 @@ function _finalize(
   );
   const allFixes = [...lexiconFixes, ...appliedFixes];
   let displayTitle =
-    finalResults.length > 1
-      ? buildFinalTitle(finalResults, pathType)
-      : resolveDisplay(relationCode, rank ?? null, {}, finalResults) ??
-        buildFinalTitle(finalResults, pathType);
+    resolveDisplay(relationCode, rank ?? null, titleAliases, finalResults) ??
+    buildFinalTitle(finalResults, pathType);
   if (displayTitle != null && typeof displayTitle !== "string") {
     displayTitle = buildFinalTitle(finalResults, pathType);
   }
@@ -259,19 +257,19 @@ function _finalize(
  * @param {string|number}  baseId
  * @param {Array<object>}  members
  * @param {Array<object>}  relationships
- * @param {string}         [mode='default']
+ * @param {Record<string, string>} [titleAliases={}]
  * @returns {Map<string|number, object>}
  */
 export function calcAllTitles(
   baseId,
   members,
   relationships,
-  mode = "default",
+  titleAliases = {},
 ) {
   const context = buildContext(baseId, members, relationships);
   const result = new Map();
   for (const member of members) {
-    result.set(member.id, calcTitle(baseId, member.id, context, mode));
+    result.set(member.id, calcTitle(baseId, member.id, context, titleAliases));
   }
   return result;
 }

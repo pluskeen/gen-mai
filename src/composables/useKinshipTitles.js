@@ -1,6 +1,6 @@
 /**
  * useKinshipTitles.js
- * 给定 currentMember + members + relationships + mode，分块异步计算每个成员对当前人的称呼。
+ * 给定 currentMember + members + relationships + titleAliases，分块异步计算每个成员对当前人的称呼。
  * 分块是为了避免大家谱（成员数多）时一次性计算阻塞主线程；用 AbortController 取消过期的计算。
  *
  * 返回：
@@ -19,7 +19,7 @@ export function useKinshipTitles() {
   const isLoading = ref(false)
   let controller = null
 
-  async function recompute(currentMember, members, relationships, mode) {
+  async function recompute(currentMember, members, relationships, titleAliases) {
     controller?.abort()
 
     if (!currentMember) {
@@ -37,7 +37,7 @@ export function useKinshipTitles() {
       currentMemberId: currentMember.id,
       members,
       relationships,
-      mode,
+      titleAliases,
       signal,
       onChunk: (partial) => {
         kinshipTitles.value = partial
@@ -55,7 +55,7 @@ export async function computeKinshipTitles({
   currentMemberId,
   members,
   relationships,
-  mode,
+  titleAliases,
   chunkSize = DEFAULT_CHUNK_SIZE,
   signal,
   onChunk,
@@ -71,7 +71,10 @@ export async function computeKinshipTitles({
 
     const end = Math.min(i + chunkSize, members.length)
     for (let j = i; j < end; j++) {
-      result.set(members[j].id, calcTitle(currentMemberId, members[j].id, context, mode))
+      result.set(
+        members[j].id,
+        calcTitle(currentMemberId, members[j].id, context, titleAliases ?? {}),
+      )
     }
     onChunk?.(new Map(result))
 

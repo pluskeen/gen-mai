@@ -139,7 +139,7 @@ Deno.serve(async (req) => {
 
     const { data: tree, error: treeErr } = await supabaseAdmin
       .from("trees")
-      .select("id, name, kinship_mode, date_calendar, marriage_policy, share_expires_at, hidden_fields, share_password_hash, share_failed_attempts, share_blocked_until, share_access_count")
+      .select("id, name, title_aliases, date_calendar, marriage_policy, share_expires_at, hidden_fields, share_password_hash, share_failed_attempts, share_blocked_until, share_access_count")
       .eq("share_token", token)
       .maybeSingle();
 
@@ -221,7 +221,10 @@ Deno.serve(async (req) => {
 
     return jsonResponse({
       name: tree.name,
-      kinshipMode: tree.kinship_mode ?? "default",
+      titleAliases:
+        tree.title_aliases && typeof tree.title_aliases === "object" && !Array.isArray(tree.title_aliases)
+          ? tree.title_aliases
+          : {},
       dateCalendar: tree.date_calendar === "lunar" ? "lunar" : "solar",
       marriagePolicy: tree.marriage_policy === "monogamy" ? "monogamy" : "plural",
       hiddenFields,

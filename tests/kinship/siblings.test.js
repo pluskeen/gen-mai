@@ -4,12 +4,12 @@ import { getTitle, m, rel } from "./helpers.js";
 
 // 所有期望值均由 relationship.js 实际运行 calcAllTitles 后确认。
 const samples = [
-  // 无生日：返回多候选，finalResult 为 '哥哥 / 弟弟'
+  // 无生日：多候选保留在 finalResults，展示取 resolveDisplay 首项
   {
     name: "兄弟-哥哥或弟弟（无生日，两候选）",
     fromId: "me",
     toId: "bro",
-    expected: "哥哥 / 弟弟",
+    expected: "哥哥",
     members: [
       m("me", "我", "male", null),
       m("bro", "兄弟", "male", null),
@@ -24,7 +24,7 @@ const samples = [
     name: "兄弟姐妹-姐姐或妹妹（无生日，两候选）",
     fromId: "me",
     toId: "sis",
-    expected: "姐姐 / 妹妹",
+    expected: "姐姐",
     members: [
       m("me", "我", "male", null),
       m("sis", "姐妹", "female", null),

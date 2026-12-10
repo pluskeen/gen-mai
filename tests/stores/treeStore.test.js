@@ -266,7 +266,7 @@ describe("treeStore", () => {
     it("saveTree 写入 localStorage，loadTree 还原状态", () => {
       const store = useTreeStore();
       store.addMember({ name: "A", gender: Gender.MALE });
-      store.setKinshipMode("north");
+      store.setTitleAliases({ f: "爹" });
       store.saveTree("tree-1");
 
       // 模拟重新加载（新的 store 实例，同一个 localStorage）
@@ -276,7 +276,7 @@ describe("treeStore", () => {
 
       expect(fresh.members).toHaveLength(1);
       expect(fresh.members[0].name).toBe("A");
-      expect(fresh.kinshipMode).toBe("north");
+      expect(fresh.titleAliases).toEqual({ f: "爹" });
     });
 
     it("loadTree 对不存在的 id 重置为空状态", () => {
@@ -286,7 +286,7 @@ describe("treeStore", () => {
       store.loadTree("never-saved-tree");
 
       expect(store.members).toHaveLength(0);
-      expect(store.kinshipMode).toBe("default");
+      expect(store.titleAliases).toEqual({});
     });
 
     it("loadTree 对解析失败的脏数据重置为空状态而不抛错", () => {
@@ -316,12 +316,12 @@ describe("treeStore", () => {
     store.applyHistorySnapshot({
       members: [{ id: 42, name: "历史成员", gender: Gender.FEMALE }],
       relationships: [],
-      kinshipMode: "north",
+      titleAliases: { m: "老妈" },
     });
 
     expect(store.members).toHaveLength(1);
     expect(store.members[0]).toMatchObject({ id: 42, name: "历史成员" });
-    expect(store.kinshipMode).toBe("north");
+    expect(store.titleAliases).toEqual({ m: "老妈" });
     expect(store.currentMember).toBeNull();
     expect(store.consumeActionDesc()).toBe("");
   });

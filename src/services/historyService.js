@@ -10,7 +10,7 @@
  *   恢复某条 = 撤销该操作（回到操作前状态）。
  *
  * 快照结构：
- *   { ts: string, desc: string, members: any[], relationships: any[], kinshipMode: string }
+ *   { ts: string, desc: string, members: any[], relationships: any[], titleAliases: Record<string, string> }
  */
 
 const MAX = 10
@@ -55,7 +55,7 @@ export function getSnapshots(treeId) {
  * 压入一条「操作前」快照，并自动裁剪超出 MAX 的旧条目
  * @param {string} treeId
  * @param {string} desc  - 操作描述，如"删除成员 张三"
- * @param {{ members: any[], relationships: any[], kinshipMode: string }} state - 操作发生前的状态
+ * @param {{ members: any[], relationships: any[], titleAliases: Record<string, string> }} state - 操作发生前的状态
  */
 export function pushSnapshot(treeId, desc, state) {
   if (isHistoryPaused()) return
@@ -65,7 +65,9 @@ export function pushSnapshot(treeId, desc, state) {
     desc:          desc || '数据变更',
     members:       JSON.parse(JSON.stringify(state.members ?? [])),
     relationships: JSON.parse(JSON.stringify(state.relationships ?? [])),
-    kinshipMode:   state.kinshipMode ?? 'default',
+    titleAliases:  state.titleAliases && typeof state.titleAliases === 'object' && !Array.isArray(state.titleAliases)
+      ? { ...state.titleAliases }
+      : {},
   })
   localStorage.setItem(storageKey(treeId), JSON.stringify(list.slice(0, MAX)))
 }

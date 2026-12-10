@@ -84,7 +84,7 @@ const samples = [
     name: "父辈旁系-伯父或叔父（无生日，两候选）",
     fromId: "me",
     toId: "uncle",
-    expected: "伯父 / 叔叔",
+    expected: "伯父",
     members: [
       m("me", "我", "male", null),
       m("f", "父", "male", null),
@@ -179,7 +179,7 @@ const samples = [
     name: "堂亲-堂哥或堂弟（无生日，两候选）",
     fromId: "me",
     toId: "cou",
-    expected: "堂哥 / 堂弟",
+    expected: "堂哥",
     members: [
       m("me", "我", "male", null),
       m("f", "父", "male", null),
@@ -645,7 +645,7 @@ const cousinSamples = [
     name: "堂嫂或堂弟媳（无生日，两候选）",
     fromId: "me",
     toId: "sp",
-    expected: "堂嫂 / 堂弟媳",
+    expected: "堂嫂",
     members: [
       m("me", "我", "male", null),
       m("f", "父", "male", null),

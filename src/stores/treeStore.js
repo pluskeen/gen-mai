@@ -11,7 +11,7 @@ export const useTreeStore = defineStore('tree', () => {
   const members = ref([])
   const relationships = ref([])
   const currentMember = ref(null)
-  const kinshipMode   = ref('default')
+  const titleAliases  = ref({})
   // 最近一次操作的中文描述，供 HistoryPanel 等 UI 展示后即被消费清空
   const lastActionDesc = ref('')
 
@@ -22,13 +22,34 @@ export const useTreeStore = defineStore('tree', () => {
     return d
   }
 
-  /** 切换称呼计算模式（默认/北方/粤语） */
-  function setKinshipMode(mode) {
-    const modeLabel = mode === 'guangdong' ? '粤语' : mode === 'north' ? '北方' : '默认'
-    if (kinshipMode.value !== mode) {
-      lastActionDesc.value = `切换称呼模式为【${modeLabel}】`
+  function coerceTitleAliases(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    const out = {}
+    for (const [code, label] of Object.entries(raw)) {
+      if (typeof label === 'string' && label) out[code] = label
     }
-    kinshipMode.value = mode
+    return out
+  }
+
+  /** 整体替换家谱称谓别名表 */
+  function setTitleAliases(aliases) {
+    titleAliases.value = coerceTitleAliases(aliases)
+  }
+
+  /** 设置单个 relationCode 的展示别名 */
+  function setTitleAlias(code, label) {
+    if (!code) return
+    const next = { ...titleAliases.value }
+    if (typeof label === 'string' && label) next[code] = label
+    else delete next[code]
+    titleAliases.value = next
+  }
+
+  function clearTitleAlias(code) {
+    if (!code || !(code in titleAliases.value)) return
+    const next = { ...titleAliases.value }
+    delete next[code]
+    titleAliases.value = next
   }
 
   /** id -> 成员对象的查找表，避免各处重复线性查找 members 数组 */
@@ -234,16 +255,16 @@ export const useTreeStore = defineStore('tree', () => {
         const data = JSON.parse(raw)
         members.value       = data.members       ?? []
         relationships.value = data.relationships ?? []
-        kinshipMode.value   = data.kinshipMode   ?? 'default'
+        titleAliases.value  = coerceTitleAliases(data.titleAliases)
         reserveLoadedIds()
         normalizeUnions()
       } catch {
         members.value = []; relationships.value = []
-        kinshipMode.value = 'default'
+        titleAliases.value = {}
       }
     } else {
       members.value = []; relationships.value = []
-      kinshipMode.value = 'default'
+      titleAliases.value = {}
     }
     currentMember.value = null
     lastActionDesc.value = ''
@@ -256,7 +277,7 @@ export const useTreeStore = defineStore('tree', () => {
   function applyHistorySnapshot(snap) {
     members.value = JSON.parse(JSON.stringify(snap?.members ?? []))
     relationships.value = JSON.parse(JSON.stringify(snap?.relationships ?? []))
-    kinshipMode.value = snap?.kinshipMode ?? 'default'
+    titleAliases.value = coerceTitleAliases(snap?.titleAliases)
     currentMember.value = null
     lastActionDesc.value = ''
     reserveLoadedIds()
@@ -269,7 +290,7 @@ export const useTreeStore = defineStore('tree', () => {
     localStorage.setItem(`zu_pu_tree_${id}`, JSON.stringify({
       members:       members.value,
       relationships: relationships.value,
-      kinshipMode:   kinshipMode.value,
+      titleAliases:  titleAliases.value,
     }))
   }
 
@@ -277,7 +298,7 @@ export const useTreeStore = defineStore('tree', () => {
     members,
     relationships,
     currentMember,
-    kinshipMode,
+    titleAliases,
     memberMap,
     currentMemberHasChildren,
     addMember,
@@ -288,7 +309,9 @@ export const useTreeStore = defineStore('tree', () => {
     updateRelationship,
     moveSpouseRelationship,
     setCurrentMember,
-    setKinshipMode,
+    setTitleAliases,
+    setTitleAlias,
+    clearTitleAlias,
     clearAll,
     bulkImport,
     loadTree,

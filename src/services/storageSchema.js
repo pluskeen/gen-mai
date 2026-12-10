@@ -6,7 +6,7 @@
 
 export const STORAGE_SCHEMA_KEY = "gm_storage_schema_version";
 /** 当前 schema 版本号 */
-export const STORAGE_SCHEMA_VERSION = 4;
+export const STORAGE_SCHEMA_VERSION = 5;
 
 /** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 */
 const TREE_DATA_PREFIXES = ["zu_pu_tree_", "zu_pu_history_", "zu_pu_cloud_ts_"];
@@ -57,6 +57,31 @@ function migrateToV4() {
 }
 
 /**
+ * v5：称谓改自研别名；去掉 kinshipMode，写入 titleAliases。
+ * 旧 mode 不迁移；历史快照含旧字段，直接清空。
+ */
+function migrateToV5() {
+  for (const key of listLocalStorageKeys()) {
+    if (key.startsWith("zu_pu_history_")) {
+      localStorage.removeItem(key);
+      continue;
+    }
+    if (!key.startsWith("zu_pu_tree_")) continue;
+    try {
+      const data = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (!data || typeof data !== "object") continue;
+      delete data.kinshipMode;
+      if (!data.titleAliases || typeof data.titleAliases !== "object" || Array.isArray(data.titleAliases)) {
+        data.titleAliases = {};
+      }
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch {
+      localStorage.removeItem(key);
+    }
+  }
+}
+
+/**
  * 将本地存储迁移到最新 schema。可重复调用，已是最新则立即返回。
  */
 export function ensureStorageSchema() {
@@ -66,6 +91,7 @@ export function ensureStorageSchema() {
 
   if (current < 3) migrateToV3();
   if (current < 4) migrateToV4();
+  if (current < 5) migrateToV5();
 
   localStorage.setItem(STORAGE_SCHEMA_KEY, String(STORAGE_SCHEMA_VERSION));
 }

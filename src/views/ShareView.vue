@@ -70,7 +70,7 @@
         :density="viewSchemeStore.currentScheme.density"
         :edge-theme="viewSchemeStore.currentScheme.edgeTheme"
         :chrome="viewSchemeStore.currentScheme.chrome"
-        :kinship-mode="treeStore.kinshipMode"
+        :title-aliases="treeStore.titleAliases"
         :show-sensitive-tags="shouldShowSensitiveTags(hiddenFields)"
         @member-click="m => currentMember = m"
       />
@@ -130,7 +130,7 @@ async function loadSharedTree() {
     hiddenFields.value  = data.hiddenFields ?? []
     members.value       = data.members
     relationships.value = normalizeUnionData(data.relationships).relationships
-    treeStore.setKinshipMode(data.kinshipMode ?? 'default')
+    treeStore.setTitleAliases(data.titleAliases ?? {})
     state.value         = 'ready'
     passwordError.value = ''
     await nextTick()

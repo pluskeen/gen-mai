@@ -39,8 +39,6 @@
     @spouse-member-manage="emit('spouse-member-manage')"
   />
 
-  <KinshipModeSelector />
-
   <DataValidationBadge
     :errors="errors"
     :warnings="warnings"
@@ -58,7 +56,6 @@
 
 <script setup>
 import AuthPanel from "../AuthPanel.vue";
-import KinshipModeSelector from "../controls/KinshipModeSelector.vue";
 import TreeSwitcher from "../controls/TreeSwitcher.vue";
 import ViewSchemeSwitcher from "../controls/ViewSchemeSwitcher.vue";
 import ZoomControls from "../controls/ZoomControls.vue";

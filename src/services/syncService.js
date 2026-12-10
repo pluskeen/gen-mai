@@ -15,6 +15,15 @@
 import { normalizeMarriagePolicy } from '../config/relationTypes'
 import { supabase } from './supabaseClient'
 
+function normalizeTitleAliases(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out = {}
+  for (const [code, label] of Object.entries(raw)) {
+    if (typeof label === 'string' && label) out[code] = label
+  }
+  return out
+}
+
 // ── 本地 → DB 行 ────────────────────────────────────────────
 
 function memberToRow(m) {
@@ -126,7 +135,7 @@ export async function pushTree(treeId, treeName, familyData, expectedCloudTs = n
     p_tree: {
       id:              treeId,
       name:            treeName,
-      kinship_mode:    familyData.kinshipMode ?? 'default',
+      title_aliases:   normalizeTitleAliases(familyData.titleAliases),
       date_calendar:   normalizeDateCalendar(familyData.dateCalendar),
       marriage_policy: normalizeMarriagePolicy(familyData.marriagePolicy),
     },
@@ -145,7 +154,7 @@ export async function pushTree(treeId, treeName, familyData, expectedCloudTs = n
 
 /**
  * 从 Supabase 拉取族谱数据，返回本地格式。
- * @returns {{ name: string, kinshipMode: string, dateCalendar: string, marriagePolicy: string, members: any[], relationships: any[], updatedAt: string }}
+ * @returns {{ name: string, titleAliases: Record<string, string>, dateCalendar: string, marriagePolicy: string, members: any[], relationships: any[], updatedAt: string }}
  */
 export async function pullTree(treeId) {
   const [treeRes, membersRes, relsRes] = await Promise.all([
@@ -158,7 +167,7 @@ export async function pullTree(treeId) {
 
   return {
     name:          treeRes.data.name,
-    kinshipMode:   treeRes.data.kinship_mode ?? 'default',
+    titleAliases:  normalizeTitleAliases(treeRes.data.title_aliases),
     dateCalendar:  normalizeDateCalendar(treeRes.data.date_calendar),
     marriagePolicy: normalizeMarriagePolicy(treeRes.data.marriage_policy),
     updatedAt:     treeRes.data.updated_at,
@@ -322,7 +331,7 @@ function mapShareError(code, fallback) {
 /**
  * 通过 share_token 公开读取族谱数据（无需登录）。
  * 数据由 Edge Function 提供，避免匿名端直读业务表。
- * @returns {{ name, kinshipMode, hiddenFields, members, relationships }}
+ * @returns {{ name, titleAliases, hiddenFields, members, relationships }}
  */
 export async function getTreeByShareToken(token, password = '') {
   const baseUrl = import.meta.env.VITE_SUPABASE_URL
@@ -359,7 +368,7 @@ export async function getTreeByShareToken(token, password = '') {
 
   return {
     name:          payload.name,
-    kinshipMode:   payload.kinshipMode ?? 'default',
+    titleAliases:  normalizeTitleAliases(payload.titleAliases),
     dateCalendar:  normalizeDateCalendar(payload.dateCalendar),
     marriagePolicy: normalizeMarriagePolicy(payload.marriagePolicy),
     hiddenFields:  payload.hiddenFields ?? [],

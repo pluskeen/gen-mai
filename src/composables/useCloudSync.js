@@ -30,11 +30,13 @@ export function useCloudSync({ onTreeChanged } = {}) {
   /** 从 localStorage 读出族谱 payload，并补上 trees 表需要的 dateCalendar / marriagePolicy */
   function readFamilyData(treeId) {
     const raw = localStorage.getItem(`zu_pu_tree_${treeId}`)
-    const fd = raw ? JSON.parse(raw) : { members: [], relationships: [], kinshipMode: 'default' }
+    const fd = raw ? JSON.parse(raw) : { members: [], relationships: [], titleAliases: {} }
     return {
       members:        fd.members ?? [],
       relationships:  fd.relationships ?? [],
-      kinshipMode:    fd.kinshipMode ?? 'default',
+      titleAliases:   fd.titleAliases && typeof fd.titleAliases === 'object' && !Array.isArray(fd.titleAliases)
+        ? fd.titleAliases
+        : {},
       dateCalendar:   dateCalendarOf(treeId),
       marriagePolicy: marriagePolicyOf(treeId),
     }
@@ -44,7 +46,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
     localStorage.setItem(`zu_pu_tree_${treeId}`, JSON.stringify({
       members:       data.members,
       relationships: data.relationships,
-      kinshipMode:   data.kinshipMode ?? 'default',
+      titleAliases:  data.titleAliases && typeof data.titleAliases === 'object' ? data.titleAliases : {},
     }))
     treeListStore.updateTreeSettings(treeId, {
       name: data.name,
@@ -68,7 +70,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
       const { updatedAt } = await pushTree(treeId, tree.name, {
         members:       treeStore.members,
         relationships: treeStore.relationships,
-        kinshipMode:   treeStore.kinshipMode,
+        titleAliases:  treeStore.titleAliases,
         dateCalendar:  dateCalendarOf(treeId),
         marriagePolicy: marriagePolicyOf(treeId),
       }, force ? null : localTs)
@@ -315,7 +317,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
     return {
       members:       JSON.parse(JSON.stringify(treeStore.members)),
       relationships: JSON.parse(JSON.stringify(treeStore.relationships)),
-      kinshipMode:   treeStore.kinshipMode,
+      titleAliases:  { ...treeStore.titleAliases },
     }
   }
 
@@ -323,7 +325,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
   let _saveTimer = null
 
   watch(
-    () => [treeStore.members, treeStore.relationships, treeStore.kinshipMode],
+    () => [treeStore.members, treeStore.relationships, treeStore.titleAliases],
     () => {
       const treeId = treeListStore.activeTreeId
       if (!treeId) return

@@ -78,7 +78,7 @@ describe("syncService", () => {
     const familyData = {
       members: [{ id: 1, name: "A", gender: "male" }],
       relationships: [],
-      kinshipMode: "default",
+      titleAliases: {},
     };
 
     it("把族谱元数据、成员、关系与乐观锁基准一次交给 push_tree，返回云端 updated_at", async () => {
@@ -89,7 +89,7 @@ describe("syncService", () => {
       const { fn, args } = mock.rpcCalls[0];
       expect(fn).toBe("push_tree");
       expect(args.p_tree).toEqual({
-        id: "t1", name: "族谱", kinship_mode: "default", date_calendar: "solar", marriage_policy: "plural",
+        id: "t1", name: "族谱", title_aliases: {}, date_calendar: "solar", marriage_policy: "plural",
       });
       expect(args.p_expected_updated_at).toBe("2026-01-01T00:00:00.000Z");
       expect(args.p_members[0]).toMatchObject({ id: 1, name: "A", gender: "male", attrs: {} });
@@ -129,7 +129,7 @@ describe("syncService", () => {
             { id: 13, memberId: 1, relatedId: 1, relationType: "child" },
             { id: 14, memberId: 2, relatedId: 1, relationType: "partner" },
           ],
-          kinshipMode: "default",
+          titleAliases: {},
         },
         null
       );
@@ -147,7 +147,7 @@ describe("syncService", () => {
             { id: 10, memberId: 1, relatedId: 2, relationType: "spouse", attrs: { orderBy: { 1: 1, 2: 1 } } },
             { id: 11, memberId: 2, relatedId: 1, relationType: "partner" },
           ],
-          kinshipMode: "default",
+          titleAliases: {},
           marriagePolicy: "monogamy",
         },
         null

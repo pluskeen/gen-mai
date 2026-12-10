@@ -14,7 +14,7 @@
       :density="viewSchemeStore.currentScheme.density"
       :edge-theme="viewSchemeStore.currentScheme.edgeTheme"
       :chrome="viewSchemeStore.currentScheme.chrome"
-      :kinship-mode="treeStore.kinshipMode"
+      :title-aliases="treeStore.titleAliases"
       show-sensitive-tags
       @member-click="handleMemberClick"
       @edit-member="dialogs.openEditDialog"
