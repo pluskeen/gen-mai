@@ -3,7 +3,7 @@
 > 评审对象：[`kinship-title-design.md`](./kinship-title-design.md)（下称「原文」）
 > 评审基准：当前仓库实现（`src/utils/kinship/**`、`supabase/migrations/20261204000001_init_schema.sql`）+ `relationship.js@1.2.9` 实测
 > 结论性质：方向通过，但原文有 1 条引导路线不成立 + 7 处缺口语义；本文档给出可直接开工的补充与修订
-> 状态：待原文吸收
+> 状态：已吸收进 [`kinship-title-design.md`](./kinship-title-design.md)（含养子独立原子等产品修订）
 
 ---
 

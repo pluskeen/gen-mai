@@ -1,6 +1,6 @@
 # 称谓自研设计
 
-> 状态：已定稿方向（待实现）  
+> 状态：已定稿方向（待实现）；已吸收 [`kinship-title-design-review.md`](./kinship-title-design-review.md) 的阻断项与语义补齐  
 > 范围：亲属称谓计算与家谱级自定义；不包含「人对人」昵称
 
 ## 1. 目标与非目标
@@ -10,17 +10,18 @@
 1. **生产算法不依赖 `relationship.js`**：不出现在 runtime import / 生产打包依赖中。
 2. **自研完整流水线**：路径 → 原子链 → `relationCode` → 标准称谓 →（可选）家谱别名。
 3. **自定义按关系、绑家谱**：别名不修改标准词库；展示优先别名。
-4. **`relationship.js` 仅作参考**：测试对照、词库引导、查不清时人工/脚本查阅。
+4. **`relationship.js` 仅作参考**：测试对照、词库引导（三路取词）、查不清时人工/脚本查阅。
 
 ### 非目标
 
-- **人对人昵称**：按 `(视角成员 id, 目标成员 id)` 单独改叫法（例如只把张三叫「二叔」）。本方案只做「按 `relationCode` 的关系别名」。
-- 在标准层维护多套方言词库（粤语 / 北方等）。方言通过自定义预设填充别名，见 §5。
+- **人对人昵称**：按 `(视角成员 id, 目标成员 id)` 单独改叫法。本方案只做「按 `relationCode` 的关系别名」。
+- 在标准层维护多套方言词库。方言通过自定义预设填充别名，见 §5。
+- 以「减小打包体积」为自研主目标（实测体积与上游大致持平；真收益是查询性能、可维护性与别名能力）。
 
 ## 2. 核心模型
 
 ```text
-路径原子链  ──规范化──►  relationCode  ──►  standardTitle（通用标准）
+路径原子链  ──规范化──►  relationCode  ──►  standardTitles: string[]（通用标准）
                               │
                               └─ tree.titleAliases[code] ──► displayTitle
 ```
@@ -28,11 +29,12 @@
 | 概念 | 含义 |
 |------|------|
 | 路径原子链 | BFS 走出的有序原子序列（过程形态） |
-| `relationCode` | 同一条链的稳定字符串，如 `f,lb`、`f,step_w` |
-| 标准称谓 | 词库 `code → string`（仅通用 default）；算法始终能算出 |
-| 自定义别名 | 家谱级 `code → string`；`display = alias[code] ?? standard` |
+| `relationCode` | 同一条链的稳定字符串，如 `f,lb`、`f,step_w`、`adopt_s` |
+| 标准称谓 | 词库 `code → string[]`（按优先级排序，首项为推荐展示）；仅通用 default |
+| 自定义别名 | 家谱级 `code → string`；`display = alias[code] ?? standard[code]?.[0] ?? null` |
 
-**路径原子链与 `relationCode` 是同一关系的两种形态，不是两套体系。**
+**路径原子链与 `relationCode` 是同一关系的两种形态，不是两套体系。**  
+别名既可**覆盖**标准，也可在标准为空时**补空**（方言独占条目依赖此约定）。
 
 ### 流水线
 
@@ -43,23 +45,25 @@ flowchart TD
   C --> D{可达?}
   D -->|否| E[无称谓]
   D -->|是| F[写出路径原子链<br/>核心 ∪ 扩展原子]
-  F --> G[规范化 → relationCode<br/>+ 可选 rank / 长幼]
-  G --> H[标准词库·通用 default]
+  F --> G[规范化 → relationCode<br/>三级降级 / 可选 rank]
+  G --> H[标准词库·通用 default<br/>code → string]
   H --> I{本谱 aliases 有 code?}
   I -->|是| J[display = 自定义]
-  I -->|否| K[display = 标准]
-  J --> L[UIResult：standard + display + tags]
+  I -->|否| K[display = 标准首项或空]
+  J --> L[UIResult：standard[] + display + tags + pathText]
   K --> L
 
-  R[(relationship.js<br/>dev / 测试 / 引导参考)] -.->|对照与查词| H
+  R[(relationship.js<br/>dev / 构建引导 / 测试)] -.->|三路取词引导| H
   R -.->|方言预设灌 aliases| I
 ```
 
 要点：
 
-- **一条流水线，无 `_titleOverride` 旁路**；继亲 / 伴侣写入扩展原子后走同一词库与别名层。
-- 末端修正（前姻亲、长幼收窄等）作用在 **standard**；**alias 只覆盖 display**。
-- tags（同父异母、非婚生、婚序等）仍挂在 UIResult，不进入 `relationCode`。
+- **一条流水线，无 `_titleOverride` 旁路**；继亲 / 伴侣 / 领养 / 离异写入扩展原子后走同一词库与别名层。
+- 末端修正（长幼收窄等）作用在 **standard 候选集**；**alias 只决定 display**。
+- tags（同父异母、非婚生、婚序等）仍挂 UIResult，不进入 `relationCode`。
+- `pathText`：由原子链经「原子 → 中文标签」静态表生成（如 `f→爸爸`、`adopt_s→养子`），不再依赖上游中文投喂串。
+- `finalResults` 保留标准候选全集；长度 >1 时标记 `multi-result-retained`。
 
 ## 3. 原子表
 
@@ -69,53 +73,98 @@ flowchart TD
 
 | 原子 | 含义 |
 |------|------|
-| `f` / `m` | 父 / 母 |
-| `h` / `w` | 夫 / 妻 |
-| `s` / `d` | 子 / 女 |
-| `xb` / `ob` / `lb` | 兄弟 / 兄 / 弟 |
-| `xs` / `os` / `ls` | 姐妹 / 姐 / 妹 |
-| `&o` / `&l` | 年长 / 年幼 |
-
-排行：`rank` 与 code **分离**（例：`code = f,ob`，`rank = 2` → 标准「二伯」）。  
-别名 key 起步约定：**挂无排行 code**（`f,ob`）；排行序数仍用标准规则生成。若日后需要「二伯」单独别名，再引入 `f,ob#2` 形态。
+| `f` / `m` | 父 / 母（亲生） |
+| `h` / `w` | 夫 / 妻（存续婚姻） |
+| `s` / `d` | 子 / 女（亲生） |
+| `xb` / `ob` / `lb` | 兄弟（长幼未知） / 兄 / 弟 |
+| `xs` / `os` / `ls` | 姐妹（长幼未知） / 姐 / 妹 |
+| `&o` / `&l` | 年长 / 年幼（修饰） |
 
 ### 3.2 扩展原子（独立符号，禁止复用核心原子冒充）
 
-扩展语义**不得**挤进 `w` / `h` 等核心原子（避免 `f,w` 既像「妈妈」又像「继母」）。
+扩展语义**不得**挤进 `w` / `h` / `s` / `d` 等核心原子。
 
 | 原子 | 含义 | 典型 code → 标准称谓 |
 |------|------|----------------------|
 | `step_w` / `step_h` | 继妻 / 继夫（父或母之配偶且非生父母） | `f,step_w` → 继母；`m,step_h` → 继父 |
 | `step_s` / `step_d` | 继子 / 继女 | `w,step_s` / `h,step_d` |
+| `adopt_s` / `adopt_d` | 养子 / 养女（亲子边为领养） | `adopt_s` → 养子；`adopt_d` → 养女 |
+| `adopt_f` / `adopt_m` | 养父 / 养母（从子女视角的领养上行） | `adopt_f` → 养父；`adopt_m` → 养母 |
+| `ex_w` / `ex_h` | 前妻 / 前夫（离异配偶） | `ex_w` → 前妻；`ex_h` → 前夫 |
 | `partner` | 本人的非婚伴侣 | `partner` → 伴侣 |
 | `f_partner` / `m_partner` | 父 / 母的非婚伴侣 | `f_partner` → 父亲的伴侣 |
 
-继祖辈：优先用链表达（如 `f,f,step_w` → 继祖母），必要时再为母系等补文档约定；不把继祖辈塞进 `w`/`h`。
+继祖辈：优先用链表达（如 `f,f,step_w` → 继祖母）。  
+前姻亲（已离婚的兄弟配偶、父辈配偶等）：在对应原子链上使用 `ex` 修饰位或独立 `ex_*` 扩展，**禁止**仅在展示字符串前拼「前」——否则别名会误套到现任与前任。
 
-领养：继续用边属性（如 `_isAdopted`）；称谓默认归一为 `s` / `d`（与现「养→儿/女」一致）。若产品要单独展示「养子」，再增独立原子。
+#### 领养（相对原文的修订）
+
+- **独立原子，不再归一成 `s`/`d`。** 图谱已有 `adopted_child` 边与 UI「领」徽标；称谓层应能单独展示并支持别名（如本谱把「养子」叫成「义子」）。
+- pathFinder 走领养边时：下行写 `adopt_s`/`adopt_d`，上行写 `adopt_f`/`adopt_m`；不写核心 `s`/`d`/`f`/`m`。
+- 取消现 `adopted-child-normalized`（养→儿/女）作为默认行为；若个别家谱仍想显示成「儿子」，用别名把 `adopt_s` →「儿子」即可。
+
+### 3.3 长幼未知与规范化降级
+
+1. `xb` / `xs` 为「长幼未知」原子；词库可给多值（如 `f,xb → ['伯父','叔叔']`），由生日 / `rank` 收窄。
+2. code 分两级：**具体级**（`f,ob`）与**收窄级**（`f,xb`）。别名 key 默认挂具体级。
+3. **三级规范化降级**（查词必循此序）：
+   ```text
+   精确 code（f,ob） → 兄弟位折叠（非末位 ob/lb→xb、os/ls→xs） → 去 &o/&l
+   ```
+4. 缺生日双候选：等价于 `lookup(收窄级 code)` 返回有序 `[年长词, 年幼词]`，由收窄逻辑按索引取用，**不再双路调用 oracle**。
+5. 兄弟位优先产出 `ob/lb/os/ls`；`xb`/`xs` 只作长幼未知兜底，**不承载视角性别差异**。若需性别区分，用成员 `gender` 标记，不引入上游 `0,`/`1,` 前缀。
+
+### 3.4 排行与别名交互
+
+| 项 | 约定 |
+|----|------|
+| 排行范围 | `rank ∈ [1, 10]`；≥11 退化为「数字 + 词根」（与现 `ordinal` 一致） |
+| 排行模板 | 上游「几」类模板在构建期展开为 `rank = 1..10` 的具体词 |
+| 别名无 `#` | **整组覆盖**：`f,lb → 小叔` 后，任意 rank 都显示「小叔」（不会生成「二小叔」） |
+| 别名带 `#N` | **精确覆盖**第 N 位；其余位保留标准排行词 |
+| 默认 | 无 `#` = 整组覆盖 |
 
 ## 4. 标准词库
 
-### 4.1 内容
+### 4.1 内容与形状
 
-- **标准层仅通用（default）全集**：可从 `relationship.js` 的 default `data` **引导**为自有静态数据，之后以本仓库数据为准维护。
-- 扩展原子条目由本项目维护，与引导表合并为同一查词接口。
-- 生产代码只读自有词库，**不** `import 'relationship.js'`。
+- 标准层仅通用 default；形状为 `code → string[]`（有序；首项推荐展示）。
+- 引导时**唯一数据来源约定**：以三路取词中最终命中的那一路为准，禁止混用「`data.get` 首项」与「文本查询首项」而不标明来源（二者实测常不一致）。
+- 扩展原子条目由本项目手写/维护，与引导表合并为同一查词接口。
+- 生产只读自有词库，不 `import 'relationship.js'`。
 
-### 4.2 导入与 key 形态
+### 4.2 引导算法（三路取词，禁止「展开并列 key 扫全表」）
 
-`relationship.js` 中存在大量并列展开 key（如 `[f|m],…`）。本项目 pathFinder 产出的是**具体链**（`f,lb` 而非 `[f|m],lb`）。
+上游 `data` 的 key 是归并后的抽象链，与 pathFinder 的具体链**不同构**；大量称谓靠运行时规则而非 key 表。因此**不得**以「展开 `[f|m]` 并列段扫 data」作为主引导路线。
 
-导入时必须：
+对每个**可达 code**（由本项目深度边界枚举），按序：
 
-1. 将并列 / 可选段展开或映射为具体 `relationCode`；或  
-2. 查词层具备等价展开，保证生成器产出的 code 能命中。
+```text
+1) 规范化降级（见 §3.3）
+2) 直查：自建/上游 data.get(code) → get(norm(code))
+3) 文本查询兜底：code → 中文链，调 oracle 取返回值（有序）
+4) 三路皆空 → 记入缺口清单，不写死条目；运行时回落多候选或「超出词库」
+```
 
-验收标准是 **生成器能发出的 code 均可查到标准称谓**，而不是盲目保留无法命中的原始 key 形态。
+可达空间与深度边界：以自有词库覆盖与 UI 可读性为准重新声明（不再照抄上游注释中的 depth 借口）；起步可沿用现 `ANCESTOR_DEPTH`（父系 ≤5 / 含母系 ≤4 等），并在词库报告中固化。
 
-### 4.3 长幼配对
+### 4.3 覆盖率验收（非 100%）
 
-现 `resultCorrector` 从 `relationship.data` 抽取 `&o` / `&l` 配对；自研后改为维护自有 elder/younger 映射（可从引导数据生成一次后固化）。
+以枚举可达 code 为准（当前量级约 5,766，随深度参数变）。建议阈值：
+
+| code 段数 | 要求 |
+|-----------|------|
+| ≤4 | **100%**（必达） |
+| 5–6 | ≥95% |
+| 7 | ≥85% |
+| ≥8 | 不作硬要求；出现则显式降级 |
+
+缺口清单落盘为可 diff 报告。已知结构性缺口：上游对「非纯男线直系后代」等词条不全，需在报告中标注，必要时自补。
+
+### 4.4 长幼配对与排行展开
+
+- 从引导数据固化 `&o`/`&l` 称呼配对表（实测成对无冲突，可直接落盘）。
+- 构建期展开「几」模板为数值排行变体。
 
 ## 5. 家谱自定义与方言
 
@@ -123,42 +172,77 @@ flowchart TD
 
 | 项 | 约定 |
 |----|------|
-| 粒度 | 按 `relationCode`（不是人对人） |
-| 存储 | 家谱级，如 `trees.title_aliases` jsonb：`{ "f,lb": "小叔", "f,step_w": "阿姨" }` |
-| 语义 | 只改展示名；不改标准词库、不改路径判定 |
-| UI | 展示用 `display`；设置中可同时看到「标准 / 自定义」 |
+| 粒度 | 按 `relationCode`（可带 `#N`，见 §3.4） |
+| 存储 | `trees.title_aliases` jsonb，默认 `{}` |
+| 取值 | `display = alias[code] ?? standard[code]?.[0] ?? null`（允许补空） |
+| UI | 展示 `display`；设置中可见「标准 / 自定义」 |
 
-### 5.2 方言 / 粤语：作为自定义预设，不进标准层
+### 5.2 方言预设
 
-- 标准永远是通用称谓一套。
-- 自定义编辑时提供**方言预设**（如粤语、北方）：用对应参照数据按 **相同 code** 生成建议别名，**写入** `titleAliases`（可「仅本谱已出现的 code」或「一键填相关子集」）。
-- 用户可在预设结果上再改；改的是别名，不是标准。
-- 现有树字段 `kinshipMode`：实现阶段改为「自定义预设来源 / 兼容迁移」，**不再**作为标准词库的切换开关。别名 key **不含 mode**（别名压过标准通用称谓）。
+- 标准永远是通用一套。
+- 自定义时选方言预设 → 按相同 code 写入 `titleAliases`（建议默认「仅本谱已出现的 code」）。
+- 老数据 `kinshipMode`：迁移时**一次性灌入**对应别名后，运行时不再读 mode 切词库；之后可编辑别名。
+
+### 5.3 分享与隐私（产品决策）
+
+分享端默认带上别名（与主端一致）。若需隐藏，在 `hidden_fields` 增加 `titleAliases` 档（实现时二选一写进发布说明；默认建议带上）。
 
 ## 6. 与现有模块对应
 
 | 现有 | 自研后 |
 |------|--------|
-| `indexBuilder` / `stepFamily` 判定逻辑 | 保留；输出从中文 `_titleOverride` 改为扩展原子 |
-| `pathFinder` 拼 `relationshipText` | 改为产出原子链 / `relationCode`（过渡期可双写） |
-| `relationshipCaller` | 生产删除；测试可保留 oracle |
-| `resultCorrector` 读 `relationship.data` | 自建长幼配对；取消对 override 旁路的依赖 |
+| `indexBuilder` / `stepFamily` | 保留判定；输出改为扩展原子 |
+| `pathFinder` 的 `relationshipText` / `_titleOverride` | 改为原子链 / `relationCode`；删除 override 旁路 |
+| 领养 `_isAdopted` + 归一儿/女 | 改为路径上的 `adopt_*` 原子 |
+| `relationshipCaller` | 生产删除；构建脚本 / 测试 oracle 可留 |
+| `resultCorrector` 读 `relationship.data` | 自建长幼配对；前姻亲走 `ex_*` |
 | `kinshipMode` | 见 §5.2 |
-| tags | 仍挂 UIResult |
+| `UIResult.pathText` | 原子 → 中文标签表生成 |
 
 ## 7. 数据与依赖
 
-- **DB / 同步 / 导出 / 分享**：家谱增加 `title_aliases`（jsonb 对象，默认 `{}`），并纳入本地存储与云端 payload。
-- **npm**：`relationship.js` 移出生产 `dependencies`；需要时放在 `devDependencies`，或仅文档/引导脚本引用。
+### 7.1 字段落地白名单（漏一处会静默丢数据）
 
-## 8. 落地节奏
+| 层 | 动作 |
+|----|------|
+| DB | `trees.title_aliases jsonb NOT NULL DEFAULT '{}'` |
+| 触发器 `set_trees_updated_at` | `content_changed` 列入 `title_aliases` |
+| RPC `push_tree` | INSERT / UPDATE / ON CONFLICT 三支都写 |
+| Edge `share-tree` | select 与返回 payload |
+| 导出导入 | `titleAliases`；旧文件缺省为 `{}` |
+| 历史快照 | `pushSnapshot` 字段与注释 |
+| `useCloudSync` / `treeStore.saveTree` | 手写白名单全部加上 |
 
-1. 固化原子表与 `relationCode` 规范化规则（本文 + 单测）。
-2. 引导通用 default 词库为自有数据；补齐扩展原子条目；覆盖现有 `tests/kinship/*`。
-3. `pathFinder` 产出 `relationCode`；查词走自有词库。
-4. 接入 `titleAliases`（存储 → 计算 → UI）；方言预设灌别名。
-5. 可选：测试双跑对照 `relationship.js` → 移除生产调用与 `_titleOverride` → 清理依赖。
+### 7.2 npm
 
-## 9. 一句话
+`relationship.js` 移出生产 `dependencies`；置于 `devDependencies`（构建引导 + 差分测试）。产物若派生于其数据，保留 MIT 归属声明。
 
-**一套原子（核心 + 独立扩展）→ 一条 `relationCode` → 通用标准词库 + 家谱别名；方言用预设写入别名；`relationship.js` 只作引导与参考，不进生产算法。**
+## 8. 词库构建与验收
+
+交付三件套：
+
+```text
+scripts/build-kinship-lexicon.mjs   生成（原子表 + 深度 + 排行上限为参数）
+src/data/kinship-lexicon.json       产物（code → string[]）
+docs/kinship-lexicon-report.md      覆盖率、缺口、排行展开数
+```
+
+验收：
+
+1. **空间枚举**：按深度参数生成全部可达 code，按 §4.3 阈值断言；缺口落盘。
+2. **差分测试**：自有流水线 vs oracle；`finalResult` 不等项进白名单（允许自有词更合理的分歧）。
+3. 现有 `tests/kinship` 回归保留，但不替代空间枚举。
+
+复现参考：`node scripts/kinship-coverage.mjs`（见评审文档 §8）。
+
+## 9. 落地节奏
+
+1. 固化本文原子表与规范化规则（含 `adopt_*` / `ex_*`）+ 单测。
+2. 三路取词引导通用词库；补扩展条目；覆盖率报告达标。
+3. `pathFinder` 产出 `relationCode`；查词走自有词库；`pathText` 改自渲染。
+4. 接入 `titleAliases`（§7.1 全链路）+ 方言预设灌别名 + `kinshipMode` 迁移。
+5. 差分测试稳定后移除生产调用与 `_titleOverride`，清理依赖。
+
+## 10. 一句话
+
+**一套原子（核心 + 独立扩展，含养/继/离异/伴侣）→ 一条 `relationCode` → 通用多值标准词库 + 可补空的家谱别名；词库用可达 code 三路取词引导，而非扫上游全表；`relationship.js` 只作构建与测试参考。**
