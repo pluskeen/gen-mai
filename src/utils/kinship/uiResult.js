@@ -7,10 +7,7 @@
 // fixSummary 映射表
 // ─────────────────────────────────────────────
 const FIX_SUMMARY_MAP = {
-  'ex-spouse-override':                       '前配偶称呼强制补全',
-  'ex-in-law':                                '前姻亲（离婚后）',
-  'adopted-child-normalized':                 '领养子女统一为儿子/女儿',
-  'traditional-title':                        '继亲传统称谓（继母/继父/继子女）',
+  'ext-atom-fold':                            '扩展原子折价查词',
   'multi-result-retained':                    '保留多候选结果',
   'age-disambiguated-self-generation':        '按同辈参照人生日收窄长幼',
   'age-disambiguated-parent-generation':      '按父辈参照人生日收窄长幼',
@@ -64,7 +61,6 @@ export function buildUIResult(member, internalPath, rawResults, finalResults, ap
     relationshipText,
     upCount,
     rawCandidates,
-    _isAdopted,
   } = internalPath
 
   // 展示用的 relationshipResults：rawCandidates 优先（兄弟姐妹歧义场景），否则取 rawResults
@@ -82,7 +78,7 @@ export function buildUIResult(member, internalPath, rawResults, finalResults, ap
     gender:                 member.gender ?? null,
     birthDate:              member.birthDate ?? null,
     title:                  finalTitle,
-    pathText:               relationshipText,
+    pathText:               relationshipText ?? null,
     relationshipResults,
     relationshipResultText,
     fixSummary:             buildFixSummary(appliedFixes),
@@ -102,7 +98,6 @@ export function buildUIResult(member, internalPath, rawResults, finalResults, ap
       appliedFixes:         appliedFixes,
       upCount:              upCount ?? 0,
       rawCandidates:        rawCandidates ?? null,
-      _isAdopted:           _isAdopted ?? false,
       finalResults,
     },
   }

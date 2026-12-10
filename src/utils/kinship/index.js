@@ -6,7 +6,7 @@
  *   calcTitle(baseId, targetId, context, mode)   → 单人 UIResult
  *   calcAllTitles(baseId, members, relationships, mode) → Map<id, UIResult>
  *
- * 流水线：buildIndexes → findPaths → callRelationship → applyCorrections → buildUIResult
+ * 流水线：buildIndexes → findPaths → lookupTitles → applyCorrections → buildUIResult
  */
 
 import { ACTIVE_SPOUSE_TYPES, CHILD_TYPES } from "../../config/relationTypes.js";
@@ -14,7 +14,8 @@ import { buildAncestorChain } from "./anchorFinder.js";
 import { buildEmptyUIResult, buildUIResult } from "./uiResult.js";
 import { buildIndexes } from "./indexBuilder.js";
 import { findPaths } from "./pathFinder.js";
-import { callRelationship } from "./relationshipCaller.js";
+import { lookupTitles } from "./lookup.js";
+import { resolveDisplay } from "./resolveDisplay.js";
 import { applyCorrections, buildFinalTitle } from "./resultCorrector.js";
 import { halfSiblingTag, originTags } from "./stepFamily.js";
 
@@ -179,10 +180,10 @@ function _finalize(
   internalPath,
   ancestorChain,
   baseSex,
-  mode,
+  _mode,
   spouseBirthDate = null,
 ) {
-  const { pathType, relationshipText, _altRelationshipText } = internalPath;
+  const { pathType, relationCode, altRelationCode, rank } = internalPath;
 
   if (pathType === "self") {
     return buildUIResult(
@@ -196,38 +197,53 @@ function _finalize(
     );
   }
 
-  // _altRelationshipText 存在：双路调用 relationship.js，结果有序 [年长, 年幼]
-  let rawResults;
-  if (_altRelationshipText && relationshipText) {
-    const elderR = callRelationship(relationshipText, baseSex, mode);
-    const youngerR = callRelationship(_altRelationshipText, baseSex, mode);
-    rawResults = [elderR[0], youngerR[0]].filter(Boolean);
-  } else if (relationshipText) {
-    rawResults = callRelationship(relationshipText, baseSex, mode);
-  } else {
-    rawResults = [];
+  const lookupOpts = { rank: rank ?? null };
+  let standardTitles = [];
+  const lexiconFixes = [];
+
+  if (relationCode) {
+    const primary = lookupTitles(relationCode, lookupOpts);
+    standardTitles = [...primary.standardTitles];
+    lexiconFixes.push(...primary.fixes);
+
+    if (altRelationCode) {
+      const alt = lookupTitles(altRelationCode, lookupOpts);
+      standardTitles = [primary.standardTitles[0], alt.standardTitles[0]].filter(
+        Boolean,
+      );
+      if (!standardTitles.length) {
+        standardTitles = [...primary.standardTitles];
+      }
+    }
   }
 
   const { finalResults, appliedFixes } = applyCorrections(
     internalPath,
-    rawResults,
+    standardTitles,
     targetMember.birthDate ?? null,
     ancestorChain,
     targetMember.name ?? null,
     spouseBirthDate,
-    targetMember.gender ?? null,
   );
-  const finalTitle = buildFinalTitle(finalResults, pathType);
+  const allFixes = [...lexiconFixes, ...appliedFixes];
+  let displayTitle =
+    finalResults.length > 1
+      ? buildFinalTitle(finalResults, pathType)
+      : resolveDisplay(relationCode, rank ?? null, {}, finalResults) ??
+        buildFinalTitle(finalResults, pathType);
+  if (displayTitle != null && typeof displayTitle !== "string") {
+    displayTitle = buildFinalTitle(finalResults, pathType);
+  }
   const result = buildUIResult(
     targetMember,
     internalPath,
-    rawResults,
+    standardTitles,
     finalResults,
-    appliedFixes,
+    allFixes,
     baseSex,
-    finalTitle,
+    displayTitle,
   );
-  if (!finalTitle && relationshipText) {
+  if (!displayTitle && relationCode) {
     result.unreachableReason = "关系路径超出称呼库支持范围";
   }
   return result;

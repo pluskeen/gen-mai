@@ -297,7 +297,7 @@ describe("继亲称谓的其他组合", () => {
     expect(title(titles("k", rels, mems), "pt")).toBe("母亲的伴侣");
   });
 
-  it("养子的养母（养父的妻子，被登记为另一方）仍称妈妈", () => {
+  it("养子的养母（养父的妻子，被登记为另一方）称养母", () => {
     const mems = [m("f", "养父", "male"), ext("a", "元配", "female"), ext("b", "养母", "female"), m("k", "养子", "male")];
     const rels = [
       union("u1", "f", "a", "spouse", 1),
@@ -305,7 +305,7 @@ describe("继亲称谓的其他组合", () => {
       child("e", "f", "k", "adopted_child", "b"),
     ];
     const t = titles("k", rels, mems);
-    expect(title(t, "b")).toBe("妈妈");
+    expect(title(t, "b")).toBe("养母");
     expect(title(t, "a")).toBe("继母");
   });
 
