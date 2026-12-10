@@ -17,6 +17,7 @@
 - **人对人昵称**：按 `(视角成员 id, 目标成员 id)` 单独改叫法。本方案只做「按 `relationCode` 的关系别名」。
 - 在标准层维护多套方言词库。方言通过自定义预设填充别名，见 §5。
 - 以「减小打包体积」为自研主目标（实测体积与上游大致持平；真收益是查询性能、可维护性与别名能力）。
+- **兼容旧称谓方案 / 双轨运行 / 历史数据迁移**：不保留；旧 `kinshipMode` 与相关历史数据可直接删除（见 §5.2、§9.1）。
 
 ## 2. 核心模型
 
@@ -46,7 +47,7 @@ flowchart TD
   D -->|否| E[无称谓]
   D -->|是| F[写出路径原子链<br/>核心 ∪ 扩展原子]
   F --> G[规范化 → relationCode<br/>三级降级 / 可选 rank]
-  G --> H[标准词库·通用 default<br/>code → string]
+  G --> H[标准词库·通用 default<br/>code → string[]]
   H --> I{本谱 aliases 有 code?}
   I -->|是| J[display = 自定义]
   I -->|否| K[display = 标准首项或空]
@@ -181,7 +182,8 @@ flowchart TD
 
 - 标准永远是通用一套。
 - 自定义时选方言预设 → 按相同 code 写入 `titleAliases`（建议默认「仅本谱已出现的 code」）。
-- 老数据 `kinshipMode`：迁移时**一次性灌入**对应别名后，运行时不再读 mode 切词库；之后可编辑别名。
+- **删除 `kinshipMode` / `kinship_mode`**：不再作为切词库或迁移源；方言只通过别名预设进入 `titleAliases`。
+- **不保留双轨、不做旧方案兼容**；相关历史数据（含旧 mode、旧本地缓存/快照形态）可直接删除或视为无效，由用户重新配置别名。
 
 ### 5.3 分享与隐私（产品决策）
 
@@ -196,7 +198,7 @@ flowchart TD
 | 领养 `_isAdopted` + 归一儿/女 | 改为路径上的 `adopt_*` 原子 |
 | `relationshipCaller` | 生产删除；构建脚本 / 测试 oracle 可留 |
 | `resultCorrector` 读 `relationship.data` | 自建长幼配对；前姻亲走 `ex_*` |
-| `kinshipMode` | 见 §5.2 |
+| `kinshipMode` | **删除**（见 §5.2）；方言改别名预设 |
 | `UIResult.pathText` | 原子 → 中文标签表生成 |
 
 ## 7. 数据与依赖
@@ -209,9 +211,9 @@ flowchart TD
 | 触发器 `set_trees_updated_at` | `content_changed` 列入 `title_aliases` |
 | RPC `push_tree` | INSERT / UPDATE / ON CONFLICT 三支都写 |
 | Edge `share-tree` | select 与返回 payload |
-| 导出导入 | `titleAliases`；旧文件缺省为 `{}` |
-| 历史快照 | `pushSnapshot` 字段与注释 |
-| `useCloudSync` / `treeStore.saveTree` | 手写白名单全部加上 |
+| 导出导入 | 新格式含 `titleAliases`；**不解析旧导出格式**，历史文件可丢弃 |
+| 历史快照 | 新快照含 `titleAliases`；旧快照不兼容，可清空 |
+| `useCloudSync` / `treeStore.saveTree` | 白名单改为新字段集；去掉 `kinshipMode` |
 
 ### 7.2 npm
 
@@ -241,8 +243,9 @@ docs/kinship-lexicon-report.md      覆盖率、缺口、排行展开数
 
 ### 9.1 兼容与清理
 
-1. **不考虑兼容旧方案**：不保留双轨、适配层或「若存在旧字段则…」分支；旧路径直接删除后接新模型。
-2. **删除重于注释**：`relationshipText` 投喂、`_titleOverride`、养→儿/女归一、`kinshipMode` 切词库等旧逻辑整段移除；不留历史说明注释或 dead code。
+1. **不保留双轨运行，不兼容旧方案**：无适配层、无「若存在旧字段则…」分支；旧称谓路径与 `kinshipMode` 切词库直接删除后接新模型。
+2. **历史数据可直接删除**：旧本地树缓存、旧快照、旧导出、库内仅服务旧 mode 的数据，实施时允许清空或判无效，不要求迁移灌别名。
+3. **删除重于注释**：`relationshipText` 投喂、`_titleOverride`、养→儿/女归一、`kinshipMode` 相关逻辑整段移除；不留历史说明注释或 dead code。
 
 ### 9.2 模块化与文件结构
 
@@ -270,7 +273,7 @@ docs/kinship-lexicon-report.md      覆盖率、缺口、排行展开数
 
 1. **别名解析单一入口**：例如 `resolveDisplay(code, rank, aliases, lexicon)`；UI / 分享 / 导出均走此处。
 2. **`title_aliases` 按 §7.1 同变更改全**：禁止只改一处导致能存不能同步。
-3. **不做静默兜底兼容**：缺字段在边界显式默认 `{}` 并断言；不写旧方案回落。
+3. **不做静默兜底兼容**：新写入必须带齐字段；读到旧形态直接视为无效（可清空），不写回落逻辑。
 
 ### 9.5 测试与门禁
 
@@ -288,7 +291,7 @@ docs/kinship-lexicon-report.md      覆盖率、缺口、排行展开数
 1. 固化本文原子表与规范化规则（含 `adopt_*` / `ex_*`）+ 单测。
 2. 三路取词引导通用词库；补扩展条目；覆盖率报告达标。
 3. `pathFinder` 产出 `relationCode`；查词走自有词库；`pathText` 改自渲染。
-4. 接入 `titleAliases`（§7.1 全链路）+ 方言预设灌别名；移除 `kinshipMode` 切词库（不保留旧行为）。
+4. 接入 `titleAliases`（§7.1 全链路）+ 方言别名预设 UI；删除 `kinshipMode` 及历史相关数据/字段。
 5. 差分测试稳定后移除生产调用与 `_titleOverride`，清理依赖。
 
 ## 11. 一句话

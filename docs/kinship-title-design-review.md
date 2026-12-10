@@ -1,15 +1,15 @@
-# 《称谓自研设计》评审与实施补充
+# 《称谓自研设计》评审附录（实测与论据）
 
-> 评审对象：[`kinship-title-design.md`](./kinship-title-design.md)（下称「原文」）
-> 评审基准：当前仓库实现（`src/utils/kinship/**`、`supabase/migrations/20261204000001_init_schema.sql`）+ `relationship.js@1.2.9` 实测
-> 结论性质：方向通过，但原文有 1 条引导路线不成立 + 7 处缺口语义；本文档给出可直接开工的补充与修订
-> 状态：已吸收进 [`kinship-title-design.md`](./kinship-title-design.md)（含养子独立原子等产品修订）
+> 规范正文：[`kinship-title-design.md`](./kinship-title-design.md)（唯一实施依据）  
+> 本文档：评审期对 `relationship.js@1.2.9` 与仓库现状的**实测数据与论据**；所提修订已吸收进设计正文  
+> 状态：附录；与设计冲突时以设计为准  
+> 工程约束对齐：不保留双轨、不兼容旧方案；`kinshipMode` 删除；历史数据可直接删除
 
 ---
 
 ## 0. 一句话结论
 
-方向正确（一条流水线、标准层只留通用、`relationship.js` 只做 oracle），但**原文 §4.2 的「展开并列 key 引导词库」走不通**，且「长幼未知、性别、多候选、排行与别名交互、离异修饰、方言补空、验收阈值」七处建模缺失——补齐后可以开工，其中词库引导必须改为「枚举可达 code → 三路取词」而不是遍历上游 `data`。
+方向正确（一条流水线、标准层只留通用、`relationship.js` 只做 oracle）。评审指出的阻断项（不可「展开并列 key 扫全表」）与七处语义缺口，**均已写入设计正文**（三路取词、`string[]`、长幼三级降级、`ex_*` / `adopt_*`、别名补空、覆盖率分档等）。下文保留实测数字，供构建词库与验收对照。
 
 ---
 
@@ -36,28 +36,25 @@
 
 ---
 
-## 2. 必须修订的缺口（1 条路线 + 7 处语义）
+## 2. 已吸收缺口的实测依据（1 条路线 + 7 处语义）
 
-### 2.0 路线结论速览
+### 2.0 对照表（设计正文已落地）
 
-| # | 缺口 | 严重度 | 处理 |
-|---|------|--------|------|
-| 2.1 | §4.2「展开并列 key」引导路线不成立 | **阻断** | 改为三路取词 |
-| 2.2 | 覆盖率无法 100%，验收阈值需按段数设 | 高 | 分档阈值 + 缺口报告 |
-| 2.3 | 「长幼未知」缺 `xb`/`xs` 原子 | 高 | 补原子 + 三级降级 |
-| 2.4 | 性别维度（342 条 key）未定义 | 中 | 约定优先 `ob/lb/os/ls` 绕开 |
-| 2.5 | 标准称谓应为 `string[]` | 高 | 改形状 + 定优先级 |
-| 2.6 | 排行与别名的交互未定义 | 中 | 整组覆盖 vs `#N` |
-| 2.7 | 「前」是原子还是前缀未定 | 中 | 增 `ex_w`/`ex_h` |
-| 2.8 | 方言预设「只覆盖」在 14 条失效 | 低 | 允许别名补空 |
+| # | 原缺口 | 严重度 | 设计落点 |
+|---|--------|--------|----------|
+| 2.1 | 「展开并列 key」引导不成立 | **阻断** | 设计 §4.2 三路取词 |
+| 2.2 | 覆盖率无法 100% | 高 | 设计 §4.3 分档阈值 |
+| 2.3 | 「长幼未知」缺原子 | 高 | 设计 §3.3 |
+| 2.4 | 性别维度未定义 | 中 | 设计 §3.3 优先 `ob/lb/os/ls` |
+| 2.5 | 标准称谓应为 `string[]` | 高 | 设计 §2 / §4.1 |
+| 2.6 | 排行与别名交互 | 中 | 设计 §3.4 |
+| 2.7 | 「前」是原子还是前缀 | 中 | 设计 §3.2 `ex_*`（禁止纯字符串前缀） |
+| 2.8 | 方言预设需补空 | 低 | 设计 §5.1 / §5.2 |
+| — | 养子独立原子（产品修订） | — | 设计 §3.2 `adopt_*` |
 
-### 2.1 §4.2 引导路线不成立（最高优先级）
+### 2.1 为何不能「展开并列 key 扫全表」
 
-原文写：
-
-> 将并列 / 可选段展开或映射为具体 `relationCode`；或查词层具备等价展开，保证生成器产出的 code 能命中。
-
-实测：可达 code 空间 5,766 条，对 `data` **原样直查只命中 24.8%（1,429 条）**。原因不是「并列段没展开」，而是**大量词条根本不是靠 key 表存在的**，而是上游运行时规则引擎算出来的（`relationship.js` 内部有改写表、变体表、同义字表，以及 39 个「几」模板）：
+早期草稿曾考虑展开 `data` 并列段。实测：可达 code 空间 5,766 条，对 `data` **原样直查只命中 24.8%（1,429 条）**。原因不是「并列段没展开」，而是**大量词条根本不是靠 key 表存在的**，而是上游运行时规则引擎算出来的（改写表、变体表、同义字表，以及 39 个「几」模板）：
 
 | code | `data` 直查 | 文本查询 `r({text})` |
 |------|-------------|----------------------|
@@ -67,11 +64,11 @@
 | `f,xb,s` | `["堂兄弟",…]` | `["堂哥","堂弟"]` |
 | `f,xb` | `["伯叔父","几爸爸",…]` | `["伯父","叔叔"]` |
 
-也就是说：**上游词库的 key 形态是「归并后的抽象链」，与 pathFinder 产出的「具体链」不同构**；同时「同一 code 的直查首标题」与「文本查询结果」粒度也不同（`f,xb,s` 直查是「堂兄弟」，文本查询是「堂哥/堂弟」）。照原文展开 `data` 会同时踩两个坑：引导出永远查不到的死条目，以及把展示词从「伯父」变成「伯叔父」。
+也就是说：**上游词库的 key 形态是「归并后的抽象链」，与 pathFinder 产出的「具体链」不同构**；同时「同一 code 的直查首标题」与「文本查询结果」粒度也不同（`f,xb,s` 直查是「堂兄弟」，文本查询是「堂哥/堂弟」）。展开 `data` 会同时踩两个坑：引导出永远查不到的死条目，以及把展示词从「伯父」变成「伯叔父」。
 
-### 2.2 引导必须改成「三路取词」，且失败率会是短板
+### 2.2 三路取词实测（设计 §4.2 已采用）
 
-建议把 §4.2 改写为下述确定性算法（对每个可达 code，按序尝试）：
+对每个可达 code，按序尝试（与设计一致）：
 
 ```text
 1) 规范化降级：兄弟位折叠  ob/lb → xb,  os/ls → xs（仅非末位段）
@@ -134,16 +131,7 @@
     rawResults = [elderR[0], youngerR[0]].filter(Boolean);
 ```
 
-**补充约定**（建议加为新 §3.3）：
-
-1. 保留 `xb` / `xs` 作为「长幼未知」原子；标准词库对其给**多值**（`f,xb → ['伯父','叔叔']`），由 `rank` 或生日收窄为单值。
-2. `code` 的规范形态分两级：**具体级**（`f,ob`，已知长幼）与**收窄级**（`f,xb`，待收窄）。别名 key 默认挂具体级。
-3. 规范化降级顺序（三级，必须写死）：
-   ```text
-   精确 code（f,ob） → 兄弟位折叠（f,xb） → 去长幼标记（f,xb 无 &o/&l）
-   ```
-   这条三级回退正是把直查命中率从 24.8% 抬到 **66.1%**（1,429 → 3,809 条）的原因，不应留给实现猜。
-4. 现有「双路调用 + `altUsed` 收窄」机制等价改写为：`lookup(f,xb)` 返回有序二值 `[年长词, 年幼词]`，`resultCorrector` 的 `age-disambiguated-vs-ref` 分支直接按索引取用，**不再需要第二次 oracle 调用**。
+**设计已固化**（§3.3）。补充实测：三级回退把直查命中率从 24.8% 抬到 **66.1%**（1,429 → 3,809 条）。缺生日双候选改为 `lookup(收窄级)` 返回有序二值，**不再双路调用 oracle**。
 
 ### 2.4 性别维度未定义（342 条 key 依赖它）
 
@@ -154,12 +142,7 @@
 1,xb,d → 从女        0,xb,d → 娘家侄女
 ```
 
-实测结论：**只要 code 的兄弟位优先用 `ob/lb/os/ls`，就能完全绕开这个维度**（现有 `pathFinder` 一律用「哥哥/姐姐/弟弟/妹妹」组文本，天然落在 `ob/lb/os/ls` 上）。因此建议明确写死：
-
-- 兄弟位优先 `ob/lb/os/ls`；
-- `xb`/`xs` 仅作长幼未知兜底，**不承载性别差异**；若某 code 需要性别区分，落到 `gender` 标记而非新增 `0,/1,` 前缀。
-
-若不做这条约定，实现时必然会在「哥哥的儿子（女性视角）」上踩到词库的空洞。
+实测结论：**兄弟位优先用 `ob/lb/os/ls` 即可绕开该维度**（设计 §3.3 已写死）。`xb`/`xs` 不承载性别差异；需要时用成员 `gender`，不引入 `0,`/`1,` 前缀。
 
 ### 2.5 标准称谓应为 `string[]`，不是 `string`
 
@@ -175,12 +158,7 @@
     finalResults:           finalResults,
 ```
 
-**建议**：
-
-- 词库形状改为 `code → string[]`（按优先级排序，首项即推荐展示）；
-- `display = alias[code] ?? standard[code][0] ?? null`；
-- `finalResults` 保留全集；长度 >1 时打 `multi-result-retained`；
-- 引导时**只取 oracle 返回的首项，或返回全部但保证顺序即优先级**——实测 `data.get(k)[0]` 与文本查询结果经常不同（见 §2.1 表），必须规定唯一来源，否则展示词不稳定。
+**设计已采用** `code → string[]` 与 `display = alias ?? standard?.[0] ?? null`。引导时以三路取词最终命中的那一路为唯一来源——实测 `data.get(k)[0]` 与文本查询结果经常不同（见 §2.1 表），混用会导致展示词不稳定。
 
 三路引导后的产物体积（5,766 空间）：
 
@@ -204,114 +182,45 @@
     let text
 ```
 
-**建议补为 §3.4**：
+**设计 §3.4 已采用**：整组覆盖 vs `#N`；默认整组覆盖，不生成「二小叔」。构建期展开 39 条「几」模板。
 
-| 项 | 约定 |
-|----|------|
-| 排行范围 | `rank ∈ [1, 10]`；11 及以上退化为「数字 + 词根」（与现有 `ordinal(n)` 行为一致） |
-| 排行模板 | 39 条「几」模板在构建期展开为 `rank = 1..10` 的具体词，落盘为 `code#rank → title` |
-| 别名粒度 | 无 `#` 的别名 = **整组覆盖**（吸收排行，`f,lb` 改名后 rank 2 也叫新名）；带 `#N` 的别名 = 精确覆盖第 N 位，其余保留标准排行 |
-| 默认行为 | `f,lb → 小叔` 默认整组覆盖；文档需明说「不会生成『二小叔』」 |
+### 2.7 「前」必须是原子，不能只做字符串前缀
 
-### 2.7 「前」是修饰符还是原子，未定
+现实现用 `pathType==='ex-in-law'` 统一加「前」前缀。若继续如此，别名 `w` 会误套现任与前任。
 
-现「前妻/前夫」走 `pathType==='spouse'` + 文本补全，「前姻亲」走 `pathType==='ex-in-law'` 后统一加前缀：
+**设计已定**：`ex_w` / `ex_h` 等扩展原子；禁止仅靠展示串加「前」。
 
-```275:281:src/utils/kinship/resultCorrector.js
-  // 1. 前姻亲（已离婚的子女/兄弟/父辈配偶）
-  if (pathType === "ex-in-law" && current.length > 0) {
-    current = current.map((r) => "前" + r);
-    fixes.push("ex-in-law");
-  }
-```
+### 2.8 方言预设需要别名补空
 
-原文 §3.2 扩展原子表里没有离异原子。若继续「standard 上加前缀」，别名 `w` 会同时作用于现任与前任（`display = alias['w']` 给「老婆」和「前妻」都套上），是可预见的 bug。
-
-**建议**：新增扩展原子 `ex_w` / `ex_h`（离异配偶），`code` 可被别名独立覆盖；`ex-in-law` 场景同理引入 `ex` 修饰位而非字符串前缀。若坚持字符串前缀，则必须在文档里规定「别名 key 需带 `.ex` 后缀」。
-
-### 2.8 方言预设「只覆盖 display」在 14 条上失效
-
-粤语 mode 仅 72 条，其中 **14 条在通用层无对应 key**：
-
-```text
-0,f,xb,d,s → 堂姨甥      通用层无此 key
-1,f,xs,d,s → 姑表外甥
-0,m,xb,d,s → 姨姨甥
-```
-
-在「alias 只覆盖 standard」模型下，standard 为空则覆盖不出任何东西。**建议**允许别名补空：
-
-```text
-display = alias[code] ?? standard[code]?.[0] ?? null
-```
-
-即别名既是「覆盖」也是「补空」，方言预设可完整落地。顺带说明：现有 `relationship.setMode` 是 overlay 语义（未覆盖 key 回落通用），新方案的别名预设天然保持一致，无需额外机制。
+粤语 mode 仅 72 条，其中 **14 条在通用层无对应 key**（如 `0,f,xb,d,s` → 堂姨甥）。设计已允许 `alias ?? standard?.[0] ?? null` 补空。方言只经别名预设写入，**不**再保留 `kinshipMode` 切词库；旧 mode 数据可删。
 
 ---
 
-## 3. `title_aliases` 落地触及点（原文 §7 覆盖不全）
+## 3. `title_aliases` 落地触及点（设计 §7.1 已列全）
 
-`kinshipMode` / `kinship_mode` 当前在仓库中出现 **101 次 / 20 个文件**（src 50、tests 21、supabase 30）。新增 `title_aliases` 时以下位置都是**显式字段白名单**，漏一处就静默丢数据：
+实施时仓库中 `kinshipMode` / `kinship_mode` 约 **101 处 / 20 文件**需**删除或改写**（非迁移）。新增 `title_aliases` 的白名单触及点：
 
-| 层 | 位置 | 风险 |
+| 层 | 位置 | 动作 |
 |----|------|------|
-| DB 列 | `trees` 加 `title_aliases jsonb NOT NULL DEFAULT '{}'` | 参考 `20261206230000_add_marriage_attrs.sql` 写法 |
-| **触发器** | `set_trees_updated_at()` 的 `content_changed` 判定 | **最易漏**：只列了 `name / kinship_mode / marriage_policy / user_id`；不加 `title_aliases` 会导致改完别名后 `updated_at` 被回退，云同步与分享都拿旧时间戳 |
-| RPC | `push_tree(p_tree jsonb)` 的 UPDATE / INSERT / ON CONFLICT 三支 | 三支都要加，漏一支就是「新建有、更新丢」 |
-| Edge Function | `share-tree` 的 `select(...)` 与返回 payload | 不带别名 → 分享端展示与主端不一致 |
-| 导出/导入 | `src/services/treeDataExportService.js` | 导出结构需加 `titleAliases`；导入需兼容旧文件缺失 |
-| 历史快照 | `src/services/historyService.js` 的 `pushSnapshot` | 快照字段与注释都要加，否则撤销后别名丢失 |
-| 同步编排 | `useCloudSync.readFamilyData / persistPulledTree / cloneGraphState` | 三处均为手写字段白名单 |
+| DB 列 | `trees.title_aliases`；**删除** `kinship_mode` | 新列 + 去旧列 |
+| 触发器 | `set_trees_updated_at()` 的 `content_changed` | 列入 `title_aliases`，去掉 `kinship_mode` |
+| RPC | `push_tree` 三支 | 写 `title_aliases`，去掉 mode |
+| Edge | `share-tree` | payload 带别名，不带 mode |
+| 导出/导入 | `treeDataExportService` | **只认新格式**；旧导出不兼容，可丢弃 |
+| 历史快照 | `historyService` | 新快照字段；旧快照可清空 |
+| 同步 / store | `useCloudSync`、`treeStore.saveTree` 等白名单 | 换成 `titleAliases`，删除 `kinshipMode` |
 
-```314:320:src/composables/useCloudSync.js
-  function cloneGraphState() {
-    return {
-      members:       JSON.parse(JSON.stringify(treeStore.members)),
-      relationships: JSON.parse(JSON.stringify(treeStore.relationships)),
-      kinshipMode:   treeStore.kinshipMode,
-    }
-  }
-```
+产品决策（设计已定）：
 
-```267:274:src/stores/treeStore.js
-  function saveTree(id) {
-    if (!id) return
-    localStorage.setItem(`zu_pu_tree_${id}`, JSON.stringify({
-      members:       members.value,
-      relationships: relationships.value,
-      kinshipMode:   kinshipMode.value,
-    }))
-  }
-```
-
-另有两个产品决策建议现在定：
-
-1. **别名随分享外泄**：分享是只读镜子，别人会看到你的自定义叫法。`hidden_fields` 是否要加一档 `titleAliases`？
-2. **`kinshipMode` 迁移语义**：老数据 `guangdong` 是「打开方言预设」还是「一次性灌 72 条别名」？建议后者（灌一次、之后可编辑），运行时不再读 `mode`。
+1. **分享默认带别名**；可选 `hidden_fields` 增加 `titleAliases`。
+2. **不迁移 `kinshipMode`**：字段与历史数据直接删除；用户按需用方言预设重新写入别名。
 
 ---
 
-## 4. 一个被漏掉的可删依赖点
+## 4. `pathText` 与深度边界（设计已定）
 
-原文只说「`pathFinder` 改产出原子链」，但没交代 `UIResult.pathText` 的归宿。现状是 `pathText` 直接复用上游中文链，且被 UI 当作「推导路径」展示并按其长度排序：
-
-```68:70:src/components/panels/KinshipReview.vue
-        <el-table-column label="推导路径" prop="pathText" width="130">
-          <template #default="{ row }">
-            <span class="kr-path">{{ row.pathText }}</span>
-```
-
-自研后 `relationshipText` 应删除，但路径展示不能丢。**建议**：加一张 `原子 → 中文标签` 静态表（`f→爸爸`、`ob→哥哥`…），由原子链生成 `pathText`。成本 10 行，顺带让调试字段彻底脱离上游。
-
-同时，`pathFinder.js` 的深度常量现在是照抄上游词条边界：
-
-```58:64:src/utils/kinship/pathFinder.js
- * relationship.js 词条边界：
- *   纯父系：m,f×12 均有词条，实用上限取 5
- *   含母系：m,f,f,f,f（depth 5）开始返回 []，取 4
-```
-
-自研后这两个常量应改由「自有词库覆盖到哪 + UI 是否可读」决定，建议在文档中显式声明新依据。
+`pathText` 由原子 → 中文标签表生成（设计 §2 / §6），不再复用上游投喂串。  
+深度常量与词库构建共用配置（设计 §4.2 / §9.3），不再照抄上游注释借口。
 
 ---
 
@@ -330,43 +239,30 @@ display = alias[code] ?? standard[code]?.[0] ?? null
 
 ---
 
-## 6. 建议补进原文的两节
+## 6. 验收与词库产物（设计 §8 已采用）
 
-### 6.1 验收 harness（可机器验证）
-
-原文 §4.2 的「生成器能发出的 code 均可查到」方向正确，但需落成两件事：
-
-1. **空间枚举测试**：以 `ANCESTOR_DEPTH` 为参数生成全部可达 code（当前 5,766 条），按段数设阈值断言覆盖率，失败清单直接打印并落盘。现有 `tests/kinship` 的 202 条用例覆盖不到长尾，不能作为唯一验收。
-2. **差分测试**：同一批用例同时跑自有流水线与 `relationship.js` oracle，断言 `finalResult` 相等；不等项进白名单（如 `f,f,xs,s` 这类上游靠规则引擎而非 key 命中的，允许自有词库给出不同但更合理的结果）。
-
-### 6.2 词库构建产物规范
-
-不要交付「一份 JSON」，交付三件套：
-
-```text
-scripts/build-kinship-lexicon.mjs   生成脚本（原子表 + 深度边界 + 排行上限为参数）
-src/data/kinship-lexicon.json       产物（code → string[]）
-docs/kinship-lexicon-report.md      报告（覆盖率、缺口清单、排行展开数）
-```
-
-另外：`relationship.js` 为 MIT，若产物派生于其数据，仓库内保留 LICENSE 与归属声明仍属必要。
+1. **空间枚举测试** + 按段数阈值（设计 §4.3）。
+2. **差分测试** + 显式白名单。
+3. 构建三件套：`build-kinship-lexicon.mjs` / `kinship-lexicon.json` / `kinship-lexicon-report.md`。
+4. 产物派生于 MIT 上游时保留归属声明。
 
 ---
 
-## 7. 修订后的原文改动清单（可直接照改）
+## 7. 吸收核对（相对早期草稿）
 
-| 原文位置 | 改动 |
-|----------|------|
-| §2 表格「标准称谓」 | `code → string` 改为 `code → string[]`，并补 `display` 取值规则 |
-| §3.1 | 补 `xb`/`xs` 为长幼未知原子；补三级规范化降级顺序 |
-| §3.2 | 新增 `ex_w` / `ex_h` 离异原子，或声明「前缀方案 + key 后缀」 |
-| §4.1 | 明确「仅取 oracle 首项或有序全量」，禁止混用 `data.get(k)[0]` 与文本查询 |
-| §4.2 | **整节重写**：展开并列 key → 三路取词（规范化 → 直查 → 文本兜底）+ 按段数覆盖率阈值 |
-| §4.3 | 长幼配对保留（实测 11,046 对、0 冲突，可直接固化），但补充「39 个几模板展开」 |
-| §5.1 | 补别名粒度（整组覆盖 vs `#N` 精确覆盖）与排行交互 |
-| §5.2 | 允许别名补空（`alias ?? standard?.[0] ?? null`），使 14 条方言独占条目可落地 |
-| §7 | 补触发器、RPC 三支、Edge Function、导出导入、历史快照、`useCloudSync` 三处白名单 |
-| 新增 §8 | 验收 harness + 词库构建三件套 |
+下列项均已写入 [`kinship-title-design.md`](./kinship-title-design.md)，实施以该文为准：
+
+| 主题 | 设计章节 |
+|------|----------|
+| `string[]` + display 规则 | §2 / §4.1 |
+| `xb`/`xs` + 三级降级 | §3.3 |
+| `ex_*` / `adopt_*` / step / partner | §3.2 |
+| 三路取词 + 覆盖率阈值 | §4.2 / §4.3 |
+| 排行与别名 | §3.4 / §5 |
+| 删除 `kinshipMode`、历史数据可删 | §5.2 / §9.1 |
+| 字段白名单 | §7.1 |
+| 验收 harness + 构建三件套 | §8 |
+| 实施准则 | §9 |
 
 ---
 
