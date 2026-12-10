@@ -39,7 +39,7 @@
             <span class="mm-kids-label">子女</span>
             <span v-if="childrenOf(m).length === 0" class="mm-kids-empty">暂无</span>
             <span v-for="c in childrenOf(m)" :key="c.id" class="mm-kid">
-              {{ c.name }}<em v-if="c.isAdopted" class="mm-kid-tag">养</em>
+              {{ c.name }}
             </span>
             <el-button size="small" link type="primary" class="mm-kids-add" @click="addChild(m.spouseId)">+ 子女</el-button>
           </div>
@@ -54,7 +54,7 @@
         </div>
         <div class="mm-kids">
           <span v-for="c in groups.unknown" :key="c.id" class="mm-kid">
-            {{ c.name }}<em v-if="c.isAdopted" class="mm-kid-tag">养</em>
+            {{ c.name }}
           </span>
         </div>
       </div>
@@ -66,7 +66,7 @@
         </div>
         <div v-for="c in groups.unconfirmed" :key="c.id" class="mm-assign">
           <span class="mm-kid">
-            {{ c.name }}<em v-if="c.isAdopted" class="mm-kid-tag">养</em>
+            {{ c.name }}
           </span>
           <el-select v-model="picks[c.id]" size="small" placeholder="选择另一方" class="mm-assign-select">
             <el-option
@@ -232,12 +232,6 @@ const tagType = (m) => (m.isPartner ? 'warning' : m.isActive ? 'success' : 'info
   border-radius: 10px;
   background: rgba(63, 92, 110, 0.08);
   color: #3a4a55;
-}
-.mm-kid-tag {
-  margin-left: 4px;
-  font-style: normal;
-  font-size: 11px;
-  color: #5f7d72;
 }
 .mm-kids-add { margin-left: 4px; }
 
