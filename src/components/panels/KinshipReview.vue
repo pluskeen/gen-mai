@@ -40,9 +40,13 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="出生日期" min-width="168">
+        <el-table-column label="出生日期" min-width="120">
           <template #default="{ row }">
-            <span class="kr-path">{{ row.birthDate || row.birthDateLunar ? formatDateWithLunar(row.birthDate, { compact: true, lunarText: row.birthDateLunar }) : '—' }}</span>
+            <div v-if="row.birthDate || row.birthDateLunar" class="kr-birth">
+              <div>{{ row.birthDate || '—' }}</div>
+              <div class="kr-path">{{ lunarLine(row) }}</div>
+            </div>
+            <span v-else class="kr-path">—</span>
           </template>
         </el-table-column>
         <el-table-column label="称呼" prop="title" width="80">
@@ -65,23 +69,6 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="推导路径" prop="pathText" width="130">
-          <template #default="{ row }">
-            <span class="kr-path">{{ row.pathText }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="推导结果" prop="relationshipResultText" width="100">
-          <template #default="{ row }">
-            <div class="kr-path">
-              <div v-for="(t, i) in (row.relationshipResultText || '').split(' / ')" :key="i">{{ t }}</div>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="修正说明" prop="fixSummary" min-width="120">
-          <template #default="{ row }">
-            <span class="kr-path">{{ row.fixSummary }}</span>
-          </template>
-        </el-table-column>
         <el-table-column label="别名" width="72" align="center" fixed="right">
           <template #default="{ row }">
             <el-button
@@ -96,7 +83,21 @@
             <span v-else class="kr-path">—</span>
           </template>
         </el-table-column>
+        <el-table-column label="推导" width="62" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click="openDerivation(row)">
+              推导
+            </el-button>
+          </template>
+        </el-table-column>
       </el-table>
+
+      <KinshipDerivationDialog
+        v-model="derivationVisible"
+        :base-name="currentMember?.name ?? ''"
+        :entry="derivationTarget"
+        :member-name-map="memberNameMap"
+      />
 
       <TitleAliasDialog
         v-model="aliasDialogVisible"
@@ -121,9 +122,13 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="出生日期" min-width="168">
+          <el-table-column label="出生日期" min-width="120">
             <template #default="{ row }">
-              <span class="kr-path">{{ row.birthDate || row.birthDateLunar ? formatDateWithLunar(row.birthDate, { compact: true, lunarText: row.birthDateLunar }) : '—' }}</span>
+              <div v-if="row.birthDate || row.birthDateLunar" class="kr-birth">
+                <div>{{ row.birthDate || '—' }}</div>
+                <div class="kr-path">{{ lunarLine(row) }}</div>
+              </div>
+              <span v-else class="kr-path">—</span>
             </template>
           </el-table-column>
           <el-table-column label="原因" prop="unreachableReason" min-width="180">
@@ -141,11 +146,18 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import KinshipDerivationDialog from '../dialogs/KinshipDerivationDialog.vue'
 import TitleAliasDialog from '../dialogs/TitleAliasDialog.vue'
 import { Gender } from '../../config/relationTypes'
 import { useTreeStore } from '../../stores/treeStore'
 import { calcAllTitles } from '../../utils/kinship/index.js'
-import { formatDateWithLunar } from '../../utils/lunarDate'
+import { formatLunarOnly } from '../../utils/lunarDate'
+
+function lunarLine(row) {
+  const text = formatLunarOnly(row.birthDate, row.birthDateLunar)
+  if (!text) return '—'
+  return text.replace(/^农历/, '') || '—'
+}
 
 defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])
@@ -154,8 +166,17 @@ const treeStore = useTreeStore()
 const searchText  = ref('')
 const aliasDialogVisible = ref(false)
 const aliasTarget = ref(null)
+const derivationVisible = ref(false)
+const derivationTarget = ref(null)
 
 const currentMember = computed(() => treeStore.currentMember)
+
+/** Map<id, name>：让推导图把路径中段解析成人名 */
+const memberNameMap = computed(() => {
+  const map = new Map()
+  for (const m of treeStore.members) map.set(m.id, m.name ?? '')
+  return map
+})
 
 const allTitles = computed(() => {
   if (!currentMember.value) return new Map()
@@ -182,11 +203,14 @@ const reachable = computed(() =>
         fixSummary:             r.fixSummary,
         tags:                   r.tags ?? [],
         relationCode:           code,
+        rank:                   r.rank ?? null,
+        debug:                  r.debug ?? null,
         standardTitles,
         standardTitle:          standardTitles[0] ?? '',
         hasAlias:               !!(code && treeStore.titleAliases?.[code]),
       }
     })
+    // 血缘越近（路径越短）越靠前，取代被移出表格的「推导路径」列
     .sort((a, b) => (a.pathText?.length ?? 0) - (b.pathText?.length ?? 0)),
 )
 
@@ -199,6 +223,12 @@ function openAliasDialog(row) {
     standardTitles: row.standardTitles,
   }
   aliasDialogVisible.value = true
+}
+
+function openDerivation(row) {
+  if (!row) return
+  derivationTarget.value = row
+  derivationVisible.value = true
 }
 
 const unreachable = computed(() =>
@@ -256,6 +286,11 @@ const unreachableFiltered = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+.kr-birth {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--el-text-color-regular);
 }
 .kr-path {
   font-size: 11px;

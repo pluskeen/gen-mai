@@ -112,7 +112,7 @@ const samples = [
     name: "姻亲-嫂子（哥哥的老婆）",
     fromId: "me",
     toId: "sistaw",
-    expected: "嫂子",
+    expected: "大嫂",
     members: [
       m("me", "我", "male", "1995-01-01"),
       m("bro", "哥", "male", "1992-01-01"),
@@ -130,7 +130,7 @@ const samples = [
     name: "姻亲-弟媳（弟弟的老婆）",
     fromId: "me",
     toId: "dilaw",
-    expected: "弟妹",
+    expected: "二弟妹",
     members: [
       m("me", "我", "male", "1990-01-01"),
       m("bro", "弟", "male", "1995-01-01"),
@@ -148,7 +148,7 @@ const samples = [
     name: "姻亲-姐夫（姐姐的老公）",
     fromId: "me",
     toId: "broinlaw",
-    expected: "姐夫",
+    expected: "大姐夫",
     members: [
       m("me", "我", "male", "1995-01-01"),
       m("sis", "姐", "female", "1992-01-01"),
@@ -166,7 +166,7 @@ const samples = [
     name: "姻亲-妹夫（妹妹的老公）",
     fromId: "me",
     toId: "broinlaw",
-    expected: "妹夫",
+    expected: "二妹夫",
     members: [
       m("me", "我", "male", "1990-01-01"),
       m("sis", "妹", "female", "1995-01-01"),

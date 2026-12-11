@@ -41,6 +41,16 @@ export function findSpouseChildHighlight({ layoutUnits, relationships, hoveredMe
   };
 }
 
+/**
+ * 悬停高亮的优先级：有本人基准（选中态）时只走「本人 → 悬停卡」的路径高亮，
+ * 不再叠加配偶子女高亮；未选中（浏览态）时才用配偶子女高亮。
+ * 两者语义无关（一条是到我这里的路径，一条是这张卡名下的子女），同时亮会互相干扰。
+ */
+export function resolveHoverHighlight({ pathInfo, spouseInfo, currentMemberId }) {
+  if (currentMemberId) return pathInfo ?? null;
+  return mergeHighlight(pathInfo, spouseInfo);
+}
+
 /** 合并两份高亮信息（路径高亮 + 配偶子女高亮），任一为空时返回另一份 */
 export function mergeHighlight(a, b) {
   if (!a) return b ?? null;

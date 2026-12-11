@@ -109,25 +109,51 @@ function resolveThreeWay(code) {
   return { via: 'missing', titles: null }
 }
 
-/** 排行变体：末段为 ob/lb/os/ls 时，用大/二…哥弟姐妹喂 oracle */
+function siblingRankLabel(sibAtom, rank) {
+  const ol = ORDINAL[rank - 1]
+  if (sibAtom === 'ob') return rank === 1 ? '大哥' : `${ol}哥`
+  if (sibAtom === 'lb') return rank === 1 ? '大弟' : `${ol}弟`
+  if (sibAtom === 'os') return rank === 1 ? '大姐' : `${ol}姐`
+  if (sibAtom === 'ls') return rank === 1 ? '大妹' : `${ol}妹`
+  return null
+}
+
+function prefixTextOf(atoms) {
+  return atoms.length
+    ? `${atoms.map((a) => ATOM_LABEL[a]).join('的')}的`
+    : ''
+}
+
+/**
+ * 排行变体：
+ * - 末段为 ob/lb/os/ls：大/二…哥弟姐妹
+ * - 末段为配偶叶且前一段为 ob/lb/os/ls：大/二…哥弟姐妹的老婆/老公（舅妈、姨丈、伯母等）
+ */
 function expandRankVariants(code, lexicon) {
   const parts = code.split(',')
   const last = parts[parts.length - 1]
-  if (!['ob', 'lb', 'os', 'ls'].includes(last)) return
-  const prefixAtoms = parts.slice(0, -1)
-  const prefixText = prefixAtoms.length
-    ? `${prefixAtoms.map((a) => ATOM_LABEL[a]).join('的')}的`
-    : ''
 
+  if (['ob', 'lb', 'os', 'ls'].includes(last)) {
+    const prefixText = prefixTextOf(parts.slice(0, -1))
+    for (let rank = 1; rank <= RANK_MAX; rank++) {
+      const titles = oracleText(`${prefixText}${siblingRankLabel(last, rank)}`)
+      if (titles?.length) lexicon[`${code}#${rank}`] = titles.slice(0, 3)
+    }
+    return
+  }
+
+  if (parts.length < 2) return
+  const sib = parts[parts.length - 2]
+  if (!['ob', 'lb', 'os', 'ls'].includes(sib)) return
+  if (!['w', 'h', 'ex_w', 'ex_h'].includes(last)) return
+  const spouseLabel = ATOM_LABEL[last]
+  if (!spouseLabel) return
+
+  const prefixText = prefixTextOf(parts.slice(0, -2))
   for (let rank = 1; rank <= RANK_MAX; rank++) {
-    const ol = ORDINAL[rank - 1]
-    let sibLabel
-    if (last === 'ob') sibLabel = rank === 1 ? '大哥' : `${ol}哥`
-    else if (last === 'lb') sibLabel = rank === 1 ? '大弟' : `${ol}弟`
-    else if (last === 'os') sibLabel = rank === 1 ? '大姐' : `${ol}姐`
-    else sibLabel = rank === 1 ? '大妹' : `${ol}妹`
-
-    const titles = oracleText(`${prefixText}${sibLabel}`)
+    const titles = oracleText(
+      `${prefixText}${siblingRankLabel(sib, rank)}的${spouseLabel}`,
+    )
     if (titles?.length) lexicon[`${code}#${rank}`] = titles.slice(0, 3)
   }
 }

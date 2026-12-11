@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findSpouseChildHighlight, mergeHighlight } from "../../src/diagram/edges/spouseHighlight";
+import { findSpouseChildHighlight, mergeHighlight, resolveHoverHighlight } from "../../src/diagram/edges/spouseHighlight";
 
 // 单元 A（主人 A，配偶 B、C 同组）；单元 K、L 分别是子女所在单元
 const units = [
@@ -82,6 +82,30 @@ describe("findSpouseChildHighlight", () => {
     expect(
       findSpouseChildHighlight({ layoutUnits: sameUnit, relationships: r, hoveredMemberId: "B" }),
     ).toBeNull();
+  });
+});
+
+describe("resolveHoverHighlight", () => {
+  const pathInfo = { edgeKeys: new Set(["A->K"]), pathMemberIds: new Set(["me", "B"]), pathNames: ["我", "B"] };
+  const spouseInfo = { edgeKeys: new Set(["A->L"]), pathMemberIds: new Set(["B", "L"]), pathNames: [] };
+
+  it("没有本人基准（未选中）：路径与配偶子女高亮合并", () => {
+    const m = resolveHoverHighlight({ pathInfo, spouseInfo, currentMemberId: null });
+    expect([...m.edgeKeys].sort()).toEqual(["A->K", "A->L"]);
+    expect([...m.pathMemberIds].sort()).toEqual(["B", "L", "me"]);
+  });
+
+  it("有本人基准（选中态）：只取路径高亮，不叠加配偶子女高亮", () => {
+    expect(resolveHoverHighlight({ pathInfo, spouseInfo, currentMemberId: "me" })).toBe(pathInfo);
+  });
+
+  it("选中态但无路径（如悬停不可达的人）：返回 null，不回退到配偶高亮", () => {
+    expect(resolveHoverHighlight({ pathInfo: null, spouseInfo, currentMemberId: "me" })).toBeNull();
+  });
+
+  it("未选中且只有一份时返回那一份", () => {
+    expect(resolveHoverHighlight({ pathInfo, spouseInfo: null, currentMemberId: null })).toBe(pathInfo);
+    expect(resolveHoverHighlight({ pathInfo: null, spouseInfo, currentMemberId: null })).toBe(spouseInfo);
   });
 });
 

@@ -81,6 +81,8 @@ function makePath(pathType, atoms, upCount, extra = {}) {
     _subjectBirthDate: extra._subjectBirthDate ?? null,
     _refBirthDate: extra._refBirthDate ?? null,
     _tags: extra._tags ?? [],
+    // 与 atoms 一一对应的成员 id（推算不出时为 null），供推导图显示真实姓名
+    _memberIds: extra.memberIds ?? [],
   }
 }
 
@@ -140,6 +142,8 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
     id: startId,
     atoms: [...prefixAtoms],
     spouseAtoms: [...prefixAtoms],
+    // 与 atoms 并行的成员链：prefixAtoms 里那一段没有真实成员（外来配偶代际前缀）
+    memberIds: [...prefixAtoms.map(() => null)],
     upCount: 0,
     downCount: 0,
     hasMaternalHop: false,
@@ -147,9 +151,17 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
   }]
 
   while (queue.length > 0) {
-    const { id, atoms, spouseAtoms, upCount, downCount, hasMaternalHop, nodeType, viaChildId } = queue.shift()
+    const {
+      id, atoms, spouseAtoms, spouseMemberIds, memberIds,
+      upCount, downCount, hasMaternalHop, nodeType, viaChildId,
+    } = queue.shift()
     const member = memberById.get(id)
     if (!member) continue
+
+    // 引出当前节点的那条原子链的每一步成员 id（不含当前节点自身）
+    const chainMemberIds = memberIds ?? []
+    // 配偶叶沿用的那条链（与 spouseAtoms 对齐）
+    const spouseChainIds = spouseMemberIds ?? chainMemberIds
 
     const skipSpouseLeaves = id === startId && skipStartSpouses
     if (!skipSpouseLeaves) {
@@ -175,12 +187,17 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
 
         visited.add(spId)
         let pathAtoms
+        let pathMemberIds
         if (stepMeta?.partner && isDirectParent) {
           pathAtoms = [leafAtom]
+          pathMemberIds = [spId]
         } else if (stepMeta?.partner && isGrandparent) {
           pathAtoms = [...spouseAtoms, leafAtom]
+          pathMemberIds = [...spouseChainIds, spId]
         } else {
           pathAtoms = [...spouseAtoms, leafAtom]
+          // spouseAtoms 可能是 siblingPathFromParent 重写过的短链，按长度对齐截取
+          pathMemberIds = [...spouseChainIds.slice(0, pathAtoms.length - 1), spId]
         }
         const anchorPath = result.get(id)
         const spRefBD = anchorPath?._refBirthDate === baseBD ? baseBD : null
@@ -210,9 +227,12 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
           relationCode: spouseRelationCode,
           altRelationCode: spouseAlt,
           elderMark: inheritedMark,
+          // 排行挂在同辈锚点（舅/姨/伯等）上；配偶须继承，否则多人同为「大舅妈」
+          rank: anchorPath?.rank ?? null,
           _subjectBirthDate: member.birthDate ?? null,
           _refBirthDate: spRefBD,
           _tags: stepMeta?.tags ?? [],
+          memberIds: pathMemberIds,
         }))
       }
     }
@@ -227,11 +247,16 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
 
         const elder = isElder ?? Boolean(baseBD && sibMember.birthDate && sibMember.birthDate < baseBD)
         const sibAtoms = [...prefixAtoms, siblingAtom(sibMember.gender, elder)]
-        result.set(siblingId, makePath('sibling', sibAtoms, 1, { _refBirthDate: baseBD }))
+        result.set(siblingId, makePath('sibling', sibAtoms, 1, {
+          _refBirthDate: baseBD,
+          memberIds: [...prefixAtoms.map(() => null), siblingId],
+        }))
         queue.push({
           id: siblingId,
           atoms: sibAtoms,
           spouseAtoms: sibAtoms,
+          memberIds: [...prefixAtoms.map(() => null), siblingId],
+          spouseMemberIds: [...prefixAtoms.map(() => null), siblingId],
           upCount: 1,
           downCount: 1,
           hasMaternalHop: false,
@@ -247,12 +272,15 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
         if (newUp <= (hasMaternalHop ? ANCESTOR_DEPTH.mixed : ANCESTOR_DEPTH.paternal)) {
           visited.add(father.id)
           const newAtoms = [...atoms, father.atom]
+          const newMemberIds = [...chainMemberIds, father.id]
           const pt = downCount === 0 ? (newUp === 1 ? 'parent' : 'ancestor') : 'peer-of-anchor'
-          result.set(father.id, makePath(pt, newAtoms, newUp))
+          result.set(father.id, makePath(pt, newAtoms, newUp, { memberIds: newMemberIds }))
           queue.push({
             id: father.id,
             atoms: newAtoms,
             spouseAtoms: newAtoms,
+            memberIds: newMemberIds,
+            spouseMemberIds: newMemberIds,
             upCount: newUp,
             downCount,
             hasMaternalHop,
@@ -268,12 +296,15 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
         if (newUp <= ANCESTOR_DEPTH.mixed) {
           visited.add(mother.id)
           const newAtoms = [...atoms, mother.atom]
+          const newMemberIds = [...chainMemberIds, mother.id]
           const pt = downCount === 0 ? (newUp === 1 ? 'parent' : 'ancestor') : 'peer-of-anchor'
-          result.set(mother.id, makePath(pt, newAtoms, newUp))
+          result.set(mother.id, makePath(pt, newAtoms, newUp, { memberIds: newMemberIds }))
           queue.push({
             id: mother.id,
             atoms: newAtoms,
             spouseAtoms: newAtoms,
+            memberIds: newMemberIds,
+            spouseMemberIds: newMemberIds,
             upCount: newUp,
             downCount,
             hasMaternalHop: true,
@@ -302,12 +333,14 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
 
         let pathExtra = {}
         let childAtoms
+        let childMemberIds
         let childSpouseAtoms
         let queueAtoms
 
         if (pt === 'child' || pt === 'descendant') {
           const ca = childAtom(child.gender, child.isAdopted ?? false)
           childAtoms = [...atoms, ca]
+          childMemberIds = [...chainMemberIds, childId]
           childSpouseAtoms = childAtoms
           queueAtoms = childAtoms
         } else if (pt === 'sibling') {
@@ -321,6 +354,10 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
             memberById,
           )
           childAtoms = sib.atoms
+          // 有配偶前缀时 siblingPathFromParent 会把前缀拼回原子链，成员链同样补空位
+          childMemberIds = sib.atoms.length > atoms.length
+            ? [...chainMemberIds, childId]
+            : [...chainMemberIds.slice(0, sib.atoms.length - 1), childId]
           childSpouseAtoms = sib.spouseAtoms
           pathExtra = {
             rank: sib.rank,
@@ -343,6 +380,11 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
             prefixAtoms.length > 0,
           )
           childAtoms = peer.atoms
+          // peer.atoms = 祖辈链 + 同辈原子，祖辈链对应 chainMemberIds 的前缀
+          childMemberIds = [
+            ...chainMemberIds.slice(0, peer.atoms.length - 1),
+            childId,
+          ]
           childSpouseAtoms = peer.atoms
           pathExtra = {
             rank: peer.rank,
@@ -353,6 +395,7 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
         } else {
           const anchorPath = result.get(id)
           const anchorAtoms = anchorPath?.atoms ?? atoms
+          const anchorMemberIds = anchorPath?._memberIds ?? chainMemberIds
           const ca = childAtom(child.gender, child.isAdopted ?? false)
           const fullAtoms = [...anchorAtoms, ca]
           const diff = generationCounts(fullAtoms).up - generationCounts(fullAtoms).down
@@ -374,16 +417,22 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
             childAtoms = fullAtoms
             pathExtra._refBirthDate = null
           }
+          childMemberIds = [...anchorMemberIds, childId]
           childSpouseAtoms = childAtoms
           queueAtoms = [...atoms, ca]
         }
 
-        result.set(childId, makePath(pt, childAtoms, upCount, pathExtra))
+        result.set(childId, makePath(pt, childAtoms, upCount, {
+          ...pathExtra,
+          memberIds: childMemberIds,
+        }))
 
         queue.push({
           id: childId,
           atoms: queueAtoms,
           spouseAtoms: childSpouseAtoms ?? queueAtoms,
+          memberIds: [...chainMemberIds, childId],
+          spouseMemberIds: childMemberIds ?? [...chainMemberIds, childId],
           upCount,
           downCount: newDown,
           hasMaternalHop,
@@ -527,7 +576,7 @@ function walkOwnChildren(baseId, indexes, result) {
     const childId = child.memberId
     if (result.has(childId)) continue
     const ca = childAtom(child.gender, child.isAdopted ?? false)
-    result.set(childId, makePath('child', [ca], 0))
+    result.set(childId, makePath('child', [ca], 0, { memberIds: [childId] }))
 
     const descPaths = bloodBFS(childId, baseId, [ca], indexes, false, true)
     for (const [id, path] of descPaths) {
@@ -551,7 +600,9 @@ function addStepChildren(baseId, indexes, result) {
       const spMember = memberById.get(sp.spouseId)
       const spouseAtom = spMember?.gender === 'male' ? CoreAtom.H : CoreAtom.W
       const stepAtom = child.gender === 'male' ? ExtAtom.STEP_S : ExtAtom.STEP_D
-      result.set(childId, makePath('child', [spouseAtom, stepAtom], 0))
+      result.set(childId, makePath('child', [spouseAtom, stepAtom], 0, {
+        memberIds: [sp.spouseId, childId],
+      }))
       break
     }
   }
@@ -570,7 +621,10 @@ function addCoSpouses(baseId, primarySpouseId, indexes, result) {
     if (other?.gender !== 'female') continue
     const order = unionOrderOf(unionByPair.get(pairKey(primarySpouseId, sp.spouseId)) ?? {}, primarySpouseId)
     const atom = order < myOrder ? CoreAtom.OS : CoreAtom.LS
-    result.set(sp.spouseId, makePath('co-spouse', [atom], 0, { _tags: [tag('同夫')] }))
+    result.set(sp.spouseId, makePath('co-spouse', [atom], 0, {
+      _tags: [tag('同夫')],
+      memberIds: [primarySpouseId, sp.spouseId],
+    }))
   }
 }
 
@@ -594,7 +648,7 @@ export function findPaths(baseId, indexes) {
     const spMember = memberById.get(sp.spouseId)
     if (!spMember) continue
     if (sp.isPartner) {
-      result.set(sp.spouseId, makePath('partner', [ExtAtom.PARTNER], 0))
+      result.set(sp.spouseId, makePath('partner', [ExtAtom.PARTNER], 0, { memberIds: [sp.spouseId] }))
       continue
     }
     let atoms
@@ -605,7 +659,10 @@ export function findPaths(baseId, indexes) {
     }
     const unionRel = indexes.unionByPair.get(pairKey(baseId, sp.spouseId))
     const orderText = baseMarriageCount > 1 ? marriageOrdinalText(unionOrderOf(unionRel ?? {}, baseId)) : ''
-    result.set(sp.spouseId, makePath('spouse', atoms, 0, { _tags: orderText ? [tag(orderText)] : [] }))
+    result.set(sp.spouseId, makePath('spouse', atoms, 0, {
+      _tags: orderText ? [tag(orderText)] : [],
+      memberIds: [sp.spouseId],
+    }))
   }
 
   const baseMemberObj = memberById.get(baseId)
@@ -645,6 +702,7 @@ export function findPaths(baseId, indexes) {
               path.atoms = [prefixAtom, stepAtom]
               path.relationCode = serializeCode(path.atoms)
               path.relationshipText = codeToPathText(path.relationCode)
+              path._memberIds = [spouseId, id]
             }
           }
         }

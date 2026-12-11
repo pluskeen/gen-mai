@@ -198,22 +198,22 @@ onBeforeUnmount(clearPress);
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  /* 随疏密方案缩放；无称谓放大头像+名字，有称谓缩回腾位 */
+  /* 随疏密方案缩放；无称谓更大头像+名字，有称谓略缩以腾位 */
   --ft-s: var(--ft-content-scale, 1);
-  --ft-avatar-size: calc(52px * var(--ft-s));
-  --ft-name-size: calc(14px * var(--ft-s));
-  --ft-avatar-glyph: calc(19px * var(--ft-s));
-  --ft-name-mt: calc(8px * var(--ft-s));
+  --ft-avatar-size: calc(58px * var(--ft-s));
+  --ft-name-size: calc(15px * var(--ft-s));
+  --ft-avatar-glyph: calc(21px * var(--ft-s));
+  --ft-name-mt: calc(7px * var(--ft-s));
   --ft-kinship-size: calc(10px * var(--ft-s));
   --ft-tag-size: calc(9px * var(--ft-s));
   --ft-badge-size: calc(9px * var(--ft-s));
   --ft-seal-size: calc(16px * var(--ft-s));
   --ft-seal-font: calc(10px * var(--ft-s));
-  --ft-body-h: calc(80px * var(--ft-s)); /* avatar + name mt + name */
+  --ft-body-h: calc(88px * var(--ft-s)); /* avatar + name mt + name */
   --ft-card-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ft-card-dur: 0.36s;
   padding-top: max(
-    calc(12px * var(--ft-s)),
+    calc(10px * var(--ft-s)),
     calc((var(--card-h, 120px) - 2px - var(--ft-body-h)) / 2)
   );
   cursor: pointer;
@@ -225,11 +225,12 @@ onBeforeUnmount(clearPress);
     padding-top var(--ft-card-dur) var(--ft-card-ease);
 }
 .ft-card.has-kinship {
-  --ft-avatar-size: calc(44px * var(--ft-s));
-  --ft-name-size: calc(12px * var(--ft-s));
-  --ft-avatar-glyph: calc(16px * var(--ft-s));
-  --ft-body-h: calc(69px * var(--ft-s));
-  padding-top: calc(12px * var(--ft-s));
+  --ft-avatar-size: calc(50px * var(--ft-s));
+  --ft-name-size: calc(13px * var(--ft-s));
+  --ft-avatar-glyph: calc(18px * var(--ft-s));
+  --ft-name-mt: calc(5px * var(--ft-s));
+  --ft-body-h: calc(74px * var(--ft-s));
+  padding-top: calc(10px * var(--ft-s));
 }
 
 /* 竖卡正文区：保持原有纵向排版 */
@@ -241,6 +242,21 @@ onBeforeUnmount(clearPress);
   width: 100%;
 }
 
+/* 竖卡有称谓时：名字贴上头像，称谓+标签在剩余高度内垂直居中 */
+.ft-card.has-kinship:not(.is-landscape) .ft-card-body {
+  flex: 1;
+  min-height: 0;
+}
+.ft-card.has-kinship:not(.is-landscape) .ft-card-kinship {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0;
+  min-height: 0;
+}
+
 /* ── 横卡（横向树）：头像左、文字右，徽章另套定位 ── */
 .ft-card.is-landscape {
   flex-direction: row;
@@ -250,17 +266,17 @@ onBeforeUnmount(clearPress);
   padding-top: 0;
   padding-left: calc(8px * var(--ft-s));
   padding-right: calc(28px * var(--ft-s));
-  --ft-avatar-size: calc(42px * var(--ft-s));
-  --ft-name-size: calc(13px * var(--ft-s));
-  --ft-avatar-glyph: calc(16px * var(--ft-s));
+  --ft-avatar-size: calc(46px * var(--ft-s));
+  --ft-name-size: calc(14px * var(--ft-s));
+  --ft-avatar-glyph: calc(17px * var(--ft-s));
   --ft-kinship-size: calc(10px * var(--ft-s));
   --ft-name-mt: 0px;
   --ft-body-h: auto;
 }
 .ft-card.is-landscape.has-kinship {
-  --ft-avatar-size: calc(40px * var(--ft-s));
-  --ft-name-size: calc(12px * var(--ft-s));
-  --ft-avatar-glyph: calc(15px * var(--ft-s));
+  --ft-avatar-size: calc(44px * var(--ft-s));
+  --ft-name-size: calc(13px * var(--ft-s));
+  --ft-avatar-glyph: calc(16px * var(--ft-s));
   padding-top: 0;
 }
 .ft-card.is-landscape .ft-card-body {

@@ -18,6 +18,25 @@ const FIX_SUMMARY_MAP = {
 }
 
 /**
+ * 单条修正标记 → 人读文本。
+ * 空标记返回空串，未知标记原样返回，便于 UI 兜底。
+ *
+ * @param {string} key
+ * @returns {string}
+ */
+export function fixTextOf(key) {
+  if (!key) return ''
+  if (key.startsWith('multi-result-retained:')) {
+    return '保留多候选（' + key.slice('multi-result-retained:'.length) + '）'
+  }
+  if (key.startsWith('age-disambiguated-depth-')) {
+    const depth = key.slice('age-disambiguated-depth-'.length).replace('-generation', '')
+    return `按第${depth}代参照人生日收窄长幼`
+  }
+  return FIX_SUMMARY_MAP[key] ?? key
+}
+
+/**
  * 将 appliedFixes 字符串数组转换为人读文本。
  * 空数组 → "无"，多项以顿号拼接。
  *
@@ -26,18 +45,7 @@ const FIX_SUMMARY_MAP = {
  */
 export function buildFixSummary(appliedFixes) {
   if (!appliedFixes || appliedFixes.length === 0) return '无'
-  return appliedFixes
-    .map(key => {
-      if (key.startsWith('multi-result-retained:')) {
-        return '保留多候选（' + key.slice('multi-result-retained:'.length) + '）'
-      }
-      if (key.startsWith('age-disambiguated-depth-')) {
-        const depth = key.slice('age-disambiguated-depth-'.length).replace('-generation', '')
-        return `按第${depth}代参照人生日收窄长幼`
-      }
-      return FIX_SUMMARY_MAP[key] ?? key
-    })
-    .join('、')
+  return appliedFixes.map(fixTextOf).join('、')
 }
 
 /**
@@ -61,6 +69,9 @@ export function buildUIResult(member, internalPath, rawResults, finalResults, ap
     relationshipText,
     upCount,
     rawCandidates,
+    atoms,
+    _memberIds,
+    rank,
   } = internalPath
 
   // 展示用的 relationshipResults：rawCandidates 优先（兄弟姐妹歧义场景），否则取 rawResults
@@ -99,6 +110,10 @@ export function buildUIResult(member, internalPath, rawResults, finalResults, ap
       upCount:              upCount ?? 0,
       rawCandidates:        rawCandidates ?? null,
       finalResults,
+      // 推导路径的原子链与逐步成员 id（与 atoms 等长，未知处为 null）
+      atoms:                atoms ?? [],
+      memberIds:            _memberIds ?? [],
+      rank:                 rank ?? null,
     },
   }
 }
