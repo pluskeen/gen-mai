@@ -36,6 +36,13 @@ const SPOUSE_ATOMS = new Set([
   'ex_step_w', 'ex_step_h', 'partner', 'f_partner', 'm_partner',
 ])
 
+/**
+ * 自身已编码「一次上行」的伙伴叶：`f_partner` = 父亲的伴侣。
+ * 因此 `f,f,f_partner` 展开是「父·父·父的伴侣」= 祖父的伴侣，与 `f,f_partner`
+ * 同标题是**正确**的，不能按「少一段就少一代」判为抄错。
+ */
+const PARTNER_LEAVES = new Set(['partner', 'f_partner', 'm_partner'])
+
 const RANK_MAX = 10
 /** 排行模板最多允许到这一段；超过就说明上游又膨胀了 */
 const RANK_KEY_RE = /^(.*)#(\d+)$/
@@ -44,6 +51,7 @@ const RANK_KEY_RE = /^(.*)#(\d+)$/
  * 分解 `[w,|h,]chain[&o|&l][,leaf][#N]`。
  * 只做语法判定，不做语义推断——语义靠下面的不变量单独查。
  */
+
 /**
  * 集合语法键（`[f|m],...`）是历史遗留的「二选一」写法，运行时按字面量查表，
  * 永远命中不到，故只做统计不做原子校验。出现新的就必须显式登记。
@@ -190,6 +198,9 @@ function main() {
   const collapsed = []
   for (const key of keys) {
     if (/#/.test(key) || SET_SYNTAX_KEYS.has(key)) continue
+    // 伙伴叶自带一次上行，代际换算不成立，跳过
+    const tail = key.replace(/&[ol]$/, '').split(',').pop()
+    if (PARTNER_LEAVES.has(tail)) continue
     const title = lexicon[key][0]
     if (!title) continue
     for (const parent of previousGenerationKeys(key)) {
