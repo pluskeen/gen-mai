@@ -1,4 +1,8 @@
-# 称谓词库构建报告
+# 称谓词库构建报告（历史快照）
+
+> **历史快照，勿引用为现状。** 生成器 `scripts/build-kinship-lexicon.mjs` 已删除，本报告不再自动更新；
+> 当前词库已手维补齐多轮（40,325 key、95 条扩展），数字均高于下表。
+> 现状口径以 [`docs/kinship-lexicon-facts.md`](kinship-lexicon-facts.md) 为准。
 
 生成时间：2026-12-11T01:39:40.749Z
 
@@ -32,5 +36,5 @@
 
 ## 扩展手写集
 
-必备 73 条（见 extSeed.js），不写入本 JSON。
+扩展原子词条（`adopt_* / step_* / ex_* / partner`）已并入 `src/data/kinship-lexicon.json`，不再有独立扩展集。当前为 95 条（快照时为 40 条）。
 

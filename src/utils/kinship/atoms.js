@@ -26,6 +26,8 @@ export const ExtAtom = Object.freeze({
   ADOPT_M: 'adopt_m',
   EX_W: 'ex_w',
   EX_H: 'ex_h',
+  EX_STEP_W: 'ex_step_w',
+  EX_STEP_H: 'ex_step_h',
   PARTNER: 'partner',
   F_PARTNER: 'f_partner',
   M_PARTNER: 'm_partner',
@@ -72,17 +74,32 @@ export const FOLDABLE_TO_CORE = Object.freeze({
 
 export const NON_FOLDABLE_EXT = new Set([
   'step_w', 'step_h', 'step_s', 'step_d',
-  'ex_w', 'ex_h',
+  'ex_w', 'ex_h', 'ex_step_w', 'ex_step_h',
   'partner', 'f_partner', 'm_partner',
 ])
 
-export const SPOUSE_ATOMS = new Set(['w', 'h', 'ex_w', 'ex_h', 'partner'])
+/** 所有扩展原子（折价与否）；单原子扩展必须由手写词条命中，不折价 */
+export const EXT_ATOMS = new Set([
+  ...Object.keys(FOLDABLE_TO_CORE),
+  ...NON_FOLDABLE_EXT,
+])
+
+/**
+ * 配偶叶原子：出现在链尾、表示「某人的配偶」。
+ * `serializeCode` 据此刻长幼修饰符应挂的位置——必须覆盖全部配偶类扩展原子，
+ * 否则 `f,xb,s&o,step_w` 会被重建为 `f,xb,s,step_w&o`。
+ */
+export const SPOUSE_ATOMS = new Set([
+  'w', 'h', 'ex_w', 'ex_h',
+  'step_w', 'step_h', 'ex_step_w', 'ex_step_h',
+  'partner', 'f_partner', 'm_partner',
+])
 
 export const SIBLING_SPECIFIC = new Set(['ob', 'lb', 'os', 'ls'])
 export const SIBLING_UNKNOWN = new Set(['xb', 'xs'])
 
 export function isExtAtom(atom) {
-  return atom in FOLDABLE_TO_CORE || NON_FOLDABLE_EXT.has(atom)
+  return EXT_ATOMS.has(atom)
 }
 
 export function childAtom(gender, adopted) {

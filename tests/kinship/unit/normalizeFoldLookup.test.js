@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest'
-import { serializeCode } from '../../../src/utils/kinship/code.js'
+import { parseCode, serializeCode } from '../../../src/utils/kinship/code.js'
 import { normalizeLevels } from '../../../src/utils/kinship/normalize.js'
 import {
   applyFoldGuards,
@@ -31,6 +31,13 @@ describe('fold', () => {
     expect(tryFoldExtAtoms('f,step_w')?.folded).toBe(false)
   })
 
+  it('配偶叶为继/前继/伴侣时，长幼修饰符仍挂在最后一个非配偶原子上', () => {
+    for (const leaf of ['w', 'h', 'ex_w', 'ex_h', 'step_w', 'step_h', 'ex_step_w', 'ex_step_h', 'partner', 'f_partner', 'm_partner']) {
+      const code = `f,xb,s&o,${leaf}`
+      expect(serializeCode(parseCode(code).atoms, parseCode(code).elderMark)).toBe(code)
+    }
+  })
+
   it('护栏剔除自己', () => {
     expect(applyFoldGuards(['自己'])).toEqual({ titles: [], ok: false })
     expect(applyFoldGuards(['哥哥', '自己']).ok).toBe(true)
@@ -51,6 +58,13 @@ describe('lookupTitles', () => {
       s: ['儿子'],
       's,f': ['自己'],
       'f,s': ['哥哥', '弟弟', '自己'],
+      // 扩展原子词条与核心词条同源，测试夹具需自带
+      adopt_s: ['养子'],
+      'f,step_w': ['继母'],
+      // 排行展开时上游只回空串，产物里出现过这种条目
+      'f,f,f,ob': ['伯曾祖父'],
+      'f,f,f,ob#1': [''],
+      'f,f,f,ob#2': [''],
     })
   })
 
@@ -75,6 +89,26 @@ describe('lookupTitles', () => {
   it('继母不折价', () => {
     const r = lookupTitles('f,step_w')
     expect(r.standardTitles).toEqual(['继母'])
+  })
+
+  it('空串词条不算命中，回落到无排行的基础词条', () => {
+    const r = lookupTitles('f,f,f,ob', { rank: 1 })
+    expect(r.standardTitles).toEqual(['伯曾祖父'])
+    expect(r.matchedCode).toBe('f,f,f,ob')
+    expect(r.beyondLexicon).toBe(false)
+  })
+
+  it('空串词条在无基础词条时判为超出词库', () => {
+    initLexicon({ 'f,f,f,ob#1': [''] })
+    const r = lookupTitles('f,f,f,ob', { rank: 1 })
+    expect(r.standardTitles).toEqual([])
+    expect(r.beyondLexicon).toBe(true)
+  })
+
+  it('单原子扩展（含 ex_step_*）由手写命中，不折价', () => {
+    initLexicon({ ex_step_w: ['前继妻'], 'f,step_w': ['继母'] })
+    expect(lookupTitles('ex_step_w').standardTitles).toEqual(['前继妻'])
+    expect(lookupTitles('ex_step_w').beyondLexicon).toBe(false)
   })
 })
 

@@ -1,14 +1,14 @@
 import coreLexicon from '../../../data/kinship-lexicon.json'
-import { EXT_LEXICON } from './extSeed.js'
 
 let _merged = null
 
 /**
- * 合并核心产物与扩展手写集。扩展覆盖同 key。
+ * 词库为单一手维资产：`src/data/kinship-lexicon.json`。
+ * 无第二份词表、无运行时拼接。
  * @param {Record<string, string[]>} [core]
  */
 export function buildLexicon(core = coreLexicon) {
-  return { ...core, ...EXT_LEXICON }
+  return { ...core }
 }
 
 export function getLexicon() {

@@ -81,14 +81,26 @@ function lookupExactLadder(code, rank, lexicon) {
     if (rank != null && rank >= 1) {
       const rankedKey = codeWithRank(level, rank)
       const ranked = lexicon[rankedKey]
-      if (Array.isArray(ranked) && ranked.length) {
+      if (hasDisplayableTitle(ranked)) {
         return { key: rankedKey, titles: ranked }
       }
     }
     const titles = lexicon[level]
-    if (Array.isArray(titles) && titles.length) {
+    if (hasDisplayableTitle(titles)) {
       return { key: level, titles }
     }
   }
   return null
+}
+
+/**
+ * 词条必须至少有一个非空称谓才算命中。
+ * 词库里有 1,240 条排行键的值是 `[""]`（排行展开时上游返回空串），
+ * 若当作命中会让 UI 显示空白而非「超出词库」。
+ *
+ * @param {unknown} titles
+ * @returns {boolean}
+ */
+function hasDisplayableTitle(titles) {
+  return Array.isArray(titles) && titles.some((t) => typeof t === 'string' && t.trim() !== '')
 }

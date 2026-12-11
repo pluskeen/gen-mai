@@ -74,14 +74,16 @@ npm run dev
 | `npm run build` | 生产构建 |
 | `npm run test:watch` | 监听模式运行测试 |
 | `npm run test:kinship` | 运行称呼回归脚本 |
+| `npm run check:kinship-coverage` | 体检词库覆盖率（不写文件） |
 
 ## 关系称呼说明
 
-项目使用 `relationship.js` + 本地规则后处理：
+称谓计算为自研流水线（路径 → 原子链 → `relationCode` → 自有词库查词）：
 
-- 优先走 `relationship.js` 推导
-- 对继亲（继父母、继子女）、长幼、堂表等场景做业务修正
+- 运行时只查自有词库（`src/data/kinship-lexicon.json`，唯一手维资产），不调用外部库，也不存在第二份词表
+- 领养 / 继亲 / 离异 / 伴侣原子与词条同样存放在该词库内
 - 支持路径可读性规则重写（如直系链路压缩）
+- `relationship.js` 仅作开发期素材（`devDependencies`），可删可改，不构成约束：见 [`docs/kinship-lexicon-facts.md`](docs/kinship-lexicon-facts.md)
 
 ## 交流群
 

@@ -3,15 +3,13 @@
  *
  * 用途：按 pathFinder 的真实边界枚举「可达 relationCode」，用三路取词
  * （直查 → 兄弟位折叠规范化 → 文本查询兜底）统计自有词库能覆盖多少，
- * 并把缺口按 code 段数分组打印。评审文档 docs/kinship-title-design-review.md
- * 中的全部数字均由本脚本产出。
+ * 并把缺口按 code 段数分组打印。词库现状口径见 docs/kinship-lexicon-facts.md。
  *
  * 用法：
  *   node scripts/kinship-coverage.mjs              # 覆盖率 + 缺口
  *   node scripts/kinship-coverage.mjs --measure-size   # 额外测量产物体积
  *
- * 依赖 relationship.js 仅作为 oracle；实施阶段应迁到 devDependencies，
- * 并把本脚本的枚举逻辑并入 build-kinship-lexicon.mjs。
+ * 依赖 relationship.js 仅作为 oracle（列在 devDependencies），不参与生产打包。
  */
 
 import zlib from 'node:zlib'
