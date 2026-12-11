@@ -5,6 +5,7 @@ export const Density = Object.freeze({
   DEFAULT: "default",
   POSTER: "poster",
   COMPACT: "compact",
+  AIRY: "airy",
 });
 
 export const EdgeTheme = Object.freeze({
@@ -15,6 +16,14 @@ export const EdgeTheme = Object.freeze({
 export const ChromeMode = Object.freeze({
   FULL: "full",
   MINIMAL: "minimal",
+});
+
+/** 卡片视觉：竖卡 / 横名条 / 印章风 / 丹青笺 */
+export const CardStyle = Object.freeze({
+  PORTRAIT: "portrait",
+  NAMEPLATE: "nameplate",
+  SEAL: "seal",
+  DANQING: "danqing",
 });
 
 /** 疏密对应的布局度量（FamilyTree 默认值的变体） */
@@ -56,6 +65,19 @@ export const DENSITY_METRICS = Object.freeze({
     softWidth: 2.4,
     contentScale: 0.88,
   }),
+  /** 青笺留白：比默认疏、比海报克制 */
+  [Density.AIRY]: Object.freeze({
+    cardW: 96,
+    cardH: 130,
+    padX: 8,
+    padY: 8,
+    siblingGap: 56,
+    generationGap: 92,
+    spouseGap: 16,
+    edgeWidth: 1.1,
+    softWidth: 3.0,
+    contentScale: 1.08,
+  }),
 });
 
 /**
@@ -70,6 +92,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
+    cardStyle: CardStyle.PORTRAIT,
   }),
   Object.freeze({
     id: "neat-polyline",
@@ -79,6 +102,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
+    cardStyle: CardStyle.PORTRAIT,
   }),
   Object.freeze({
     id: "genealogy-elbow",
@@ -88,15 +112,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
-  }),
-  Object.freeze({
-    id: "poster-genealogy",
-    label: "海报族谱",
-    layoutMode: LayoutMode.VERTICAL,
-    edgeStyle: EdgeStyle.ELBOW,
-    density: Density.POSTER,
-    edgeTheme: EdgeTheme.INK,
-    chrome: ChromeMode.FULL,
+    cardStyle: CardStyle.PORTRAIT,
   }),
   Object.freeze({
     id: "relation-color",
@@ -106,15 +122,37 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.RELATION,
     chrome: ChromeMode.FULL,
+    cardStyle: CardStyle.PORTRAIT,
   }),
   Object.freeze({
-    id: "compact-read",
-    label: "精简阅读",
+    id: "seal-roster",
+    label: "印章名册",
     layoutMode: LayoutMode.VERTICAL,
     edgeStyle: EdgeStyle.ELBOW,
-    density: Density.COMPACT,
+    density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
-    chrome: ChromeMode.MINIMAL,
+    chrome: ChromeMode.FULL,
+    cardStyle: CardStyle.SEAL,
+  }),
+  Object.freeze({
+    id: "airy-scroll",
+    label: "青笺留白",
+    layoutMode: LayoutMode.VERTICAL,
+    edgeStyle: EdgeStyle.ELBOW,
+    density: Density.AIRY,
+    edgeTheme: EdgeTheme.INK,
+    chrome: ChromeMode.FULL,
+    cardStyle: CardStyle.PORTRAIT,
+  }),
+  Object.freeze({
+    id: "danqing-card",
+    label: "丹青笺",
+    layoutMode: LayoutMode.VERTICAL,
+    edgeStyle: EdgeStyle.CURVE,
+    density: Density.DEFAULT,
+    edgeTheme: EdgeTheme.INK,
+    chrome: ChromeMode.FULL,
+    cardStyle: CardStyle.DANQING,
   }),
   Object.freeze({
     id: "horizontal-elbow",
@@ -124,6 +162,7 @@ export const VIEW_SCHEMES = Object.freeze([
     density: Density.DEFAULT,
     edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
+    cardStyle: CardStyle.NAMEPLATE,
   }),
 ]);
 
@@ -150,8 +189,8 @@ export function getDensityMetrics(density) {
 }
 
 /**
- * 按树方向取卡片度量。
- * 纵向树用竖卡；横向树用横卡（配偶在单元内纵向叠放）。
+ * 按树方向 / 卡片样式取卡片度量。
+ * 纵向树用竖卡；横向树或横名条用横卡（配偶在单元内的叠放仍由树方向决定）。
  */
 export function getOrientedCardMetrics(density, { landscape = false } = {}) {
   const base = getDensityMetrics(density);

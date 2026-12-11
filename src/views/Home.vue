@@ -14,6 +14,7 @@
       :density="viewSchemeStore.currentScheme.density"
       :edge-theme="viewSchemeStore.currentScheme.edgeTheme"
       :chrome="viewSchemeStore.currentScheme.chrome"
+      :card-style="viewSchemeStore.currentScheme.cardStyle"
       :title-aliases="treeStore.titleAliases"
       show-sensitive-tags
       @member-click="handleMemberClick"

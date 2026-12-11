@@ -66,7 +66,7 @@ html, body, #app {
 
 /* 琉璃青·水墨 配色变量 */
 :root {
-  --gm-canvas:         #e4ddd0;
+  --gm-canvas:         #ece7db;
   --gm-paper:          #f3eee4;
   --gm-card:           #f3eee4;
   --gm-card-hover:     #ebe5d8;

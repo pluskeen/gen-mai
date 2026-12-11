@@ -12,26 +12,32 @@ import {
 
 describe("viewSchemes", () => {
   it("具名方案数量与顺序稳定", () => {
-    expect(VIEW_SCHEMES).toHaveLength(7);
+    expect(VIEW_SCHEMES).toHaveLength(8);
     expect(VIEW_SCHEMES.map((s) => s.id)).toEqual([
       "classic-curve",
       "neat-polyline",
       "genealogy-elbow",
-      "poster-genealogy",
       "relation-color",
-      "compact-read",
+      "seal-roster",
+      "airy-scroll",
+      "danqing-card",
       "horizontal-elbow",
     ]);
   });
 
-  it("海报 / 精简 / 关系色参数正确", () => {
-    expect(getViewScheme("poster-genealogy")).toMatchObject({
-      density: Density.POSTER,
+  it("印章 / 留白 / 丹青 / 关系色参数正确", () => {
+    expect(getViewScheme("seal-roster")).toMatchObject({
+      cardStyle: "seal",
       edgeStyle: EdgeStyle.ELBOW,
     });
-    expect(getViewScheme("compact-read")).toMatchObject({
-      density: Density.COMPACT,
-      chrome: "minimal",
+    expect(getViewScheme("airy-scroll")).toMatchObject({
+      density: Density.AIRY,
+      edgeStyle: EdgeStyle.ELBOW,
+      cardStyle: "portrait",
+    });
+    expect(getViewScheme("danqing-card")).toMatchObject({
+      cardStyle: "danqing",
+      edgeStyle: EdgeStyle.CURVE,
     });
     expect(getViewScheme("relation-color").edgeTheme).toBe(EdgeTheme.RELATION);
   });
@@ -39,18 +45,27 @@ describe("viewSchemes", () => {
   it("已移除的方案回退到默认", () => {
     expect(getViewScheme("ego-center").id).toBe("classic-curve");
     expect(getViewScheme("direct-line").id).toBe("classic-curve");
+    expect(getViewScheme("compact-read").id).toBe("classic-curve");
+    expect(getViewScheme("poster-genealogy").id).toBe("classic-curve");
+    expect(getViewScheme("modern-soft").id).toBe("classic-curve");
   });
 
-  it("疏密度量：海报更大、精简更紧，内容倍率同步", () => {
+  it("疏密度量：海报更大、留白更疏、精简更紧，内容倍率同步", () => {
     const def = getDensityMetrics(Density.DEFAULT);
     const poster = getDensityMetrics(Density.POSTER);
     const compact = getDensityMetrics(Density.COMPACT);
+    const airy = getDensityMetrics(Density.AIRY);
     expect(poster.generationGap).toBeGreaterThan(def.generationGap);
     expect(compact.generationGap).toBeLessThan(def.generationGap);
+    expect(airy.generationGap).toBeGreaterThan(def.generationGap);
+    expect(airy.generationGap).toBeLessThan(poster.generationGap);
+    expect(airy.siblingGap).toBeGreaterThan(def.siblingGap);
     expect(poster.edgeWidth).toBeGreaterThan(def.edgeWidth);
     expect(poster.cardW).toBeGreaterThan(def.cardW);
     expect(poster.cardH).toBeGreaterThan(def.cardH);
     expect(poster.contentScale).toBeGreaterThan(def.contentScale);
+    expect(airy.contentScale).toBeGreaterThan(def.contentScale);
+    expect(airy.contentScale).toBeLessThan(poster.contentScale);
     expect(compact.contentScale).toBeLessThan(def.contentScale);
   });
 

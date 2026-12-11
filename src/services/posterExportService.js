@@ -74,8 +74,13 @@ function replaceAvatarsWithInitials(clonedRoot) {
 
 function normalizePosterClone(clonedRoot) {
   clonedRoot.querySelectorAll('.ft-card').forEach(card => {
-    card.classList.remove('is-selected', 'is-path-node')
+    card.classList.remove('is-selected', 'is-path-node', 'is-tilting')
     card.removeAttribute('data-tooltip')
+  })
+  clonedRoot.querySelectorAll('.ft-card-face').forEach(face => {
+    // 去掉 hover 倾斜残留的 3D transform，避免截图像被掀起
+    face.style.transform = 'none'
+    face.style.willChange = 'auto'
   })
   clonedRoot.querySelectorAll('.ft-select-check').forEach(node => node.remove())
 }

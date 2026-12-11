@@ -7,6 +7,7 @@
       `density-${props.density}`,
       `theme-${props.edgeTheme}`,
       `chrome-${props.chrome}`,
+      `card-style-${props.cardStyle}`,
     ]"
     :style="{
       '--card-w': metrics.cardW + 'px',
@@ -87,8 +88,9 @@
               :kinship-entry="kinshipTitles.get(card.id) ?? null"
               :is-kinship-loading="isKinshipLoading"
               :chrome="props.chrome"
+              :card-style="props.cardStyle"
               :show-sensitive-tags="props.showSensitiveTags"
-              :orientation="isLandscape ? 'landscape' : 'portrait'"
+              :orientation="useLandscapeCard ? 'landscape' : 'portrait'"
               @click="onCardClick"
               @contextmenu="onCardCtx"
               @hover="onCardHover"
@@ -138,6 +140,7 @@ import { DEFAULT_LAYOUT_MODE } from "../config/layoutModes";
 import { CHILD_TYPES } from "../config/relationTypes";
 import { LayoutMode } from "../config/layoutModes";
 import {
+  CardStyle,
   ChromeMode,
   Density,
   EdgeTheme,
@@ -173,6 +176,7 @@ const props = defineProps({
   density: { type: String, default: Density.DEFAULT },
   edgeTheme: { type: String, default: EdgeTheme.INK },
   chrome: { type: String, default: ChromeMode.FULL },
+  cardStyle: { type: String, default: CardStyle.PORTRAIT },
   /** 展示非婚生等敏感标签（编辑页开启；分享页默认关闭） */
   showSensitiveTags: { type: Boolean, default: false },
   titleAliases: { type: Object, default: () => ({}) },
@@ -216,10 +220,14 @@ function clearCurrentIfHidden() {
 const isLandscape = computed(
   () => layoutDirectionOf(props.layoutMode) === LayoutMode.HORIZONTAL,
 );
-const metrics = computed(() =>
-  getOrientedCardMetrics(props.density, { landscape: isLandscape.value }),
+/** 横卡视觉：横向树，或方案指定横名条 */
+const useLandscapeCard = computed(
+  () => isLandscape.value || props.cardStyle === CardStyle.NAMEPLATE,
 );
-/** 竖卡婚姻短线的垂直偏移；横卡叠放时不用 */
+const metrics = computed(() =>
+  getOrientedCardMetrics(props.density, { landscape: useLandscapeCard.value }),
+);
+/** 竖向并排时婚姻短线的垂直偏移；横版叠放时不用 */
 const marriageOffsetY = computed(() =>
   isLandscape.value ? 0 : Math.round(metrics.value.cardH * (58 / 120)),
 );
@@ -336,6 +344,11 @@ watch(
 
 watch(
   () => props.density,
+  () => scheduleFitView(),
+);
+
+watch(
+  () => props.cardStyle,
   () => scheduleFitView(),
 );
 

@@ -1,8 +1,10 @@
 <template>
   <div
+    ref="cardRef"
     class="ft-card"
     :class="[
       card.gender,
+      `card-style-${cardStyle}`,
       {
         'is-current': card.isCurrent,
         'is-deceased': card.isDeceased,
@@ -10,81 +12,81 @@
         'is-path-node': isPathNode,
         'has-kinship': showKinship,
         'is-landscape': orientation === 'landscape',
+        'is-tilting': tilting,
       },
     ]"
-    :style="{
-      '--card-fill': card.fill,
-      '--card-stroke': card.stroke,
-      '--card-accent': card.accent,
-      '--avatar-fill': card.avatarFill,
-      '--name-fill': card.nameFill,
-    }"
+    :style="cardColorVars"
     @click.stop="onClick"
     @contextmenu.prevent="emit('contextmenu', $event, card)"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
-    @pointercancel="onPointerUp"
-    @pointerleave="onPointerUp"
-    @mouseenter="emit('hover', card.id)"
-    @mouseleave="emit('hover-end')"
+    @pointercancel="onPointerLeave"
+    @pointerleave="onPointerLeave"
+    @mousemove="onMouseMoveTilt"
+    @mouseenter="onMouseEnter"
+    @mouseleave="onMouseLeave"
   >
-    <div
-      v-if="selectMode"
-      class="ft-select-check"
-      :class="{ 'is-checked': selected }"
-      @click.stop="emit('toggle-select', card.id)"
-    />
-    <div class="ft-avatar">
-      <img v-if="card.avatar" :src="card.avatar" class="ft-avatar-img" :alt="card.name" />
-      <span v-else class="ft-avatar-text">{{ card.name?.charAt(0) }}</span>
-    </div>
-    <div class="ft-card-body">
-      <div class="ft-card-name">{{ card.name }}</div>
-      <template v-if="chrome !== 'minimal'">
-        <div v-if="card.isCurrent" class="ft-card-kinship">本人</div>
-        <div v-else-if="kinshipEntry?.title" class="ft-card-kinship">
-          <div v-for="(t, i) in kinshipEntry.title.split(' / ')" :key="i">{{ t }}</div>
-          <div v-if="visibleTags.length" class="ft-kinship-tags" :title="visibleTags.map((t) => t.text).join('·')">
-            <span
-              v-for="t in visibleTags"
-              :key="t.text"
-              class="ft-tag"
-              :class="{ 'ft-tag-sensitive': t.sensitive }"
-            >{{ t.text }}</span>
+    <!-- 倾斜做在内层，外层保持静止命中盒，避免 transform 反馈污染坐标 -->
+    <div class="ft-card-face" :style="tiltStyle">
+      <div
+        v-if="selectMode"
+        class="ft-select-check"
+        :class="{ 'is-checked': selected }"
+        @click.stop="emit('toggle-select', card.id)"
+      />
+      <div class="ft-avatar">
+        <img v-if="card.avatar" :src="card.avatar" class="ft-avatar-img" :alt="card.name" />
+        <span v-else class="ft-avatar-text">{{ card.name?.charAt(0) }}</span>
+      </div>
+      <div class="ft-card-body">
+        <div class="ft-card-name">{{ card.name }}</div>
+        <template v-if="chrome !== 'minimal'">
+          <div v-if="card.isCurrent" class="ft-card-kinship">本人</div>
+          <div v-else-if="kinshipEntry?.title" class="ft-card-kinship">
+            <div v-for="(t, i) in kinshipEntry.title.split(' / ')" :key="i">{{ t }}</div>
+            <div v-if="visibleTags.length" class="ft-kinship-tags" :title="visibleTags.map((t) => t.text).join('·')">
+              <span
+                v-for="t in visibleTags"
+                :key="t.text"
+                class="ft-tag"
+                :class="{ 'ft-tag-sensitive': t.sensitive }"
+              >{{ t.text }}</span>
+            </div>
           </div>
-        </div>
-        <div
-          v-else-if="isKinshipLoading && kinshipEntry == null"
-          class="ft-card-kinship ft-card-kinship--loading"
-        >
-          <span class="ft-kinship-dot" /><span class="ft-kinship-dot" /><span class="ft-kinship-dot" />
-        </div>
-        <div
-          v-else-if="kinshipEntry"
-          class="ft-card-kinship ft-card-kinship--unknown"
-          :title="kinshipHint(kinshipEntry)"
-        >—</div>
-      </template>
-      <div v-else-if="card.isCurrent" class="ft-card-kinship">本人</div>
+          <div
+            v-else-if="isKinshipLoading && kinshipEntry == null"
+            class="ft-card-kinship ft-card-kinship--loading"
+          >
+            <span class="ft-kinship-dot" /><span class="ft-kinship-dot" /><span class="ft-kinship-dot" />
+          </div>
+          <div
+            v-else-if="kinshipEntry"
+            class="ft-card-kinship ft-card-kinship--unknown"
+            :title="kinshipHint(kinshipEntry)"
+          >—</div>
+        </template>
+        <div v-else-if="card.isCurrent" class="ft-card-kinship">本人</div>
+      </div>
+      <!-- 角标：精简模式隐藏婚次，保留本人印 / 领 / 故 -->
+      <div v-if="card.isCurrent" class="ft-seal" title="本人">本</div>
+      <div
+        v-if="card.spouseBadge && chrome !== 'minimal'"
+        class="ft-badge ft-badge-marriage"
+        :class="{ 'ft-badge-partner': card.isPartner }"
+      >{{ card.spouseBadge }}</div>
+      <div
+        v-if="card.isDeceased"
+        class="ft-badge ft-badge-deceased"
+        :title="card.deathDate || card.deathDateLunar ? '卒：' + formatDateWithLunar(card.deathDate, { lunarText: card.deathDateLunar }) : '已故'"
+      >故</div>
     </div>
-    <!-- 角标：精简模式隐藏婚次，保留本人印 / 领 / 故 -->
-    <div v-if="card.isCurrent" class="ft-seal" title="本人">本</div>
-    <div
-      v-if="card.spouseBadge && chrome !== 'minimal'"
-      class="ft-badge ft-badge-marriage"
-      :class="{ 'ft-badge-partner': card.isPartner }"
-    >{{ card.spouseBadge }}</div>
-    <div
-      v-if="card.isDeceased"
-      class="ft-badge ft-badge-deceased"
-      :title="card.deathDate || card.deathDateLunar ? '卒：' + formatDateWithLunar(card.deathDate, { lunarText: card.deathDateLunar }) : '已故'"
-    >故</div>
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
+import { CardStyle } from "../config/viewSchemes";
 import { formatDateWithLunar } from "../utils/lunarDate";
 
 const props = defineProps({
@@ -95,12 +97,71 @@ const props = defineProps({
   kinshipEntry: { type: Object, default: null },
   isKinshipLoading: { type: Boolean, default: false },
   chrome: { type: String, default: "full" },
+  cardStyle: { type: String, default: CardStyle.PORTRAIT },
   /** 是否展示敏感标签（非婚生）；分享页、导出默认不展示 */
   showSensitiveTags: { type: Boolean, default: false },
-  /** portrait：竖卡；landscape：横卡（横向树） */
+  /** portrait：竖卡；landscape：横卡（横向树 / 横名条） */
   orientation: { type: String, default: "portrait" },
 });
 const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
+
+const cardRef = ref(null);
+const tilting = ref(false);
+const tiltTransform = ref("perspective(1100px) rotateX(0deg) rotateY(0deg)");
+
+/**
+ * Yuemiu 鼠标跟随倾斜：https://yuemiu.net/components/3d-card-tilt/
+ * 画布 .ft-viewport 使用 CSS zoom 时，getBoundingClientRect 常返回「未缩放」盒，
+ * 而 clientX/Y 是屏幕坐标；需绕 wrap 原点按 zoom 映射到视觉命中盒。
+ * 倾斜做在内层 face，外层命中盒不变形。
+ */
+const TILT_STRENGTH = 16;
+const TILT_PERSPECTIVE = 1100;
+
+const reduceMotion =
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+const cardColorVars = computed(() => ({
+  "--card-fill": props.card.fill,
+  "--card-stroke": props.card.stroke,
+  "--card-accent": props.card.accent,
+  "--avatar-fill": props.card.avatarFill,
+  "--name-fill": props.card.nameFill,
+}));
+
+const tiltStyle = computed(() =>
+  reduceMotion ? undefined : { transform: tiltTransform.value },
+);
+
+function viewportZoomOf(el) {
+  const vp = el?.closest?.(".ft-viewport");
+  if (!vp) return 1;
+  const z = parseFloat(getComputedStyle(vp).zoom);
+  return Number.isFinite(z) && z > 0 ? z : 1;
+}
+
+function clamp01(n) {
+  return Math.min(1, Math.max(0, n));
+}
+
+/** 将 getBoundingClientRect 映射为与 clientX/Y 一致的视觉命中盒 */
+function cardHitBox(el) {
+  const zoom = viewportZoomOf(el);
+  const r = el.getBoundingClientRect();
+  if (zoom === 1) {
+    return { left: r.left, top: r.top, width: r.width, height: r.height, zoom };
+  }
+  const wrap = el.closest(".ft-wrap");
+  const wr = wrap?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  return {
+    left: wr.left + (r.left - wr.left) * zoom,
+    top: wr.top + (r.top - wr.top) * zoom,
+    width: r.width * zoom,
+    height: r.height * zoom,
+    zoom,
+  };
+}
 
 /** 称谓标签（同父异母 / 二婚 …）；敏感标签按开关过滤 */
 const visibleTags = computed(() =>
@@ -130,6 +191,38 @@ function clearPress() {
     pressTimer = null;
   }
   pressOrigin = null;
+}
+
+function resetTilt() {
+  tilting.value = false;
+  const zoom = viewportZoomOf(cardRef.value) || 1;
+  const perspective = Math.round(TILT_PERSPECTIVE / zoom);
+  tiltTransform.value = `perspective(${perspective}px) rotateX(0deg) rotateY(0deg)`;
+}
+
+/** Yuemiu mouse-follow tilt：https://yuemiu.net/components/3d-card-tilt/ */
+function onMouseMoveTilt(e) {
+  const el = cardRef.value;
+  if (reduceMotion || !el) return;
+  const box = cardHitBox(el);
+  if (!box.width || !box.height) return;
+
+  const x = clamp01((e.clientX - box.left) / box.width);
+  const y = clamp01((e.clientY - box.top) / box.height);
+  const perspective = Math.round(TILT_PERSPECTIVE / box.zoom);
+  const rx = (0.5 - y) * TILT_STRENGTH;
+  const ry = (x - 0.5) * TILT_STRENGTH;
+  tilting.value = true;
+  tiltTransform.value = `perspective(${perspective}px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+}
+
+function onMouseEnter() {
+  emit("hover", props.card.id);
+}
+
+function onMouseLeave() {
+  resetTilt();
+  emit("hover-end");
 }
 
 function onPointerDown(e) {
@@ -164,6 +257,12 @@ function onPointerUp() {
   clearPress();
 }
 
+function onPointerLeave() {
+  clearPress();
+  // 触控离开时也复位；鼠标由 mouseleave 处理倾斜
+  if (!tilting.value) return;
+}
+
 function onClick(e) {
   if (longPressFired) {
     longPressFired = false;
@@ -175,11 +274,14 @@ function onClick(e) {
 
 function kinshipHint(entry) {
   if (entry?.unreachableReason) return entry.unreachableReason;
-  if (entry?.fixSummary && entry.fixSummary !== "无") return entry.formSummary;
+  if (entry?.formSummary && entry.formSummary !== "无") return entry.formSummary;
   return "暂无可用称呼（可能无关系路径、缺生日或超出词库）";
 }
 
-onBeforeUnmount(clearPress);
+onBeforeUnmount(() => {
+  clearPress();
+  resetTilt();
+});
 </script>
 
 <style scoped>
@@ -188,16 +290,7 @@ onBeforeUnmount(clearPress);
   position: relative;
   width: var(--card-w, 88px);
   height: var(--card-h, 120px);
-  border-radius: 8px;
-  background: var(--card-fill, var(--gm-paper, #f3eee4));
-  /* 性别色直接作为左边框，避免 ::before 色条与边框在缩放时错位 */
-  border: 1px solid var(--card-stroke, var(--gm-border, #c4b9a8));
-  border-left: 3px solid var(--card-accent, var(--gm-male-accent, #4a6a7c));
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
   /* 随疏密方案缩放；无称谓更大头像+名字，有称谓略缩以腾位 */
   --ft-s: var(--ft-content-scale, 1);
   --ft-avatar-size: calc(58px * var(--ft-s));
@@ -212,17 +305,38 @@ onBeforeUnmount(clearPress);
   --ft-body-h: calc(88px * var(--ft-s)); /* avatar + name mt + name */
   --ft-card-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ft-card-dur: 0.36s;
+  cursor: pointer;
+  overflow: visible;
+  perspective: 1100px;
+}
+.ft-card.is-tilting {
+  z-index: 6;
+}
+.ft-card-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: var(--card-fill, var(--gm-paper, #f3eee4));
+  /* 性别色直接作为左边框，避免 ::before 色条与边框在缩放时错位 */
+  border: 1px solid var(--card-stroke, var(--gm-border, #c4b9a8));
+  border-left: 3px solid var(--card-accent, var(--gm-male-accent, #4a6a7c));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
   padding-top: max(
     calc(10px * var(--ft-s)),
     calc((var(--card-h, 120px) - 2px - var(--ft-body-h)) / 2)
   );
-  cursor: pointer;
   box-shadow: var(--gm-shadow-sm, 0 1px 6px rgba(50, 42, 30, 0.07));
-  overflow: visible;
+  transform-style: preserve-3d;
+  will-change: transform;
   transition:
     box-shadow 0.15s,
     border-color 0.15s,
-    padding-top var(--ft-card-dur) var(--ft-card-ease);
+    padding-top var(--ft-card-dur) var(--ft-card-ease),
+    transform 0.12s ease-out;
 }
 .ft-card.has-kinship {
   --ft-avatar-size: calc(50px * var(--ft-s));
@@ -230,6 +344,8 @@ onBeforeUnmount(clearPress);
   --ft-avatar-glyph: calc(18px * var(--ft-s));
   --ft-name-mt: calc(5px * var(--ft-s));
   --ft-body-h: calc(74px * var(--ft-s));
+}
+.ft-card.has-kinship .ft-card-face {
   padding-top: calc(10px * var(--ft-s));
 }
 
@@ -259,13 +375,6 @@ onBeforeUnmount(clearPress);
 
 /* ── 横卡（横向树）：头像左、文字右，徽章另套定位 ── */
 .ft-card.is-landscape {
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-  gap: calc(10px * var(--ft-s));
-  padding-top: 0;
-  padding-left: calc(8px * var(--ft-s));
-  padding-right: calc(28px * var(--ft-s));
   --ft-avatar-size: calc(46px * var(--ft-s));
   --ft-name-size: calc(14px * var(--ft-s));
   --ft-avatar-glyph: calc(17px * var(--ft-s));
@@ -273,10 +382,21 @@ onBeforeUnmount(clearPress);
   --ft-name-mt: 0px;
   --ft-body-h: auto;
 }
+.ft-card.is-landscape .ft-card-face {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: calc(10px * var(--ft-s));
+  padding-top: 0;
+  padding-left: calc(8px * var(--ft-s));
+  padding-right: calc(28px * var(--ft-s));
+}
 .ft-card.is-landscape.has-kinship {
   --ft-avatar-size: calc(44px * var(--ft-s));
   --ft-name-size: calc(13px * var(--ft-s));
   --ft-avatar-glyph: calc(16px * var(--ft-s));
+}
+.ft-card.is-landscape.has-kinship .ft-card-face {
   padding-top: 0;
 }
 .ft-card.is-landscape .ft-card-body {
@@ -329,22 +449,24 @@ onBeforeUnmount(clearPress);
   bottom: calc(4px * var(--ft-s));
   height: auto;
 }
-.ft-card:hover {
+.ft-card:hover .ft-card-face {
   box-shadow: var(--gm-shadow-md, 0 3px 14px rgba(50, 42, 30, 0.11));
 }
 .ft-card.is-current {
   --ft-glow-angle: 0deg;
+  z-index: 3;
+}
+.ft-card.is-current .ft-card-face {
   border-color: var(--gm-cinnabar, #a63d32);
   border-left-color: var(--gm-cinnabar, #a63d32);
   border-left-width: 3px;
-  z-index: 3;
   box-shadow:
     0 0 0 1px rgba(166, 61, 50, 0.35),
     0 0 10px rgba(166, 61, 50, 0.22);
   animation: ft-current-halo 2.4s ease-in-out infinite;
 }
 /* 只在边框上跑一圈高光，不铺到卡片正面 */
-.ft-card.is-current::before {
+.ft-card.is-current .ft-card-face::before {
   content: "";
   position: absolute;
   inset: -3px;
@@ -373,7 +495,7 @@ onBeforeUnmount(clearPress);
   opacity: 0.72;
   filter: saturate(0.72);
 }
-.ft-card.is-selected {
+.ft-card.is-selected .ft-card-face {
   outline: 2px solid var(--gm-male, #3f5c6e);
   outline-offset: 1px;
   background: var(--gm-male-bg, #e8ece8);
@@ -599,7 +721,7 @@ onBeforeUnmount(clearPress);
 .ft-badge-deceased {
   bottom: calc(4px * var(--ft-s, 1));
   right: calc(4px * var(--ft-s, 1));
-  background: rgba(235, 230, 220, 0.95);
+  background: #ebe6dc;
   border: 1px solid #b0aaa0;
   color: #6a6560;
   font-family: "Noto Serif SC", "Songti SC", serif;
@@ -609,8 +731,94 @@ onBeforeUnmount(clearPress);
   cursor: default;
 }
 
+
+/* ── 印章风卡片 ── */
+.ft-card.card-style-seal .ft-card-face {
+  border-radius: 4px;
+  border-width: 1.5px;
+  border-left-width: 4px;
+  box-shadow:
+    0 1px 0 rgba(50, 42, 30, 0.04),
+    0 2px 10px rgba(50, 42, 30, 0.1);
+}
+.ft-card.card-style-seal:hover .ft-card-face {
+  box-shadow:
+    0 2px 0 rgba(50, 42, 30, 0.05),
+    0 6px 18px rgba(50, 42, 30, 0.14);
+}
+.ft-card.card-style-seal {
+  --ft-seal-size: calc(18px * var(--ft-s));
+  --ft-seal-font: calc(11px * var(--ft-s));
+}
+.ft-card.card-style-seal .ft-seal {
+  border-width: 1.5px;
+  border-radius: 1px;
+  background: rgba(166, 61, 50, 0.14);
+}
+.ft-card.card-style-seal .ft-badge-deceased {
+  border-width: 1.5px;
+  border-radius: 1px;
+  font-weight: 700;
+}
+.ft-card.card-style-seal.is-current .ft-card-face::before {
+  border-radius: 7px;
+}
+.ft-card.card-style-seal .ft-avatar {
+  border-radius: 6px;
+  border-color: rgba(90, 80, 60, 0.2);
+}
+.ft-card.card-style-seal .ft-avatar-text {
+  /* 印章名册：首字用隶书，略放大 */
+  font-family: "Libian SC", "STLibian", "LiSu", "STLiti", "Noto Serif SC", serif;
+  font-weight: 600;
+  font-size: calc(var(--ft-avatar-glyph) * 1.55);
+}
+.ft-card.card-style-seal .ft-card-name {
+  letter-spacing: 0.06em;
+}
+
+/* ── 丹青笺：性别色块更明确 ── */
+.ft-card.card-style-danqing .ft-card-face {
+  border-radius: 6px;
+  border-left-width: 5px;
+  box-shadow:
+    0 1px 0 rgba(50, 42, 30, 0.04),
+    0 2px 8px rgba(50, 42, 30, 0.08);
+}
+.ft-card.card-style-danqing.male .ft-card-face {
+  background: #e6ece9;
+  border-color: #a8b4b0;
+}
+.ft-card.card-style-danqing.female .ft-card-face {
+  background: #f0e6e2;
+  border-color: #c4b0ac;
+}
+.ft-card.card-style-danqing:hover .ft-card-face {
+  box-shadow: 0 4px 14px rgba(50, 42, 30, 0.12);
+}
+.ft-card.card-style-danqing .ft-avatar {
+  border-radius: 8px;
+}
+.ft-card.card-style-danqing.male .ft-avatar {
+  background: #c5d2ce;
+}
+.ft-card.card-style-danqing.female .ft-avatar {
+  background: #dbc8c4;
+}
+.ft-card.card-style-danqing .ft-avatar-text {
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-weight: 700;
+}
+.ft-card.card-style-danqing .ft-card-name {
+  letter-spacing: 0.08em;
+  font-weight: 700;
+}
+.ft-card.card-style-danqing.is-current .ft-card-face::before {
+  border-radius: 9px;
+}
+
 /* ── 路径节点高亮（赭石） ── */
-.ft-card.is-path-node {
+.ft-card.is-path-node .ft-card-face {
   box-shadow:
     0 0 0 2px var(--gm-path, #9a6b3f),
     0 3px 12px var(--gm-path-soft, rgba(154, 107, 63, 0.2));
@@ -646,9 +854,13 @@ onBeforeUnmount(clearPress);
 
 @media (prefers-reduced-motion: reduce) {
   .ft-card {
+    will-change: auto;
     transition:
       box-shadow 0.15s,
       border-color 0.15s;
+  }
+  .ft-card.is-tilting {
+    z-index: auto;
   }
   .ft-avatar,
   .ft-avatar-text,
@@ -658,13 +870,13 @@ onBeforeUnmount(clearPress);
   .ft-card-kinship {
     animation: none;
   }
-  .ft-card.is-current {
+  .ft-card.is-current .ft-card-face {
     animation: none;
     box-shadow:
       0 0 0 2px rgba(166, 61, 50, 0.5),
       0 0 12px rgba(166, 61, 50, 0.28);
   }
-  .ft-card.is-current::before {
+  .ft-card.is-current .ft-card-face::before {
     animation: none;
     background: rgba(166, 61, 50, 0.7);
   }

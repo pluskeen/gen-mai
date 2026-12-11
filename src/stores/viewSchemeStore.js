@@ -7,7 +7,7 @@ import {
 } from "../config/viewSchemes";
 
 /**
- * 视图样式方案（布局 + 线条 + 疏密 + 着色 + chrome）。
+ * 视图样式方案（布局 + 线条 + 疏密 + 着色 + chrome + 卡片样式）。
  * 唯一真相源；不再双写 layout/edge store。
  */
 export const useViewSchemeStore = defineStore(
