@@ -96,7 +96,7 @@ function spouseLeafAtom(memberGender, sp, stepInfo) {
     }
     return memberGender === 'male' ? ExtAtom.STEP_W : ExtAtom.STEP_H
   }
-  if (sp.isPartner) return null
+  if (sp.isPartner) return ExtAtom.PARTNER
   if (sp.isDivorced) {
     return memberGender === 'male' ? ExtAtom.EX_W : ExtAtom.EX_H
   }
@@ -180,8 +180,9 @@ function bloodBFS(startId, baseId, prefixAtoms, indexes, skipStartSpouses = fals
           : null
         const stepMeta = stepLeafMeta(stepRaw)
 
-        if (sp.isPartner && !stepMeta) continue
-
+        // 非婚伴侣：直系父母/祖辈已有 classifyStep 特判，其余（旁系亲属的伴侣）
+        // 落到下面的通用分支，原子取 `partner`（词库有「伴侣」），
+        // 不再整体跳过，否则「张三的伴侣刘倩」这类在 pathMap 里根本没有条目。
         const leafAtom = spouseLeafAtom(member.gender, sp, stepMeta)
         if (!leafAtom) continue
 
