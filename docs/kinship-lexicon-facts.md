@@ -38,7 +38,9 @@ key 构成（三类互斥，相加等于总数）：
 | `src/data/kinship-lexicon-north.json` | 14 | 0 |
 | `src/data/kinship-lexicon-guangdong.json` | 72 | 0 |
 
-覆盖率基线（生成器删除前最后一次运行，`docs/kinship-lexicon-report.md`）：按 `config.js` 深度参数枚举可达 code 17,352 条，历次三路取词并集 12,927（74.5%）。该报告是历史快照，不再自动更新；当前词库已手维补齐多轮，实际覆盖高于该数。
+覆盖率基线的历史记录（生成器删除前最后一次运行，见 `docs/kinship-lexicon-report.md`）：按 `config.js` 深度参数枚举可达 code 17,352 条，三路取词并集 12,927（74.5%）。
+
+> **该数字不是词库覆盖率，勿引用。** 那三路取词的主路是查 `relationship.js` 素材（`DATA.get(code)`），只有「文本兜底」一列与本项目无关；且枚举空间只含核心原子，不含扩展原子、`&o/&l` 与 `partner` 叶。统计口径已随 `scripts/kinship-coverage.mjs` 一并删除。要看「当前真实语料里哪些 code 查不到」，用 §9 的 `calcAllTitles` + `lookupTitles` 现测口径。
 
 ---
 
@@ -612,7 +614,7 @@ calcTitle(me→gfa)  code 无（不可达）
 | 同步 / store | `src/services/syncService.js`、`src/composables/useCloudSync.js`、`src/stores/treeStore.js` |
 | 本地迁移 | `src/services/storageSchema.js` v5：删 `kinshipMode`、补 `titleAliases`、清空旧历史 |
 
-运行时已无 `relationship.js` import（仅 `scripts/kinship-coverage.mjs` 作 oracle 使用，包在 `devDependencies`）。
+运行时已无 `relationship.js` import；仓库内**没有任何脚本**再引用它，该依赖仅列在 `devDependencies` 备查，可直接删除而不影响任何命令。
 
 ---
 
@@ -685,10 +687,11 @@ f,f,f          → ["曾祖父","曾祖","外曾外毑父","太公","太爷","�
 - 五轴往返：按 view → chain → mod → leaf → rank 分解后重建，与 key 逐条比对。
 - 压缩对比：`brotliCompressSync(buf, { params: { BROTLI_PARAM_QUALITY: 11 } }).length`；扁平形态直接 `JSON.stringify(全表)`，五轴形态固定为 `{ chain: { "view|mod|leaf": { rank|"0": titles } } }`，两种形态必须用同一序列化，否则差异来自键排序而非结构。
 - 查词行为：`import { lookupTitles } from './src/utils/kinship/lookup.js'`，用 `npx vite-node` 运行（ESM + JSON import）。
-- 可达空间枚举：`npm run check:kinship-coverage`（`scripts/kinship-coverage.mjs`）。
 - 真实需求盘点：`buildSampleData(4, size, { seed, includeFolk: true })` + `calcAllTitles(baseId, members, rels, {})`，过滤 `relationCode`；判空必须走 `lookupTitles`（词库直查会把 `[""]` 当命中）。
 - 性能对比：预编译 `RegExp` 全表 `test()` 对比 `L[canon(code)]` 单次取值；测最坏情况时用必然无命中的 code（如 `w,f,ob,s&l,ex_w`），否则提前 return 会低估成本。
 - 上游素材统计：先调一次 `relationship({text:'爸爸',sex:1})` 触发惰性加载，再读 `relationship.data`（是 `Map`，需用 `.keys()` / `.get()`）。
+
+> **已删除的脚本**：`scripts/kinship-coverage.mjs`（`npm run check:kinship-coverage`）曾用来统计「可达 code 空间」与外部素材覆盖率，已于 2026-12-13 移除。它查的是 `relationship.data` 而非本项目词库，且枚举只用核心原子（不含扩展原子、`&o/&l`、`partner` 叶），因此输出既不反映词库现状，也对不上 `lookupTitles` 的三级规范化口径——继续保留会误导。结构层面的体检改由 `npm run kinship:lint` 承担；「真实需求里哪些 code 查不到」用上面的 `calcAllTitles` + `lookupTitles` 口径现测（见 §9）。
 
 ---
 

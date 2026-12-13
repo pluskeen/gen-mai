@@ -13,7 +13,6 @@
     "kinship:lint": "node scripts/kinship-lexicon-lint.mjs",
     "kinship:format": "node scripts/kinship-lexicon-format.mjs",
     "kinship:format:check": "node scripts/kinship-lexicon-format.mjs --check",
-    "check:kinship-coverage": "node scripts/kinship-coverage.mjs",
     "build:kinship-dialects": "node scripts/build-kinship-dialect-lexicons.mjs",
     "deploy": "npm run build && npx wrangler pages deploy dist --project-name=gen-mai"
   },

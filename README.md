@@ -74,7 +74,8 @@ npm run dev
 | `npm run build` | 生产构建 |
 | `npm run test:watch` | 监听模式运行测试 |
 | `npm run test:kinship` | 运行称呼回归脚本 |
-| `npm run check:kinship-coverage` | 体检词库覆盖率（不写文件） |
+| `npm run kinship:lint` | 词库结构体检（原子、排行、孪生、代数塌缩） |
+| `npm run kinship:format` | 规范化词库形态（一键一行，幂等） |
 
 ## 关系称呼说明
 
