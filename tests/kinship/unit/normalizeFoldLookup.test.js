@@ -38,6 +38,22 @@ describe('fold', () => {
     }
   })
 
+  it('链尾的 partner/step/ex 不影响前面的 adopt_* 折价', () => {
+    // 「我-养父-养父的爸爸」就是「父亲的父亲」= 祖父；
+    // 养只修饰紧邻那一层，中文里没有「养祖父」这种东西。
+    expect(tryFoldExtAtoms('adopt_f,f,step_w')).toEqual({ code: 'f,f,step_w', folded: true })
+    expect(tryFoldExtAtoms('adopt_f,ex_step_w')).toEqual({ code: 'f,ex_step_w', folded: true })
+    expect(tryFoldExtAtoms('adopt_m,ob,partner')).toEqual({ code: 'm,ob,partner', folded: true })
+    expect(tryFoldExtAtoms('adopt_f,lb,partner')).toEqual({ code: 'f,lb,partner', folded: true })
+  })
+
+  it('单原子不折价，收养关系必须保留', () => {
+    // 折成 f 会把「养父」变成「父亲」，收养关系就丢了。
+    // 返回 null / folded:false 都表示「不折」，由手写词条命中。
+    expect(tryFoldExtAtoms('adopt_f')?.folded ?? false).toBe(false)
+    expect(tryFoldExtAtoms('adopt_s')?.folded ?? false).toBe(false)
+  })
+
   it('护栏剔除自己', () => {
     expect(applyFoldGuards(['自己'])).toEqual({ titles: [], ok: false })
     expect(applyFoldGuards(['哥哥', '自己']).ok).toBe(true)
@@ -109,6 +125,12 @@ describe('lookupTitles', () => {
     initLexicon({ ex_step_w: ['前继妻'], 'f,step_w': ['继母'] })
     expect(lookupTitles('ex_step_w').standardTitles).toEqual(['前继妻'])
     expect(lookupTitles('ex_step_w').beyondLexicon).toBe(false)
+  })
+
+  it('养亲 + 继亲/伴侣叶可折出称谓', () => {
+    initLexicon({ 'f,f,step_w': ['继祖母'], 'f,ex_step_w': ['前继母'] })
+    expect(lookupTitles('adopt_f,f,step_w').standardTitles).toEqual(['继祖母'])
+    expect(lookupTitles('adopt_f,ex_step_w').standardTitles).toEqual(['前继母'])
   })
 })
 
