@@ -84,7 +84,7 @@ export function calcTitle(baseId, targetId, context, titleAliases = {}) {
 
   const internalPath = pathMap.get(targetId);
   if (!internalPath) {
-    return buildEmptyUIResult(targetMember, "不可达（无血亲路径）");
+    return buildEmptyUIResult(targetMember, "关系路径走不通（图中找不到连到本人的血缘或婚姻链）");
   }
 
   // 基准人的主要存续配偶生日（用于姻亲年龄收窄）
@@ -244,7 +244,9 @@ function _finalize(
   result.relationCode = relationCode ?? null;
   result.rank = rank ?? null;
   if (!displayTitle && relationCode) {
-    result.unreachableReason = "关系路径超出称呼库支持范围";
+    // 关系算得出来，只是这个词库里没有对应的通行叫法。
+    // 这与「路径走不通」是两回事，文案必须区分，否则会被当成系统故障。
+    result.unreachableReason = "这类关系没有通行的称呼";
   }
   return result;
 }

@@ -120,7 +120,7 @@ describe('pathTypeLabel', () => {
   it('已知类型给中文，未知原样返回，空值给占位符', () => {
     expect(pathTypeLabel('sibling')).toBe('兄弟姐妹')
     expect(pathTypeLabel('in-law')).toBe('姻亲')
-    expect(pathTypeLabel('unresolved')).toBe('未连通')
+    expect(pathTypeLabel('unresolved')).toBe('无路径')
     expect(pathTypeLabel('weird-type')).toBe('weird-type')
     expect(pathTypeLabel(null)).toBe('—')
   })

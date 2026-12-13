@@ -108,12 +108,13 @@
         :standard-titles="aliasTarget?.standardTitles ?? []"
       />
 
-      <!-- 不可达成员 -->
-      <template v-if="unreachableFiltered.length">
-        <div class="kr-section-label kr-section-label--warn" style="margin-top:16px">
-          未连通（{{ unreachable.length }}）
+      <!-- 无通行叫法 -->
+      <template v-if="noTitleFiltered.length">
+        <div class="kr-section-label" style="margin-top:16px">
+          无通行叫法（{{ noTitle.length }}）
         </div>
-        <el-table :data="unreachableFiltered" size="small" style="width:100%" max-height="200">
+        <div class="kr-hint">关系算得出来，但这类亲属没有约定俗成的称谓，可自行起别名。</div>
+        <el-table :data="noTitleFiltered" size="small" style="width:100%" max-height="200">
           <el-table-column label="姓名" prop="name" width="80" />
           <el-table-column label="性别" width="60" align="center">
             <template #default="{ row }">
@@ -131,9 +132,31 @@
               <span v-else class="kr-path">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="原因" prop="unreachableReason" min-width="180">
+        </el-table>
+      </template>
+
+      <!-- 路径走不通 -->
+      <template v-if="noPathFiltered.length">
+        <div class="kr-section-label kr-section-label--warn" style="margin-top:16px">
+          路径走不通（{{ noPath.length }}）
+        </div>
+        <div class="kr-hint">图里找不到连到本人的亲属链，通常是缺了中间一代或关系未录入。</div>
+        <el-table :data="noPathFiltered" size="small" style="width:100%" max-height="200">
+          <el-table-column label="姓名" prop="name" width="80" />
+          <el-table-column label="性别" width="60" align="center">
             <template #default="{ row }">
-              <span class="kr-path">{{ row.unreachableReason ?? '—' }}</span>
+              <el-tag size="small" :type="row.gender === Gender.MALE ? 'primary' : 'danger'">
+                {{ row.gender === Gender.MALE ? '男' : '女' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="出生日期" min-width="120">
+            <template #default="{ row }">
+              <div v-if="row.birthDate || row.birthDateLunar" class="kr-birth">
+                <div>{{ row.birthDate || '—' }}</div>
+                <div class="kr-path">{{ lunarLine(row) }}</div>
+              </div>
+              <span v-else class="kr-path">—</span>
             </template>
           </el-table-column>
         </el-table>
@@ -231,12 +254,27 @@ function openDerivation(row) {
   derivationVisible.value = true
 }
 
-const unreachable = computed(() =>
+// 无法给出称呼的成员分两种性质，混在一起会让人以为都是系统故障：
+// - 路径走不通：图里连不到本人（关系本身不成立）
+// - 无通行叫法：关系算得出来，但语言里没有对应称谓（如养父的弟媳的伴侣）
+const NO_PATH_HINT = '关系路径走不通'
+const noPath = computed(() =>
   treeStore.members
     .filter(m => m.id !== currentMember.value?.id && allTitles.value.get(m.id)?.title == null)
+    .filter(m => (allTitles.value.get(m.id)?.unreachableReason ?? '').includes(NO_PATH_HINT))
     .map(m => ({
       ...m,
       unreachableReason: allTitles.value.get(m.id)?.unreachableReason ?? null,
+    }))
+)
+
+const noTitle = computed(() =>
+  treeStore.members
+    .filter(m => m.id !== currentMember.value?.id && allTitles.value.get(m.id)?.title == null)
+    .filter(m => !(allTitles.value.get(m.id)?.unreachableReason ?? '').includes(NO_PATH_HINT))
+    .map(m => ({
+      ...m,
+      unreachableReason: allTitles.value.get(m.id)?.unreachableReason ?? '这类关系没有通行的称呼',
     }))
 )
 
@@ -245,9 +283,14 @@ const reachableFiltered = computed(() => {
   return q ? reachable.value.filter(r => r.name?.includes(q)) : reachable.value
 })
 
-const unreachableFiltered = computed(() => {
+const noTitleFiltered = computed(() => {
   const q = searchText.value.trim()
-  return q ? unreachable.value.filter(r => r.name?.includes(q)) : unreachable.value
+  return q ? noTitle.value.filter(r => r.name?.includes(q)) : noTitle.value
+})
+
+const noPathFiltered = computed(() => {
+  const q = searchText.value.trim()
+  return q ? noPath.value.filter(r => r.name?.includes(q)) : noPath.value
 })
 </script>
 
@@ -277,6 +320,13 @@ const unreachableFiltered = computed(() => {
 }
 .kr-section-label--warn {
   color: var(--el-color-warning);
+}
+.kr-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-text-color-placeholder);
+  margin-bottom: 6px;
+  padding-left: 2px;
 }
 .kr-title-cell {
   font-weight: 600;

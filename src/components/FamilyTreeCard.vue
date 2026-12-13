@@ -274,7 +274,8 @@ function onClick(e) {
 function kinshipHint(entry) {
   if (entry?.unreachableReason) return entry.unreachableReason;
   if (entry?.formSummary && entry.formSummary !== "无") return entry.formSummary;
-  return "暂无可用称呼（可能无关系路径、缺生日或超出词库）";
+  // 走到这里说明关系算得出来、但显示称谓为空（常见于排行或长幼无从判断）。
+  return "暂无叫法";
 }
 
 onBeforeUnmount(() => {

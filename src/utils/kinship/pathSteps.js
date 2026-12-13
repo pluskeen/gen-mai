@@ -187,7 +187,7 @@ const PATH_TYPE_LABEL = Object.freeze({
   'peer-of-anchor': '长辈的同辈',
   'descendant-of-anchor': '长辈的后代',
   'co-spouse': '同夫',
-  unresolved: '未连通',
+  unresolved: '无路径',
 })
 
 export function pathTypeLabel(pathType) {
