@@ -87,6 +87,11 @@ npm run dev
 - 词库维护有工具兜底：`npm run kinship:format` 保证「一键一行」形态，`npm run kinship:lint` 校验原子语法、排行完整性、孪生与代数塌缩
 - `relationship.js` 仅作开发期素材（`devDependencies`），可删可改，不构成约束：见 [`docs/kinship-lexicon-facts.md`](docs/kinship-lexicon-facts.md)
 
+## 规划文档
+
+- 产品路线：[`docs/product-roadmap.md`](docs/product-roadmap.md)
+- 协作 MVP 实现说明书（规划中，代码未开工）：[`docs/collaboration-mvp.md`](docs/collaboration-mvp.md)
+
 ## 交流群
 
 如有问题或建议，欢迎加入 QQ 交流群（群号：[603951306](https://qm.qq.com/q/85rxKjZStW)）：

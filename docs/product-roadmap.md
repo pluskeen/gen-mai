@@ -17,7 +17,8 @@
 ### P0 — 更值得做（贴合差异化）
 
 1. **协作 MVP**  
-   邀请 `editor` / `viewer`，树级乐观锁冲突。详见 [`collaboration-mvp.md`](./collaboration-mvp.md)。
+   邀请 `editor` / `viewer`，树级乐观锁冲突。  
+   **实现说明书（已细化、代码未开工）：** [`collaboration-mvp.md`](./collaboration-mvp.md)。
 
 2. **轻量世系导出**  
    不必上全套欧苏排版；先做适合打印/祠堂展示的垂丝或按世代分页 PNG·PDF。补「能拿出去」的心智，保持产品轻量。

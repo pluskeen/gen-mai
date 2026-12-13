@@ -86,7 +86,7 @@
         <el-table-column label="推导" width="62" align="center" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openDerivation(row)">
-              推导
+              查看
             </el-button>
           </template>
         </el-table-column>
