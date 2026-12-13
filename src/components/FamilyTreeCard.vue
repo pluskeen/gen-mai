@@ -7,7 +7,6 @@
       `card-style-${cardStyle}`,
       {
         'is-current': card.isCurrent,
-        'is-deceased': card.isDeceased,
         'is-selected': selectMode && selected,
         'is-path-node': isPathNode,
         'has-kinship': showKinship,
@@ -491,10 +490,6 @@ onBeforeUnmount(() => {
   z-index: 4;
   animation: ft-current-spin 2.2s linear infinite;
 }
-.ft-card.is-deceased {
-  opacity: 0.72;
-  filter: saturate(0.72);
-}
 .ft-card.is-selected .ft-card-face {
   outline: 2px solid var(--gm-male, #3f5c6e);
   outline-offset: 1px;
@@ -813,8 +808,24 @@ onBeforeUnmount(() => {
   letter-spacing: 0.08em;
   font-weight: 700;
 }
+/* 本人：去掉跑马光晕，改朱砂描边，保留性别底色 */
+.ft-card.card-style-danqing.is-current .ft-card-face {
+  border-color: var(--gm-cinnabar, #a63d32);
+  border-left-color: var(--gm-cinnabar, #a63d32);
+  border-left-width: 5px;
+  box-shadow:
+    0 0 0 1.5px rgba(166, 61, 50, 0.55),
+    0 2px 10px rgba(166, 61, 50, 0.14);
+  animation: none;
+}
 .ft-card.card-style-danqing.is-current .ft-card-face::before {
-  border-radius: 9px;
+  display: none;
+}
+.ft-card.card-style-danqing.male.is-current .ft-card-face {
+  background: #e6ece9;
+}
+.ft-card.card-style-danqing.female.is-current .ft-card-face {
+  background: #f0e6e2;
 }
 
 /* ── 路径节点高亮（赭石） ── */

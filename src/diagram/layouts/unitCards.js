@@ -21,20 +21,6 @@ const COLOR = {
     avatar: "#d8c6c4",
     name: "#4a3034",
   },
-  male_deceased: {
-    fill: "#ebe6dc",
-    stroke: "#b0aaa0",
-    accent: "#6a7e8a",
-    avatar: "#b8c2c6",
-    name: "#556068",
-  },
-  female_deceased: {
-    fill: "#ebe6dc",
-    stroke: "#b0aaa0",
-    accent: "#8a6e72",
-    avatar: "#cbbab8",
-    name: "#6a5558",
-  },
   ex: {
     fill: "#f0ece4",
     stroke: "#b0aaa0",
@@ -66,15 +52,12 @@ function makeCard(member, cardIndex, currentMemberId, entry, marriageNum, totalM
   const isCurrent = member.id === currentMemberId;
   const isEx = relType === RelationType.DIVORCED;
   const isPartner = relType === RelationType.PARTNER;
-  const scheme = isDeceased
-    ? member.gender === Gender.MALE
-      ? COLOR.male_deceased
-      : COLOR.female_deceased
-    : isEx
-      ? COLOR.ex
-      : member.gender === Gender.MALE
-        ? COLOR.male
-        : COLOR.female;
+  // 已故仅多「故」角标，卡片色与在世相同
+  const scheme = isEx
+    ? COLOR.ex
+    : member.gender === Gender.MALE
+      ? COLOR.male
+      : COLOR.female;
 
   return {
     id: member.id,
