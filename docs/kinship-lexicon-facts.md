@@ -38,9 +38,9 @@ key 构成（三类互斥，相加等于总数）：
 | `src/data/kinship-lexicon-north.json` | 14 | 0 |
 | `src/data/kinship-lexicon-guangdong.json` | 72 | 0 |
 
-覆盖率基线的历史记录（生成器删除前最后一次运行，见 `docs/kinship-lexicon-report.md`）：按 `config.js` 深度参数枚举可达 code 17,352 条，三路取词并集 12,927（74.5%）。
+历史口径备忘（已随报告一并删除）：按 `config.js` 深度参数枚举可达 code 17,352 条，三路取词并集 12,927（74.5%）。
 
-> **该数字不是词库覆盖率，勿引用。** 那三路取词的主路是查 `relationship.js` 素材（`DATA.get(code)`），只有「文本兜底」一列与本项目无关；且枚举空间只含核心原子，不含扩展原子、`&o/&l` 与 `partner` 叶。统计口径已随 `scripts/kinship-coverage.mjs` 一并删除。要看「当前真实语料里哪些 code 查不到」，用 §9 的 `calcAllTitles` + `lookupTitles` 现测口径。
+> **该数字不是词库覆盖率，勿引用。** 那三路取词的主路是查 `relationship.js` 素材（`DATA.get(code)`），只有「文本兜底」一列与本项目无关；且枚举空间只含核心原子，不含扩展原子、`&o/&l` 与 `partner` 叶。统计口径已随 `scripts/kinship-coverage.mjs` 与 `docs/kinship-lexicon-report.md` 一并删除。要看「当前真实语料里哪些 code 查不到」，用 §9 的 `calcAllTitles` + `lookupTitles` 现测口径。
 
 ---
 
