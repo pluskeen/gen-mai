@@ -29,8 +29,12 @@
       </el-form-item>
     </el-form>
 
-    <!-- Turnstile 人机校验（找回密码不需要） -->
-    <div v-if="activeTab !== 'forgot'" ref="turnstileContainer" class="turnstile-wrap"></div>
+    <!-- Turnstile 人机校验（找回密码不需要；未配置 Site Key 时整体隐藏） -->
+    <div
+      v-if="activeTab !== 'forgot' && turnstileEnabled"
+      ref="turnstileContainer"
+      class="turnstile-wrap"
+    ></div>
 
     <div v-if="formError" class="form-error">{{ formError }}</div>
     <div v-if="formSuccess" class="form-success">{{ formSuccess }}</div>
@@ -88,6 +92,7 @@ function isInviteRoute() {
 }
 const {
   turnstileContainer,
+  enabled: turnstileEnabled,
   mount: mountTurnstile,
   reset: resetTurnstile,
   remove: removeTurnstile,

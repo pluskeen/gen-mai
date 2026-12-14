@@ -1,8 +1,9 @@
 /**
- * 内置预设头像：读 public/avatars/presets/manifest.json。
+ * 内置预设头像：清单在 src/data/avatar-presets-manifest.json（作为数据被 JS 引入，
+ * 不能放在 public/ 下，否则构建/热更新会告警），图片仍由 public/avatars/presets/ 提供。
  * 成员 avatar 字段直接存 src 路径（与现有 URL 字段兼容）。
  */
-import manifest from '../../public/avatars/presets/manifest.json'
+import manifest from '../data/avatar-presets-manifest.json'
 import { Gender } from '../config/relationTypes'
 
 export const AVATAR_STYLES = Object.freeze([

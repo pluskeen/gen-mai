@@ -45,6 +45,8 @@ cp .env.example .env
 
 按 [Supabase 配置说明](#supabase-配置说明) 填入 `VITE_SUPABASE_URL`、`VITE_SUPABASE_PUBLISHABLE_KEY`、`VITE_TURNSTILE_SITE_KEY`。`.env` 已加入 `.gitignore`，不会提交到版本库。
 
+> 本地自测可把 `VITE_TURNSTILE_SITE_KEY` 留空：前端会隐藏人机校验并跳过 `verify-turnstile` 调用（登录/注册仍走 Supabase 原生接口）。上线前务必补上，否则等于没有防刷。
+
 **4. 运行开发服务器**
 
 ```bash
