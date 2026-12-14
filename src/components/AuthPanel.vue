@@ -25,10 +25,10 @@
         class="sync-btn"
         :disabled="authStore.syncStatus === 'syncing'"
         @click="$emit('sync')"
-        title="上传到云端"
+        title="同步到云端"
       >
         <el-icon :size="14" :class="{ spinning: authStore.syncStatus === 'syncing' }">
-          <Upload />
+          <RefreshRight />
         </el-icon>
       </button>
     </div>
@@ -40,7 +40,7 @@
 </template>
 
 <script setup>
-import { Upload } from '@element-plus/icons-vue'
+import { RefreshRight } from '@element-plus/icons-vue'
 import { computed, ref } from 'vue'
 import { useAuthStore } from '../stores/authStore'
 import AccountSettingsDialog from './dialogs/AccountSettingsDialog.vue'

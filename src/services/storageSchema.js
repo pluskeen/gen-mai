@@ -6,7 +6,7 @@
 
 export const STORAGE_SCHEMA_KEY = "gm_storage_schema_version";
 /** 当前 schema 版本号 */
-export const STORAGE_SCHEMA_VERSION = 5;
+export const STORAGE_SCHEMA_VERSION = 6;
 
 /** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 */
 const TREE_DATA_PREFIXES = ["zu_pu_tree_", "zu_pu_history_", "zu_pu_cloud_ts_"];
@@ -82,6 +82,29 @@ function migrateToV5() {
 }
 
 /**
+ * v6：族谱增加 ownerUserId（归属账号）。
+ *
+ * 老数据没有归属信息，无法判断某棵树究竟属于哪个账号：
+ * 直接判成「草稿」最安全——登录时会集中询问一次「加入当前账号还是从本机删除」，
+ * 而不是静默当成当前账号的去推送（那会把别的账号的树推成自己的，或撞 42501）。
+ * Pinia 的 persist 以 'tree-list' 为 key，改写其中的 trees。
+ */
+function migrateToV6() {
+  const raw = localStorage.getItem("tree-list");
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed?.trees)) return;
+    for (const t of parsed.trees) {
+      if (!("ownerUserId" in t)) t.ownerUserId = null;
+    }
+    localStorage.setItem("tree-list", JSON.stringify(parsed));
+  } catch {
+    localStorage.removeItem("tree-list");
+  }
+}
+
+/**
  * 将本地存储迁移到最新 schema。可重复调用，已是最新则立即返回。
  */
 export function ensureStorageSchema() {
@@ -92,6 +115,7 @@ export function ensureStorageSchema() {
   if (current < 3) migrateToV3();
   if (current < 4) migrateToV4();
   if (current < 5) migrateToV5();
+  if (current < 6) migrateToV6();
 
   localStorage.setItem(STORAGE_SCHEMA_KEY, String(STORAGE_SCHEMA_VERSION));
 }

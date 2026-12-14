@@ -4,8 +4,14 @@ import { normalizeMarriagePolicy } from '../config/relationTypes'
 
 export const useTreeListStore = defineStore('tree-list', () => {
   // 族谱元数据列表（不含成员数据，数据分开存在 localStorage）
-  // [{ id, name, createdAt, dateCalendar?, marriagePolicy?, myRole?: 'owner'|'editor' }]
-  // myRole 缺省视为 owner（兼容旧 persist）；协作只有「可编辑」一种角色
+  // [{ id, name, createdAt, dateCalendar?, marriagePolicy?, myRole?, ownerUserId? }]
+  //
+  // myRole：缺省视为 owner（兼容旧 persist）；协作只有「可编辑」一种角色。
+  //
+  // ownerUserId：这棵树归属哪个账号。
+  //   - 字符串 = 已属于该账号（登录状态下创建，或从云端拉回）
+  //   - null   = 草稿：未登录时创建、从未上传，不属于任何账号
+  // 这个字段是「登录时怎么处置本地树」的唯一判据，不再依赖「云端有没有」去猜。
   const trees       = ref([])
   const activeTreeId = ref(null)
 
@@ -33,8 +39,11 @@ export const useTreeListStore = defineStore('tree-list', () => {
 
   /**
    * 新建族谱，返回新树 id
+   * @param {string} name
+   * @param {{ dateCalendar?: 'solar'|'lunar', marriagePolicy?: string, ownerUserId?: string|null }} options
+   *   ownerUserId 传入当前登录账号则为「已归属」，省略/null 则为「草稿」（不属于任何账号）。
    */
-  function createTree(name = '新建族谱', { dateCalendar = 'solar', marriagePolicy } = {}) {
+  function createTree(name = '新建族谱', { dateCalendar = 'solar', marriagePolicy, ownerUserId = null } = {}) {
     const id = _genId()
     trees.value.push({
       id,
@@ -43,8 +52,20 @@ export const useTreeListStore = defineStore('tree-list', () => {
       dateCalendar: dateCalendar === 'lunar' ? 'lunar' : 'solar',
       marriagePolicy: normalizeMarriagePolicy(marriagePolicy),
       myRole: 'owner',
+      ownerUserId,
     })
     return id
+  }
+
+  /** 是否为草稿树（未登录创建、从未归属任何账号） */
+  function isDraft(tree) {
+    return !tree?.ownerUserId
+  }
+
+  /** 把草稿树认领到某个账号 */
+  function claimTree(id, userId) {
+    const t = trees.value.find(x => x.id === id)
+    if (t && userId) t.ownerUserId = userId
   }
 
   /**
@@ -111,10 +132,12 @@ export const useTreeListStore = defineStore('tree-list', () => {
   /**
    * 若 id 不存在则添加（用于合并云端族谱列表）；已存在时仅可选更新 myRole
    */
-  function addTreeIfAbsent(id, name, createdAt, { dateCalendar = 'solar', marriagePolicy, myRole } = {}) {
+  function addTreeIfAbsent(id, name, createdAt, { dateCalendar = 'solar', marriagePolicy, myRole, ownerUserId = null } = {}) {
     const existing = trees.value.find(t => t.id === id)
     if (existing) {
       if (myRole) existing.myRole = myRole
+      // 云端已有的树必然归属某个账号（自己或他人），补上归属
+      if (ownerUserId) existing.ownerUserId = ownerUserId
       return
     }
     trees.value.push({
@@ -124,6 +147,7 @@ export const useTreeListStore = defineStore('tree-list', () => {
       dateCalendar: dateCalendar === 'lunar' ? 'lunar' : 'solar',
       marriagePolicy: normalizeMarriagePolicy(marriagePolicy),
       ...(myRole ? { myRole } : {}),
+      ownerUserId,
     })
   }
 
@@ -156,6 +180,8 @@ export const useTreeListStore = defineStore('tree-list', () => {
     switchTree,
     addTreeIfAbsent,
     setTreeRole,
+    isDraft,
+    claimTree,
     resetAll,
   }
 }, { persist: true })

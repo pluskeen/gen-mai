@@ -1,5 +1,5 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { watch } from 'vue'
+import { getCurrentScope, onScopeDispose, watch } from 'vue'
 import { normalizeMarriagePolicy } from '../config/relationTypes'
 import { backupBeforeOverwrite, isHistoryPaused, localDataSummary, pushSnapshot } from '../services/historyService'
 import { evaluateShrink, SHRINK_MIN_LOST, SHRINK_RATIO } from '../services/syncGuard'
@@ -102,6 +102,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
     // 云端有：已存在更新角色；本地无则加入并 pull
     for (const ct of cloudTrees) {
       const myRole = ct.my_role || 'owner'
+      // 云端存在的树一定归属某账号：owner 时归当前账号，协作树时归云端 owner
+      const ownerUserId = myRole === 'owner' ? authStore.userId : (ct.owner_user_id ?? null)
       const existed = treeListStore.trees.some(t => t.id === ct.id)
       if (existed) {
         treeListStore.setTreeRole(ct.id, myRole)
@@ -110,6 +112,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
           dateCalendar: ct.date_calendar === 'lunar' ? 'lunar' : 'solar',
           marriagePolicy: ct.marriage_policy,
           myRole,
+          ownerUserId,
         })
         try {
           const data = await pullTree(ct.id)
@@ -119,6 +122,13 @@ export function useCloudSync({ onTreeChanged } = {}) {
           console.warn('[mergeCloud] pull cloud-only tree', ct.id, e)
         }
       }
+    }
+
+    // 合并后有树但当前没有激活项（清过本地数据 / 换设备 / 被移除后仅剩协作树），
+    // 切到第一棵，否则界面会停在空状态，明明云端有树却看不到。
+    if (!treeListStore.activeTreeId && treeListStore.trees.length > 0) {
+      treeListStore.switchTree(treeListStore.trees[0].id)
+      activeNeedsReload = true
     }
 
     return { activeNeedsReload }
@@ -132,10 +142,6 @@ export function useCloudSync({ onTreeChanged } = {}) {
     if (activeNeedsReload && treeListStore.activeTreeId) {
       treeStore.loadTree(treeListStore.activeTreeId)
       onTreeChanged?.()
-    }
-    // 若合并后有树但当前无激活，切到第一棵
-    if (!treeListStore.activeTreeId && treeListStore.trees.length > 0) {
-      treeListStore.switchTree(treeListStore.trees[0].id)
     }
     return cloudTrees
   }
@@ -212,6 +218,21 @@ export function useCloudSync({ onTreeChanged } = {}) {
    */
   async function pushGuarded(treeId, treeName, familyData, expectedTs) {
     if (!authStore.isLoggedIn) return null
+    // 只允许推送「归属当前账号」的树。两种必须拦住的情况：
+    //   - ownerUserId === null  → 草稿，用户选择过「不加入账号」
+    //   - ownerUserId !== 当前账号 → 其他账号的本地残留（换账号 / 未清理干净）
+    // 因为 `push_tree` 对云端不存在的 id 走「首次创建 → 调用者成为 owner」，
+    // 一旦漏拦就会把别人的树静默推成自己的（实测：刷新时数据变化触发的
+    // 防抖同步，抢在登录同步的网络请求之前跑，就能把其他账号的树推上去）。
+    const tree = treeListStore.trees.find(t => t.id === treeId)
+    if (tree && tree.ownerUserId && tree.ownerUserId !== authStore.userId) {
+      console.warn('[sync] refuse to push tree owned by another account', treeId)
+      return null
+    }
+    if (tree && treeListStore.isDraft(tree)) {
+      console.warn('[sync] refuse to push draft tree', treeId)
+      return null
+    }
     if (!(await confirmDestructiveShrink(treeId))) {
       authStore.setSyncConflict()
       return null
@@ -359,15 +380,32 @@ export function useCloudSync({ onTreeChanged } = {}) {
     }
   }
 
-  // ── 切换族谱：先本地加载；云端更新时询问，避免静默覆盖 ──
+  // ── 切换族谱 ──────────────────────────────────────────────
+  //
+  // 拆成两个 watcher，关键是「加载」必须同步执行：
+  //
+  //   1. flush:'sync' —— 只管本地加载。switchTree() 一返回，内存里就已经是新树。
+  //      早先放在默认（异步）watcher 里，与随后的用户编辑竞争：watcher 晚一拍执行
+  //      loadTree，会把刚加进内存的成员用 localStorage 的旧数据覆盖掉（已复现）。
+  //   2. 默认（异步）—— 只管云端：查时间戳、冲突询问、按需 pull。
   watch(
     () => treeListStore.activeTreeId,
-    async (newId, oldId) => {
+    (newId, oldId) => {
+      // 切树前先取消上一次的待发云同步，否则定时器触发时会去同步「已经切走」的旧树
+      cancelPendingSync()
       if (oldId && treeListStore.trees.some(t => t.id === oldId)) treeStore.saveTree(oldId)
       if (!newId) return
-      // 先本地加载，立即可见
-      treeStore.loadTree(newId)
+      // 已是这棵树就不重读 localStorage，避免冲掉内存里尚未落盘的改动
+      if (treeStore.loadedTreeId !== newId) treeStore.loadTree(newId)
       onTreeChanged?.()
+    },
+    { flush: 'sync' }
+  )
+
+  watch(
+    () => treeListStore.activeTreeId,
+    async (newId) => {
+      if (!newId) return
       if (!authStore.isLoggedIn) return
       try {
         const cloudTs = await getCloudUpdatedAt(newId)
@@ -388,8 +426,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
         })
         if (choice === 'pull') {
           const data = await pullTree(newId)
-          await applyCloudData(newId, data)
-        } else if (choice === 'push' && owner && !localTs) {
+          await applyCloudData(newId, data)        } else if (choice === 'push' && owner && !localTs) {
           // 从未同步：保留本地 → 推到云端（仅 owner）
           const fd = readFamilyData(newId)
           const res = await pushGuarded(newId, treeName, fd, null)
@@ -404,65 +441,119 @@ export function useCloudSync({ onTreeChanged } = {}) {
     }
   )
 
-  // ── 登录后完整同步策略（顺序硬要求：先合并 myRole，再判本地独有）──
+  // ── 登录后完整同步策略 ──────────────────────────────────────
+  //
+  // 处置顺序与判据（顺序是硬要求：先合并云端与角色，再按「归属」分流本地树）：
+  //
+  //   1. 合并云端列表：更新 myRole、拉取云端独有的树、被移除的协作树清本地。
+  //   2. 本地树按 ownerUserId 分流，不再依赖「云端有没有」去猜：
+  //      a. 归属 = 当前账号，云端没有  → 上次退出时上传失败的，静默补传（不再问）
+  //      b. 归属 = 其他账号            → 不是你的，清本地并告知
+  //      c. 归属 = null（草稿）        → 询问「加入当前账号 / 从本机删除」
+  //      d. 归属 = 当前账号，云端也有  → 按时间戳决定 pull / push
+  //
+  // 为什么不按「列表差异」猜：未登录时建的草稿、别的账号退出时留下的树、
+  // 本账号上传失败的树，三者在本地长得一模一样，猜错就会把别人的数据推成自己的。
   // immediate：App.vue 已先 init 时，进 /app 时 isLoggedIn 已为 true，必须立刻跑一遍
   watch(
     () => authStore.isLoggedIn,
     async (loggedIn) => {
       if (!loggedIn) return
+      const myId = authStore.userId
       try {
         // 1. 拉取云端列表（含协作树）
-        const cloudTrees = await fetchCloudTrees(authStore.userId)
+        const cloudTrees = await fetchCloudTrees(myId)
         const cloudMap = new Map(cloudTrees.map(ct => [ct.id, ct]))
 
-        // 2. 先合并 myRole / 云端独有 pull / 被移除清本地
+        // 2. 合并 myRole / 云端独有 pull / 被移除清本地
         const { activeNeedsReload: removedReload } = await mergeCloudTreeList(cloudTrees)
         let activeNeedsReload = removedReload
 
-        // 3. 本地独有 → 仅 owner（或缺省）可询问上传；协作树永不进此分支
-        //    自动创建的空「默认家谱」不算待上传：既不该提示，也不该往云端推空树。
-        const localOnly = []
-        const emptyLocalOnly = []
-        for (const t of treeListStore.trees) {
-          if (cloudMap.has(t.id)) continue
-          if ((t.myRole || 'owner') !== 'owner') continue
-          const summary = localDataSummary(t.id)
-          if (summary.members > 0 || summary.relationships > 0) {
-            localOnly.push({ tree: t, summary })
+        // 3. 本地树按归属分流
+        const toRestore  = []  // a. 本账号的、云端没有 → 静默补传
+        const foreign    = []  // b. 其他账号的 → 清本地
+        const drafts     = []  // c. 草稿 → 询问
+        const localSnapshot = [...treeListStore.trees]
+
+        for (const t of localSnapshot) {
+          if (cloudMap.has(t.id)) continue          // d. 云端也有：交给第 4 步
+          if ((t.myRole || 'owner') !== 'owner') continue  // 协作树不进此分支
+
+          const owner = t.ownerUserId ?? null
+          if (owner && owner !== myId) {
+            foreign.push(t)
+          } else if (owner === myId) {
+            const summary = localDataSummary(t.id)
+            // 空族谱没有上传价值，静默留在本地即可
+            if (summary.members > 0 || summary.relationships > 0) toRestore.push({ tree: t, summary })
           } else {
-            emptyLocalOnly.push(t)
+            drafts.push({ tree: t, summary: localDataSummary(t.id) })
           }
         }
-        if (localOnly.length > 0) {
-          // 逐棵标出人数，避免用户以为每棵都重要（例如只剩一棵测试用的 1 人家谱）
-          const detail = localOnly
+
+        // a. 上次退出时上传失败/未完成的，现在补传（已经是你的树，不再询问）
+        for (const { tree: t } of toRestore) {
+          try {
+            const fd = readFamilyData(t.id)
+            await pushGuarded(t.id, t.name, fd, null)
+          } catch (e) { console.warn('[login sync] restore own tree', t.id, e) }
+        }
+
+        // b. 其他账号的树：从本机移除，避免被误推成当前账号的
+        if (foreign.length > 0) {
+          for (const t of foreign) {
+            if (t.id === treeListStore.activeTreeId) activeNeedsReload = true
+            treeListStore.deleteTree(t.id)
+          }
+          ElMessage.info(
+            `已从本机移除 ${foreign.length} 个属于其他账号的族谱`
+          )
+        }
+
+        // c. 草稿：询问加入当前账号，还是从本机删除（删除为次要按钮）
+        if (drafts.length > 0) {
+          const detail = drafts
             .map(({ tree, summary }) =>
-              `「${tree.name}」${summary.members} 人${summary.relationships ? `、${summary.relationships} 条关系` : ''}`
+              summary.members > 0
+                ? `「${tree.name}」${summary.members} 人${summary.relationships ? `、${summary.relationships} 条关系` : ''}`
+                : `「${tree.name}」（尚无成员）`
             )
             .join('\n')
+
+          let join = false
           try {
             await ElMessageBox.confirm(
-              `以下族谱只在本机存在，云端还没有：\n\n${detail}\n\n是否上传到当前账号？`,
-              '上传本地族谱',
+              `以下族谱是在未登录时创建的，不属于任何账号：\n\n${detail}\n\n加入当前账号后会同步到云端；不加入则从本机删除。`,
+              '处理本地族谱',
               {
-                confirmButtonText: '上传到云端',
-                cancelButtonText: '暂不上传',
+                confirmButtonText: '加入当前账号',
+                cancelButtonText: '从本机删除',
+                distinguishCancelAndClose: true,
                 type: 'info',
               }
             )
-            for (const { tree: t } of localOnly) {
+            join = true
+          } catch (action) {
+            // cancel = 明确选择了「从本机删除」；close/esc = 关掉弹窗，保守起见视为删除
+            join = false
+            void action
+          }
+
+          if (join) {
+            for (const { tree: t } of drafts) {
+              treeListStore.claimTree(t.id, myId)
               try {
                 const fd = readFamilyData(t.id)
                 await pushGuarded(t.id, t.name, fd, null)
-              } catch (e) { console.warn('[login sync] push local-only tree', t.id, e) }
+              } catch (e) { console.warn('[login sync] push draft tree', t.id, e) }
             }
-          } catch {
-            /* 用户取消：保留在本地，不上传 */
+          } else {
+            for (const { tree: t } of drafts) {
+              if (t.id === treeListStore.activeTreeId) activeNeedsReload = true
+              treeListStore.deleteTree(t.id)
+            }
+            ElMessage.info(`已从本机删除 ${drafts.length} 个未归属的族谱`)
           }
-        }
-        if (emptyLocalOnly.length > 0) {
-          // 空族谱没有上传价值，静默留在本地即可（不需要打扰用户）
-          console.debug('[login sync] skip empty local-only trees', emptyLocalOnly.map(t => t.id))
         }
 
         // 4. 两边都有 → 按时间戳决定方向；非 owner 不允许 push / 强制保留本地
@@ -546,7 +637,23 @@ export function useCloudSync({ onTreeChanged } = {}) {
     { immediate: true },
   )
 
-  // ── 操作历史：记录「操作前」基线；本地保存 / 云同步仍防抖 ──
+  // ── 操作历史：记录「操作前」基线 ────────────────────────────
+  //
+  // 本地落盘与云同步是两件性质不同的事，必须分开调度：
+  //
+  //   本地落盘 → 立即执行。实测 200 人（58KB）的整树 stringify 约 0.15ms、
+  //              写 localStorage 远低于 1ms；而写操作只发生在弹窗提交这种
+  //              低频边界上（没有成员拖拽等高频路径），根本不需要合并。
+  //              反过来，若把它也塞进防抖，刷新/关页就会丢掉最后一笔编辑。
+  //
+  //   云同步   → 防抖合并。这里才是真正需要延后的：连续编辑若每次都发请求，
+  //              会把云端打出成串无意义往返。
+  //
+  // 早先两者共用一个 500ms 定时器，导致「为了省一次网络请求，把持久化也推迟了」，
+  // 并且定时器在页面卸载后仍会触发（跨生命周期泄漏，曾把一个已删除/已换账号的树
+  // 推回云端）。现在用 scope dispose + pagehide 收口。
+  const SYNC_DEBOUNCE_MS = 800
+
   function cloneGraphState() {
     return {
       members:       JSON.parse(JSON.stringify(treeStore.members)),
@@ -556,7 +663,52 @@ export function useCloudSync({ onTreeChanged } = {}) {
   }
 
   let baseline = cloneGraphState()
-  let _saveTimer = null
+  /** 仅用于「云同步」的防抖；本地保存不走这里 */
+  let _syncTimer = null
+  let _disposed = false
+
+  /**
+   * 立即把当前激活树落盘。
+   * 树可能已被移除（离开协作 / 被 owner 移除 / 换账号），此时不能再用旧 id 写，
+   * 否则会把刚清掉的本地三键重新写回。
+   * @returns {boolean} 是否真的写了
+   */
+  function saveLocalNow(treeId) {
+    if (!treeId) return false
+    if (!treeListStore.trees.some(t => t.id === treeId)) return false
+    treeStore.saveTree(treeId)
+    return true
+  }
+
+  /** 延迟合并云同步请求（唯一需要防抖的那一半） */
+  function scheduleCloudSync(treeId) {
+    clearTimeout(_syncTimer)
+    _syncTimer = setTimeout(() => {
+      _syncTimer = null
+      if (_disposed) return
+      // 防抖窗口内树可能被移除，再校验一次，避免把已删除的树推回云端
+      if (!treeListStore.trees.some(t => t.id === treeId)) return
+      if (authStore.isLoggedIn) syncToCloud(treeId)
+    }, SYNC_DEBOUNCE_MS)
+  }
+
+  /** 取消待发的云同步（卸载 / 换树时调用，避免定时器跑到下个生命周期） */
+  function cancelPendingSync() {
+    if (_syncTimer) {
+      clearTimeout(_syncTimer)
+      _syncTimer = null
+    }
+  }
+
+  /**
+   * 页面即将隐藏/卸载时的兜底：本地同步写一次。
+   * 只做本地落盘——此时发网络请求不可靠，且本地已存好，
+   * 下次登录同步会按 ownerUserId 走补传逻辑。
+   */
+  function flushLocalSave() {
+    const treeId = treeListStore.activeTreeId
+    if (treeId) saveLocalNow(treeId)
+  }
 
   watch(
     () => [treeStore.members, treeStore.relationships, treeStore.titleAliases],
@@ -571,14 +723,41 @@ export function useCloudSync({ onTreeChanged } = {}) {
       }
       baseline = cloneGraphState()
 
-      clearTimeout(_saveTimer)
-      _saveTimer = setTimeout(async () => {
-        treeStore.saveTree(treeId)
-        if (authStore.isLoggedIn) await syncToCloud(treeId)
-      }, 500)
+      // 1. 本地：立即落盘（Vue 的 watcher 已按 tick 合并同一轮的多处改动，
+      //    所以「立即」不会变成每个字段都写一次文件）
+      const saved = saveLocalNow(treeId)
+
+      // 2. 云端：延迟合并
+      if (saved && authStore.isLoggedIn) scheduleCloudSync(treeId)
     },
     { deep: true }
   )
+
+  // 卸载时把定时器收干净；有组件作用域才注册（纯逻辑测试里不会有 scope）
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      _disposed = true
+      cancelPendingSync()
+      flushLocalSave()
+    })
+  }
+
+  // 关页 / 切后台：同步落盘兜底，防止防抖窗口内关闭导致最后一笔编辑丢失。
+  // pagehide 在移动端比 beforeunload 可靠；visibilitychange 覆盖「切后台被系统回收」。
+  if (typeof window !== 'undefined') {
+    const onPageHide = () => flushLocalSave()
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushLocalSave()
+    }
+    window.addEventListener('pagehide', onPageHide)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    if (getCurrentScope()) {
+      onScopeDispose(() => {
+        window.removeEventListener('pagehide', onPageHide)
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+      })
+    }
+  }
 
   return {
     handleManualSync,

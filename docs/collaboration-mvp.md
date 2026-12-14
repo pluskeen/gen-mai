@@ -25,7 +25,17 @@
 | 9 | 协作者本地副本 | `myRole !== 'owner'` 的本地树 **永不进**「本地独有 → 上传到云端」分支；失去权限即按「被移除」清本地三键 |
 | 10 | 登录态初始化 | `authStore.init()` 上移到 `App.vue` 并加幂等标记；`Home.vue` 不再调（否则 `/invite/:token` 全新加载时 `isLoggedIn` 恒为 false） |
 | 11 | `trees` 敏感列 | `pullTree` 改**列白名单**；`share_token` / `share_password_hash` / `hidden_fields` / `share_blocked_until` 等永不下发给协作者 |
-| 12 | 退出登录 | 退出时**非 owner 的协作树一律清本地**（owner 树仍走现有「同时清除本机族谱数据」勾选项） |
+| 12 | 退出登录 | **先上传「我的族谱」，成功才清本地**；上传失败的保留在本机，下次登录按 `ownerUserId` 静默补传。非 owner 协作树一律清本地（永不上传）。草稿树（`ownerUserId = null`）原样保留。不再提供「同时清除本机数据」勾选项 |
+| 13 | 建树时机 | **永不自动建树**。任何状态（未登录 / 新账号 / 被移除 / 清空数据）下列表为空都进入**空状态引导页**，用户点「新建族谱 / 导入备份」才建。无族谱时左上角的族谱选择器也不展示（只留登录/同步入口）。理由见下方「为什么不做隐式建树」。 |
+| 14 | 本地数据归属 | 每棵树带 `ownerUserId`（schema v6）。**登录时按归属分流**：本账号的静默补传、其他账号的清除、`null` 草稿的询问「加入 / 删除」。**禁止**用「云端有没有这棵树」去猜归属——草稿、他账号残留、本账号待补传，三者本地表现相同。 |
+
+**为什么不做隐式建树**
+
+早期 `Home.onMounted` 里 `trees.length === 0` 就建一棵「默认家谱」。协作上线后，「列表为空」的成因分化成至少四种：新访客、退出登录后、被协作者移除后、云同步尚未完成。任何一种「用条件去猜」的判据（按 `myRole`、按是否登录、按云端是否还有树）都会随场景增加而漏一种。
+
+改成「空列表 = 空状态，建树必须由用户动作触发」后，判据只剩一个，不会随场景膨胀；代价是必须把空状态做成真正可用的一屏（含新建与导入两个入口），而不是一行淡字。相关的三处隐式建树已全部移除：`Home.onMounted`、`SignOutConfirmDialog`、`AccountSettingsDialog`。
+
+另一个配套变化：**只有一个族谱时也允许删除**。早期 `handleDelete` 用 `trees.length <= 1` 禁用删除按钮，用户会被锁死在一棵没用的空树上；现在允许删到零棵，删完由空状态引导页接管，同时清空画布数据并复位校验结果。
 
 实现规格配套（与上表绑定）：
 
@@ -80,9 +90,9 @@
 11. **`tree_invites.created_by` 必须 `ON DELETE CASCADE`**：`delete-account` 走 `auth.admin.deleteUser`，缺 CASCADE 时「建过邀请的用户」注销直接 FK 报错。
 12. **`useCloudSync` 登录同步的 A 分支顺序是错的**：「本地独有 → 询问是否上传」跑在「合并协作树」之前。被移除的协作者本地副本会被当成「本地独有」，点上传即用 owner 的 tree_id 凭空建一棵自己的树（`p_expected_updated_at = null` 走 INSERT 分支）。必须先合并 `myRole` 再判 A 分支，且 `myRole !== 'owner'` 的本地树禁止上传。
 13. **`p_expected_updated_at = null` 是强制覆盖通道**：editor 点「使用本地」会整树覆盖 owner 的最新改动且不报冲突。见 §0 决策 8。
-14. **`/app` 会给协作者凭空造「默认家谱」**：`Home.onMounted` 里 `trees.length === 0` 就建一棵。新用户接受邀请后会多一个空树，需按 `myRole` 判空。
-15. **离开最后一棵树后是空白页**：`deleteTree` 在列表空时把 `activeTreeId` 置 `null`，`Home.onMounted` 不会再跑。需明确「切到哪」。
-16. **`nextId()` 在多写者下会同号**：`max(last+1, Date.now())`，两人同毫秒各生成一个 id 会撞，`push_tree` 的 `DISTINCT ON (m.id)` 会静默合并成一个成员。需加随机低位。
+14. **`/app` 曾会给协作者凭空造「默认家谱」**：`Home.onMounted` 里 `trees.length === 0` 就建一棵，协作者被移除后进 `/app` 即复现。**已彻底移除自动建树**（见 §0 决策 20）：空列表一律进入空状态引导页，由用户显式点击「新建族谱 / 导入备份」。同时 `deleteTree` / 退出登录 / 注销账号都不再补建空树。
+15. **离开最后一棵树后是空白页**：`deleteTree` 在列表空时把 `activeTreeId` 置 `null`。现在由空状态卡片承载，并在 `mergeCloudTreeList` 里补了「有树但无激活 → 切到第一棵」，避免清本地后明明云端有树却停在空页。
+16. **`nextId()` 在多写者下会同号**：`max(last+1, Date.now())`，两人同毫秒各生成一个 id 会撞，`push_tree` 的 `DISTINCT ON (m.id)` 会静默合并成一个成员。已改为「毫秒 * 1000 + 会话内单调低位」。
 17. **`TreeSettingsDialog` 需按角色裁字段**：`openSettingsDialog` 直接传 `dateCalendar` / `marriagePolicy`，editor 一保存就撞触发器报错，必须按 `myRole` 隐藏。
 18. **测试 mock 缺方法**：`tests/services/syncService.test.js` 只覆盖 `select/eq/upsert/update/delete/in/order/single`，缺 `maybeSingle` / `limit` / `or`。
 19. **匿名 preview 会泄露树名**：任何拿到 token 的人都能看到「XX 家族谱」。UUID 不可猜但链接可转发，确认接受即可（不做额外脱敏）。
@@ -437,7 +447,7 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 - 协作树（非 owner）：菜单为 **「离开」**；owner 才有删除云端族谱。
 - **登录回跳**：`/invite/:token` 是「登录后必须留在原地」的页面，与重置密码回 `/app` 分开处理。`AuthLoginDialog` 登录成功后不要无条件 `emit('update:modelValue', false)` 了事，要判当前路由。
 - **协作者不建默认树**：`Home.onMounted` 的 `trees.length === 0 && treeListStore.createTree(...)` 对 `myRole !== 'owner'` 的用户跳过（他们的树来自邀请，不该凭空多一棵空树）。
-- **离开最后一棵树**：`activeTreeId` 置 `null` 后画布只剩水印。需明确兜底——建议跳回 `/`（落地页）或显示「暂无族谱，请新建或接受邀请」空状态，不要留白。
+- **离开/删除最后一棵树**：`activeTreeId` 置 `null` 后画布只剩水印。**已修**：显示空状态引导页（「还没有族谱」+ 新建族谱 / 导入备份），并隐藏族谱选择器等无对象可操作的控件。
 
 ### 7.3 本步验收
 
@@ -500,14 +510,59 @@ push_tree(treeId, name, payload, expectedTs)
 >
 > **同步状态也统一由 `pushGuarded` 维护**（`setSyncing` / `setSyncSuccess` / `setSyncError` / `setSyncConflict` + `setLocalCloudTs`）。这 4 个推送点里只有「常规同步」会经过 `syncToCloud`，其余三个若把状态写在 `syncToCloud` 里，推送成功后左上角会一直停在「未同步」。新增推送点直接调 `pushGuarded` 即自动获得状态刷新。
 
-### 8.3 登录同步 ·「本地独有」提示口径
+### 8.3 本地 / 云端生命周期：按「归属」分流，不按「列表差异」猜
 
-只有**真正有数据**的本地族谱才算「待上传」：
+**每棵树带 `ownerUserId`**（`treeListStore`，schema v6 起）：
 
-- 空族谱（自动创建的「默认家谱」、清空后未删的）不弹提示、不上传，静默留在本地；
-- 提示逐棵列出「名称 + 人数（+ 关系数）」，让用户能判断哪棵值得上传，而不是只给一个总数。
+| `ownerUserId` | 含义 | 来源 |
+|---|---|---|
+| 字符串 | 已归属该账号 | 登录状态下新建 / 导入；从云端拉回；草稿被认领 |
+| `null` | **草稿**：未登录时创建、从未上传 | 未登录时新建 / 导入 |
 
-判据是 `localDataSummary(treeId)`（读 `zu_pu_tree_*` 的 members / relationships 长度），不是 `treeListStore.trees` 里是否存在该条目。
+#### 登录时的处置矩阵
+
+顺序硬要求：先合并云端列表与 `myRole`，**再**按归属分流本地树。
+
+| 本地树状态 | 处置 |
+|---|---|
+| 归属 = 当前账号，云端没有 | **静默补传**（上次退出时上传失败的），不再询问 |
+| 归属 = 其他账号 | 清本地 + 提示，**绝不上传**（否则撞 42501 或推成自己的） |
+| 归属 = `null`（草稿） | 询问「加入当前账号 / 从本机删除」，删除为**次要**按钮 |
+| 归属 = 当前账号，云端也有 | 按时间戳 pull / push（原逻辑） |
+| `myRole === 'editor'` | 不进此分支，按被移除规则处理 |
+
+**为什么不再用「云端有没有这棵树」当判据**：未登录时建的草稿、别的账号退出时留下的树、本账号上传失败的树，三者在本地长得一模一样。按差异猜，必然把其中一种判错——历史上「点暂不上传、第一次编辑就被静默推上云」正是这么来的。
+
+#### 草稿护栏（关键防线）
+
+`pushGuarded` 里：`ownerUserId === null` 的树**一律拒绝推送**。
+
+原因：`push_tree` 对云端不存在的 id 走「首次创建 → 调用者成为 owner」。若不拦，用户选了「不加入账号」的草稿，只要编辑一次（触发防抖同步）就会被静默推成自己的——「不上传」的承诺当场破功。
+
+#### 新建 / 导入的归属写入
+
+`createTree(name, { ownerUserId })`、`applyImport(tree, store, mode, { ownerUserId })`：
+已登录传 `authStore.userId`，未登录传 `null`。`overwrite` 模式沿用它原本的归属，不被本次导入改写。
+
+#### 空树
+
+没有数据（`members` 与 `relationships` 均为 0）的树不参与上传，退出登录时直接清掉——不打扰用户，也不往云端推空谱。
+
+#### 退出登录：先上传、成功才清
+
+`SignOutConfirmDialog.flushOwnTrees()`：
+
+1. 只处理「我的族谱」（`myRole === 'owner'` 且 `ownerUserId === 当前账号`）；
+2. 激活树先 `saveTree` 落盘，保证推的是最新内容；
+3. 空树（0 人 0 关系）直接清掉，不浪费一次上传；
+4. 推前做**收缩检查**（`evaluateShrink`）：本地看起来残缺就**不上传、保留本地**，避免退出时用残缺数据覆盖云端；
+5. 上传成功 → `setLocalCloudTs` + 清本地；失败 → **保留本地**，`ownerUserId` 不变，下次登录自动补传；
+6. 协作树（`editor`）无条件清本地——云端 owner 是别人，绝不能推；
+7. 草稿树（`ownerUserId = null`）原样保留，符合「未登录建的数据一直留着」。
+
+**为什么必须「成功才清」**：退出是高频动作，先清后传的话，断网/超时一次就等于把用户没上云的编辑直接抹掉，且无法恢复。宁可留一份数据在本地，也不能赌网络。
+
+> 这条路径直接调 `pushTree` 而非 `pushGuarded`（`pushGuarded` 会在草稿/收缩时弹确认框，退出流程里不适合弹模态）。因此它**自己实现了收缩检查**，改动时不要删掉。
 
 ### 8.4 owner 与协作者的差异
 
@@ -519,6 +574,29 @@ push_tree(treeId, name, payload, expectedTs)
 | 覆盖前备份 | ✅ | ✅ |
 
 **为什么 owner 也要拦**：实测事故里 owner 走强制推送同样能一次清空 39 人。而且清库最常见的原因恰恰是 owner 换设备后本地为空。所以「强制推送」不再等于「无保护」，它只绕过乐观锁，不绕过收缩拦截。
+
+### 8.5 保存调度：本地立即写，云端才防抖
+
+**两者必须分开调度。** 早先它们共用同一个 500ms 定时器，代价是把「数据持久化」也推迟了：
+
+| 项目 | 本地落盘 | 云同步 |
+|---|---|---|
+| 触发方式 | **立即同步执行** | 800ms 防抖合并 |
+| 理由 | 实测 200 人（58KB）整树 `stringify` ≈ 0.15ms，写 localStorage < 1ms；且写操作只发生在弹窗提交这种低频边界上，没有高频路径需要合并 | 连续编辑若每次都发请求，会打出成串无意义往返 |
+| 不这样做的后果 | 刷新/关页丢掉最后一笔编辑 | 请求风暴 |
+
+**配套的三个收口**（缺一个都会重新引入「定时器跨生命周期」的 bug）：
+
+1. `onScopeDispose`：`_disposed` 置位 + 取消待发同步 + 落盘一次。离开 `/app` 后定时器不再触发。
+2. `pagehide` / `visibilitychange`→hidden：同步落盘兜底，只存本地不发网络。
+3. 切换族谱时 `cancelPendingSync()`：避免定时器去同步「已经切走」的旧树。
+
+**一个连带的时序 bug（已修）**：切换族谱的 `loadTree` 原本在默认（异步）watcher 里执行。`switchTree()` 返回后到 watcher 实际跑起来之间存在空档，用户此刻编辑，`loadTree` 会用 localStorage 的旧数据把内存中的新改动覆盖掉（表现为「刚加的成员消失」）。现在拆成两个 watcher：
+
+- `flush: 'sync'` 的那个只管本地加载 —— 同步完成，没有竞争窗口；
+- 默认（异步）的那个只管云端（查时间戳、冲突询问、pull）。
+
+`treeStore.loadedTreeId` 记录内存数据来自哪棵树，供两个 watcher 判断是否需要重读 localStorage。
 
 ### 8.5 拉取流程（覆盖本地前先备份）
 

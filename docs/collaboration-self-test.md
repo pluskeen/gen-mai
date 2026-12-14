@@ -97,10 +97,12 @@
 
 | 严重度 | 问题 | 处理 / 状态 |
 |---|---|---|
-| **P1（已知坑）** | 协作者离开或被移除后，若本地树列表为空，进入 `/app` 会自动新建一棵空的「默认家谱」（`Home` 空列表建默认树逻辑）。本次移除后同步验证时复现：协作树已清，但出现新的空 owner 树。 | **未改代码。** 与 `collaboration-mvp.md` §1.3 第 14 点一致；建议按 `myRole` /「仅云端有协作树时不造空树」修一刀。 |
-| P2 | Owner 注入空本地列表后同步，弹出「云端 14 人 / 本机 0 人」破坏性收缩拦截 +「用云端/用本机」冲突框。 | 属预期防护；点「先不删」再「用云端」恢复。文案准确。 |
-| P3 | 浏览器登录受 Turnstile 阻挡，E2E 无法走完整「登录后接受」表单流。 | 用 Auth API + `localStorage` 注入会话；邀请页未登录态仍用真实 UI 验证。 |
-| 备注 | 离开确认框偶发需二次点击（Element Plus MessageBox 与面板层叠）。 | 最终确认成功，未见功能错误。 |
+| **P1（已修）** | 协作者离开或被移除后，若本地树列表为空，进入 `/app` 会自动新建一棵空的「默认家谱」（`Home` 空列表建默认树逻辑）。移除后同步验证时复现：协作树已清，但出现新的空 owner 树。 | **已修，且按更彻底的方案处理**：不再做任何隐式建树（`Home` / 退出登录 / 注销账号三处全删），空列表改为**空状态引导页**（「新建族谱」「导入备份」两个入口）。实测被移除协作者进 `/app`：列表 0 棵、显示引导卡片、无凭空造树。见 §0 决策 13。 |
+| **P2** | Owner 注入空本地列表后同步，弹出「云端 14 人 / 本机 0 人」破坏性收缩拦截 +「用云端/用本机」冲突框。 | 属预期防护；点「先不删」再「用云端」恢复。文案准确。 |
+| **P3** | 浏览器登录受 Turnstile 阻挡，E2E 无法走完整「登录后接受」表单流。 | 用 Auth API + `localStorage` 注入会话；邀请页未登录态仍用真实 UI 验证。 |
+| **P4（已修）** | 本轮回归时发现：清空本地数据后登录，云端树虽被拉回，但 `activeTreeId` 仍为 `null`，界面停在空状态，明明有树却看不见。 | **已修**：把「有树但无激活 → 切到第一棵」从 `refreshCloudTrees` 移入 `mergeCloudTreeList`，登录同步与接受邀请两条路径共同生效。 |
+| **P5（已修）** | 本轮回归时发现：被移除的协作树，其 `zu_pu_cloud_ts_*` / 数据键在删除后又被写回——`useCloudSync` 的 500ms 防抖保存捕获了旧 `treeId`，树已移除仍执行 `saveTree`。 | **已修**：定时器回调里先校验 `treeListStore.trees` 是否仍存在该 id，否则直接返回。已补测试锁定。 |
+| 备注（已修） | 离开/移除确认框偶发需二次点击。 | 根因是 `TreeSwitcher` 的 `onClickOutside` 在遮罩铺满视口时仍按 `mousedown` 关面板，首次点击被吞。**已修**：弹确认框期间暂停该监听（`modalOpen` 门控）。 |
 
 ---
 
@@ -117,7 +119,17 @@
 - [ ] 空谱「生成分享链接」被拦；有成员时可生成；share 页只读
 - [ ] 离开 / 移除 / 撤销三类确认框文案与成功后状态
 - [ ] 撤销后旧链接错误页文案
-- [ ] （回归）确认空列表协作者是否仍被自动造「默认家谱」——若仍造，记为未修 P1
+- [ ] **（回归 P1）清空本地后进 `/app` → 应显示空状态引导页，不自动造「默认家谱」**
+- [ ] **（回归 P1）协作者仅有一棵协作树 → 被移除后进 `/app` → 列表为空 + 引导页，无凭空建树**
+- [ ] **（回归 P1）空状态页「新建族谱」「导入备份」均可用，建树后侧栏控件恢复**
+- [ ] **（回归 P1）退出登录 → 先上传「我的族谱」成功后才清本地，且不自动造树**
+- [ ] **（新增）未登录新建族谱 → 登录 → 弹「处理本地族谱」→ 选「加入当前账号」后云端出现该树且 `ownerUserId` 已写入**
+- [ ] **（新增）同上但选「从本机删除」→ 本地数据键清除、云端无新增**
+- [ ] **（新增）本地留有其他账号的树 → 用本账号登录 → 静默清除、不弹框、不上传**
+- [ ] **（新增）断网时退出登录 → 族谱保留在本机，下次联网登录自动补传**
+- [ ] **（新增）草稿树（未加入账号）编辑后不会被静默推送到云端**
+- [ ] **（回归 P4）清空本地数据后重载 → 云端已有的树应被自动激活，不停在空页**
+- [ ] **（回归 P5）被移除的协作树，其本地三键（数据/历史/cloud_ts）应全部清掉，且不复活**
 
 ---
 
@@ -128,6 +140,9 @@
 | Schema / RLS / `push_tree` | `supabase/migrations/20261204000001_init_schema.sql` |
 | 邀请 Edge | `supabase/functions/invite-tree/index.ts` |
 | 前端服务 | `src/services/collabService.js`、`syncService.js` |
-| UI | `ShareCollabDialog.vue`、`InviteView.vue`、`TreeSwitcher.vue` |
-| 冲突 | `askSyncConflict.js`、`useCloudSync.js` |
+| UI | `ShareCollabDialog.vue`（协作与分享已合并为单弹框）、`InviteView.vue`、`TreeSwitcher.vue` |
+| 空状态 / 建树 | `Home.vue`（空状态引导卡片）、`useTreeActions.js`（新建/导入统一入口） |
+| 冲突与同步状态 | `askSyncConflict.js`、`useCloudSync.js`（`pushGuarded` 统一维护状态） |
+| 本地/云端生命周期 | `treeListStore.js`（`ownerUserId` / `claimTree` / `isDraft`）、`useCloudSync.js`（登录按归属分流）、`SignOutConfirmDialog.vue`（退出先传后清）、`storageSchema.js`（v6 迁移） |
+| 回归测试 | `tests/composables/useCloudSync.loginSync.test.js`、`tests/composables/useTreeActions.test.js`、`tests/components/signOutContract.test.js`、`tests/services/storageSchema.test.js` |
 | 规格 | `docs/collaboration-mvp.md` |

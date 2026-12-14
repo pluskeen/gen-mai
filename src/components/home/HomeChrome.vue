@@ -1,57 +1,66 @@
 <template>
   <!-- 非专注模式下的浮动控件与侧栏 -->
-  <ZoomControls
-    :scale="scale"
-    @zoom-in="emit('zoom-in')"
-    @zoom-out="emit('zoom-out')"
-    @reset-view="emit('reset-view')"
-    @fit-view="emit('fit-view')"
-  />
+  <!-- 无族谱时这些控件都没有操作对象，全部隐藏，只保留左上角的登录/族谱入口 -->
+  <template v-if="hasTree">
+    <ZoomControls
+      :scale="scale"
+      @zoom-in="emit('zoom-in')"
+      @zoom-out="emit('zoom-out')"
+      @reset-view="emit('reset-view')"
+      @fit-view="emit('fit-view')"
+    />
 
-  <StatsPanel :members="members" :relationships="relationships" />
+    <StatsPanel :members="members" :relationships="relationships" />
 
-  <CornerPanel
-    :members="members"
-    :relationships="relationships"
-    :base-member="baseMember"
-    @found="emit('search-found', $event)"
-    @clear="emit('search-clear')"
-  />
+    <CornerPanel
+      :members="members"
+      :relationships="relationships"
+      :base-member="baseMember"
+      @found="emit('search-found', $event)"
+      @clear="emit('search-clear')"
+    />
 
-  <ViewSchemeSwitcher />
+    <ViewSchemeSwitcher />
 
-  <!-- 侧栏编辑入口 -->
-  <SideActions
-    :is-empty="isEmpty"
-    :current-member="baseMember"
-    :current-has-children="currentHasChildren"
-    :select-mode="selectMode"
-    :selected-count="selectedCount"
-    :has-member="hasMember"
-    @add-member="emit('add-member')"
-    @add-sample="emit('add-sample')"
-    @clear-all="emit('clear-all')"
-    @kinship-review="emit('kinship-review')"
-    @history="emit('history')"
-    @enter-select-mode="emit('enter-select-mode')"
-    @exit-select-mode="emit('exit-select-mode')"
-    @confirm-delete="emit('confirm-delete')"
-    @quick-add="emit('quick-add', $event)"
-    @spouse-member-manage="emit('spouse-member-manage')"
-  />
+    <!-- 侧栏编辑入口 -->
+    <SideActions
+      :is-empty="isEmpty"
+      :current-member="baseMember"
+      :current-has-children="currentHasChildren"
+      :select-mode="selectMode"
+      :selected-count="selectedCount"
+      :has-member="hasMember"
+      @add-member="emit('add-member')"
+      @add-sample="emit('add-sample')"
+      @clear-all="emit('clear-all')"
+      @kinship-review="emit('kinship-review')"
+      @history="emit('history')"
+      @enter-select-mode="emit('enter-select-mode')"
+      @exit-select-mode="emit('exit-select-mode')"
+      @confirm-delete="emit('confirm-delete')"
+      @quick-add="emit('quick-add', $event)"
+      @spouse-member-manage="emit('spouse-member-manage')"
+    />
 
-  <DataValidationBadge
-    :errors="errors"
-    :warnings="warnings"
-    :is-empty="isEmpty"
-    @refresh="emit('validation-refresh')"
-    @locate-member="emit('locate-member', $event)"
-    @edit-member="emit('edit-issue-member', $event)"
-  />
+    <DataValidationBadge
+      :errors="errors"
+      :warnings="warnings"
+      :is-empty="isEmpty"
+      @refresh="emit('validation-refresh')"
+      @locate-member="emit('locate-member', $event)"
+      @edit-member="emit('edit-issue-member', $event)"
+    />
+  </template>
 
+  <!-- 无族谱时不展示族谱选择器：此时只有空状态引导页有意义，
+       留一个「未选择族谱」的下拉既误导又占位 -->
   <div class="top-left-bar">
     <AuthPanel @sync="emit('sync')" />
-    <TreeSwitcher @switch="emit('tree-switch', $event)" @export-poster="emit('export-poster', $event)" />
+    <TreeSwitcher
+      v-if="hasTree"
+      @switch="emit('tree-switch', $event)"
+      @export-poster="emit('export-poster', $event)"
+    />
   </div>
 </template>
 
@@ -67,6 +76,8 @@ import StatsPanel from "../panels/StatsPanel.vue";
 
 defineProps({
   scale: { type: Number, default: 1 },
+  /** 是否有激活族谱；false 时隐藏所有依赖族谱的浮动控件 */
+  hasTree: { type: Boolean, default: true },
   members: { type: Array, default: () => [] },
   relationships: { type: Array, default: () => [] },
   baseMember: { type: Object, default: null },

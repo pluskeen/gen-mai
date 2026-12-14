@@ -1,9 +1,33 @@
 <template>
   <div class="canvas-page" :class="{ 'is-focus-mode': focusMode }">
-    <LogoSvg class="canvas-watermark" v-if="treeStore.members.length === 0" />
+    <!-- 水印只在「有族谱但还没有成员」时出现；空状态卡片里另有小 logo，避免重复 -->
+    <LogoSvg
+      class="canvas-watermark"
+      v-if="treeListStore.activeTreeId && treeStore.members.length === 0"
+    />
 
     <div v-if="!treeListStore.activeTreeId" class="empty-tree-state">
-      暂无族谱，请新建或接受邀请
+      <div class="empty-tree-card">
+        <div class="empty-tree-main">
+          <LogoSvg class="empty-tree-logo" />
+          <p class="empty-tree-desc">
+            新建一棵开始记录，或导入已有的备份文件。接受协作邀请后，族谱也会出现在这里。
+          </p>
+        </div>
+        <div class="empty-tree-actions">
+          <button class="empty-tree-btn empty-tree-btn--primary" @click="handleCreateTree">
+            新建族谱
+          </button>
+          <button class="empty-tree-btn" @click="triggerImport">导入备份</button>
+        </div>
+        <input
+          ref="emptyImportInput"
+          type="file"
+          accept=".json"
+          style="display: none"
+          @change="handleEmptyImport"
+        />
+      </div>
     </div>
 
     <FamilyTree
@@ -34,6 +58,7 @@
     <HomeChrome
       v-if="!focusMode"
       :scale="treeZoom"
+      :has-tree="Boolean(treeListStore.activeTreeId)"
       :members="treeStore.members"
       :relationships="treeStore.relationships"
       :base-member="treeStore.currentMember"
@@ -107,6 +132,7 @@ import { useDataValidation } from "../composables/useDataValidation";
 import { parentlessWarning, useHomeDialogs } from "../composables/useHomeDialogs";
 import { useIssueNavigation } from "../composables/useIssueNavigation";
 import { useSelectMode } from "../composables/useSelectMode";
+import { useTreeActions } from "../composables/useTreeActions";
 import { exportPosterPng } from "../services/posterExportService";
 import { useTreeListStore } from "../stores/treeListStore";
 import { useTreeStore } from "../stores/treeStore";
@@ -141,6 +167,7 @@ const { validationResult, runFullValidation } = useDataValidation(treeStore, {
   getMarriagePolicy: () => treeListStore.activeMarriagePolicy,
 });
 const { handleManualSync } = useCloudSync({ onTreeChanged: focusFamilyTree });
+const { promptCreateTree, importFromFile } = useTreeActions();
 const { handleLocateIssue, handleEditIssueMember } = useIssueNavigation({
   treeStore,
   familyTreeRef,
@@ -148,10 +175,10 @@ const { handleLocateIssue, handleEditIssueMember } = useIssueNavigation({
 });
 
 onMounted(async () => {
-  // 列表空时建默认家谱（未登录 / 自有空账号仍需要）；accept 后会有共享树，不会误建
-  if (treeListStore.trees.length === 0) {
-    treeListStore.switchTree(treeListStore.createTree("默认家谱"));
-  }
+  // 不再自动创建「默认家谱」：空列表就是空状态，由用户显式点击「新建族谱」。
+  // 隐式建树在协作场景下会凭空造树（协作者被移除后进 /app 即复现），
+  // 且「列表为空」的成因太多（新访客 / 退出登录 / 被移除 / 云同步未完成），
+  // 用任何条件去猜都会漏，统一交给用户动作。
   if (treeListStore.activeTreeId) {
     treeStore.loadTree(treeListStore.activeTreeId);
     runFullValidation();
@@ -159,6 +186,34 @@ onMounted(async () => {
   if (treeStore.members.length > 0) focusFamilyTree();
   window.addEventListener("keydown", onGlobalKeydown);
 });
+
+// ── 空状态引导：新建 / 导入 ─────────────────────────────────
+const emptyImportInput = ref(null);
+
+async function handleCreateTree() {
+  const id = await promptCreateTree();
+  if (!id) return;
+  treeStore.loadTree(id);
+  runFullValidation();
+  focusFamilyTree();
+}
+
+function triggerImport() {
+  emptyImportInput.value?.click();
+}
+
+async function handleEmptyImport(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  e.target.value = "";
+  const ids = await importFromFile(file);
+  const id = ids?.[0];
+  if (!id) return;
+  treeListStore.switchTree(id);
+  treeStore.loadTree(id);
+  runFullValidation();
+  focusFamilyTree();
+}
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
@@ -190,7 +245,12 @@ function onGlobalKeydown(e) {
 }
 
 function handleTreeSwitch(id) {
-  void id;
+  // id 为 null 表示删到了零棵：此时画布切到空状态引导页，
+  // 不再对旧数据跑校验（否则会对着已清空的画布报遗留问题）。
+  if (!id) {
+    validationResult.value = { errors: [], warnings: [] };
+    return;
+  }
   runFullValidation();
 }
 
@@ -305,10 +365,75 @@ async function handleExportPoster({ resolution, hideAvatars, includeSensitiveTag
   justify-content: center;
   z-index: 1;
   color: var(--gm-ink-muted);
-  font-size: 15px;
   letter-spacing: 0.02em;
-  pointer-events: none;
   user-select: none;
+}
+
+/* 不做弹框外观：直接置于画布上，无背景/边框/阴影/圆角 */
+.empty-tree-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 22px;
+  width: calc(100% - 48px);
+  max-width: 400px;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+/* logo 在左、文字在右，整行左对齐 */
+.empty-tree-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.empty-tree-logo {
+  flex: 0 0 auto;
+  width: 75px;
+  height: 75px;
+  color: rgba(40, 60, 90, 0.16);
+}
+
+.empty-tree-desc {
+  margin: 0;
+  align-self: center;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--gm-ink-muted);
+}
+
+.empty-tree-actions {
+  display: flex;
+  gap: 8px;
+  padding-left: 93px; /* 与文字起始位置对齐（logo 75 + gap 18） */
+}
+
+.empty-tree-btn {
+  padding: 8px 16px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--gm-ink);
+  background: transparent;
+  border: 1px solid rgba(200, 196, 188, 0.8);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.empty-tree-btn:hover {
+  background: rgba(200, 196, 188, 0.18);
+}
+
+.empty-tree-btn--primary {
+  color: #fff;
+  background: #4a7c57;
+  border-color: #4a7c57;
+}
+
+.empty-tree-btn--primary:hover {
+  background: #3d6849;
+  border-color: #3d6849;
 }
 
 .canvas-page.is-focus-mode :deep(.bottom-actions) {

@@ -247,8 +247,16 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   // ── 多族谱支持 ──────────────────────────────────────────────
+  /**
+   * 当前内存里的数据来自哪棵树。
+   * 供调用方判断「是否还需要从 localStorage 重新加载」——重复加载会把
+   * 内存里尚未落盘的改动冲掉（异步 watcher 里尤其容易出现）。
+   */
+  const loadedTreeId = ref(null)
+
   /** 从 localStorage 加载某棵族谱的数据，覆盖当前 state；不存在或解析失败时重置为空 */
   function loadTree(id) {
+    loadedTreeId.value = id
     const raw = localStorage.getItem(`zu_pu_tree_${id}`)
     if (raw) {
       try {
@@ -299,6 +307,7 @@ export const useTreeStore = defineStore('tree', () => {
     relationships,
     currentMember,
     titleAliases,
+    loadedTreeId,
     memberMap,
     currentMemberHasChildren,
     addMember,

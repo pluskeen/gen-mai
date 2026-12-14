@@ -44,7 +44,7 @@ describe("storageSchema", () => {
     expect(localStorage.getItem("zu_pu_cloud_ts_t1")).toBeNull();
     expect(localStorage.getItem("tree-list")).toBeNull();
     expect(localStorage.getItem("viewScheme")).toBe("{}");
-    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe("5");
+    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe(String(STORAGE_SCHEMA_VERSION));
   });
 
   it("升级到 v4 时清空旧操作历史，并剔除树数据中的 recycleBin", () => {
@@ -69,7 +69,7 @@ describe("storageSchema", () => {
     expect(tree.recycleBin).toBeUndefined();
     expect(tree.kinshipMode).toBeUndefined();
     expect(tree.titleAliases).toEqual({});
-    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe("5");
+    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe(String(STORAGE_SCHEMA_VERSION));
   });
 
   it("升级到 v5 时去掉 kinshipMode，补齐 titleAliases，并清空旧历史", () => {
@@ -90,7 +90,38 @@ describe("storageSchema", () => {
     const tree = JSON.parse(localStorage.getItem("zu_pu_tree_t1"));
     expect(tree.kinshipMode).toBeUndefined();
     expect(tree.titleAliases).toEqual({});
-    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe("5");
+    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe(String(STORAGE_SCHEMA_VERSION));
+  });
+
+  it("升级到 v6 时给旧树补 ownerUserId=null（按草稿处理，登录时再询问归属）", () => {
+    localStorage.setItem(STORAGE_SCHEMA_KEY, "5");
+    localStorage.setItem(
+      "tree-list",
+      JSON.stringify({
+        trees: [
+          { id: "t1", name: "旧谱一" },
+          { id: "t2", name: "旧谱二", ownerUserId: "keep-me" },
+        ],
+        activeTreeId: "t1",
+      }),
+    );
+
+    ensureStorageSchema();
+
+    const parsed = JSON.parse(localStorage.getItem("tree-list"));
+    expect(parsed.trees[0].ownerUserId).toBeNull();
+    // 已有归属的不被覆盖
+    expect(parsed.trees[1].ownerUserId).toBe("keep-me");
+    expect(parsed.activeTreeId).toBe("t1");
+    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe(String(STORAGE_SCHEMA_VERSION));
+  });
+
+  it("tree-list 内容损坏时不抛异常，直接丢弃该 key", () => {
+    localStorage.setItem(STORAGE_SCHEMA_KEY, "5");
+    localStorage.setItem("tree-list", "{not json");
+
+    expect(() => ensureStorageSchema()).not.toThrow();
+    expect(localStorage.getItem("tree-list")).toBeNull();
   });
 
   it("已是最新版本时不再迁移", () => {

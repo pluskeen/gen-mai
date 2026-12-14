@@ -108,11 +108,14 @@ export function parseImportFile(jsonText, treeListStore) {
  * @param {object} tree - { id, name, dateCalendar?, marriagePolicy?, titleAliases, members, relationships }
  * @param {{ trees: { id }[], createTree: Function, updateTreeSettings: Function }} treeListStore
  * @param {'new'|'overwrite'|'duplicate'} mode
+ * @param {{ ownerUserId?: string|null }} [options] 新树的归属账号；未登录传 null（视为草稿）
  * @returns {{ id: string, name: string }}
  */
-export function applyImport(tree, treeListStore, mode) {
+export function applyImport(tree, treeListStore, mode, { ownerUserId = null } = {}) {
   const dateCalendar = tree.dateCalendar === 'lunar' ? 'lunar' : 'solar'
   const marriagePolicy = normalizeMarriagePolicy(tree.marriagePolicy)
+  // 注意：ownerUserId 只用于「新建」时决定归属，不放进 settings。
+  // overwrite 要沿用本地已有树的归属，不能被本次导入改写。
   const settings = { dateCalendar, marriagePolicy }
   const data = JSON.stringify({
     titleAliases:  normalizeTitleAliases(tree.titleAliases),
@@ -123,17 +126,18 @@ export function applyImport(tree, treeListStore, mode) {
   if (mode === 'overwrite') {
     localStorage.setItem(`zu_pu_tree_${tree.id}`, data)
     treeListStore.updateTreeSettings(tree.id, { name: tree.name, ...settings })
+    // 覆盖本地已有树时沿用它原本的归属，不因本次导入改变
     return { id: tree.id, name: tree.name }
   }
 
   if (mode === 'duplicate') {
-    const newId = treeListStore.createTree(`${tree.name}(导入)`, settings)
+    const newId = treeListStore.createTree(`${tree.name}(导入)`, { ...settings, ownerUserId })
     localStorage.setItem(`zu_pu_tree_${newId}`, data)
     return { id: newId, name: `${tree.name}(导入)` }
   }
 
   // mode === 'new'：总是生成新 id。保留文件里的原 id 会与其他账号已上云的同 id 族谱冲突，导致同步被拒
-  const newId = treeListStore.createTree(tree.name, settings)
+  const newId = treeListStore.createTree(tree.name, { ...settings, ownerUserId })
   localStorage.setItem(`zu_pu_tree_${newId}`, data)
   return { id: newId, name: tree.name }
 }

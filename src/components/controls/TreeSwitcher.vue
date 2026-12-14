@@ -77,7 +77,6 @@
                   class="act-btn del-btn"
                   title="删除"
                   @click.stop="handleDelete(tree.id, tree.name)"
-                  :disabled="trees.length <= 1"
                 >
                   <el-icon><Delete /></el-icon>
                 </button>
@@ -195,10 +194,9 @@ import TreeExportDialog from "../dialogs/TreeExportDialog.vue";
 import ShareCollabDialog from "../dialogs/ShareCollabDialog.vue";
 import TreeSettingsDialog from "../dialogs/TreeSettingsDialog.vue";
 import {
-  applyImport,
   exportTrees,
-  parseImportFile,
 } from "../../services/treeDataExportService";
+import { useTreeActions } from "../../composables/useTreeActions";
 import { leaveCollaborator } from "../../services/collabService";
 import {
   deleteCloudTree,
@@ -213,6 +211,7 @@ import { useTreeStore } from "../../stores/treeStore";
 const treeListStore = useTreeListStore();
 const treeStore = useTreeStore();
 const authStore = useAuthStore();
+const { promptCreateTree, importFromFile } = useTreeActions();
 
 const trees = computed(() => treeListStore.trees);
 const ownedTrees = computed(() => treeListStore.ownedTrees);
@@ -224,6 +223,8 @@ const activeTreeName = computed(
 
 const panelOpen = ref(false);
 const wrapRef = ref(null);
+/** 有 modal（确认框/对话框）打开时，暂停「点击外部关闭面板」 */
+const modalOpen = ref(false);
 
 function togglePanel() {
   panelOpen.value = !panelOpen.value;
@@ -246,22 +247,11 @@ function handleSwitch(id) {
 }
 
 async function handleCreate() {
-  try {
-    const { value: name } = await ElMessageBox.prompt(
-      "请输入族谱名称",
-      "新建族谱",
-      {
-        confirmButtonText: "创建",
-        cancelButtonText: "取消",
-        inputValue: `族谱 ${trees.value.length + 1}`,
-        inputValidator: (v) => (v?.trim() ? true : "名称不能为空"),
-      },
-    );
-    const id = treeListStore.createTree(name.trim());
-    treeListStore.switchTree(id);
-    emit("switch", id);
-    panelOpen.value = false;
-  } catch {}
+  const id = await promptCreateTree()
+  if (id) {
+    emit("switch", id)
+    panelOpen.value = false
+  }
 }
 
 // ── 编辑族谱设置 ─────────────────────────────────────────
@@ -321,11 +311,10 @@ async function handleSettingsSave({ treeId, name, dateCalendar, marriagePolicy }
 }
 
 async function handleDelete(id, name) {
-  if (trees.value.length <= 1) {
-    ElMessage.warning("至少保留一个族谱");
-    return;
-  }
+  // 允许删到零棵：删完由 Home 的空状态引导页接管（新建 / 导入），
+  // 不再用「至少保留一个」把用户锁死在一棵没用的空树上。
   try {
+    modalOpen.value = true;
     await ElMessageBox.confirm(
       `确认删除「${name}」？此操作不可撤销。`,
       "删除族谱",
@@ -335,6 +324,7 @@ async function handleDelete(id, name) {
         type: "warning",
       },
     );
+    modalOpen.value = false;
     if (authStore.isLoggedIn) {
       try {
         await deleteCloudTree(id);
@@ -344,16 +334,27 @@ async function handleDelete(id, name) {
     }
     const isActive = id === activeTreeId.value;
     treeListStore.deleteTree(id);
-    if (isActive && trees.value.length > 0) {
-      const newId = trees.value[0].id;
-      treeListStore.switchTree(newId);
-      emit("switch", newId);
+    if (isActive) {
+      const newId = trees.value[0]?.id ?? null;
+      if (newId) {
+        treeListStore.switchTree(newId);
+        emit("switch", newId);
+      } else {
+        // 删到零棵：清空画布数据，交给空状态引导页
+        treeStore.members.splice(0);
+        treeStore.relationships.splice(0);
+        treeStore.currentMember = null;
+        emit("switch", null);
+      }
     }
-  } catch {}
+  } catch {
+    modalOpen.value = false;
+  }
 }
 
 async function handleLeave(id, name) {
   try {
+    modalOpen.value = true;
     await ElMessageBox.confirm(
       `确认离开「${name}」？将从本机移除该族谱，云端数据不受影响。`,
       "离开协作",
@@ -373,17 +374,31 @@ async function handleLeave(id, name) {
     }
     const isActive = id === activeTreeId.value;
     treeListStore.deleteTree(id);
-    if (isActive && trees.value.length > 0) {
-      const newId = trees.value[0].id;
-      treeListStore.switchTree(newId);
-      emit("switch", newId);
+    if (isActive) {
+      const newId = trees.value[0]?.id ?? null;
+      if (newId) {
+        treeListStore.switchTree(newId);
+        emit("switch", newId);
+      } else {
+        // 删到零棵：清空画布数据，交给空状态引导页
+        treeStore.members.splice(0);
+        treeStore.relationships.splice(0);
+        treeStore.currentMember = null;
+        emit("switch", null);
+      }
     }
     ElMessage.success("已离开协作");
-  } catch {}
+  } catch {
+    modalOpen.value = false;
+  }
 }
 
 // 点击外部关闭
+// 注意：弹确认框时会把遮罩铺满视口，若继续按 mousedown 关闭面板，
+// 首次点击会被面板关闭逻辑吞掉（表现为「确认框要点两次」）。
+// 因此有 modal 打开时暂停该监听。
 function onClickOutside(e) {
+  if (modalOpen.value) return;
   if (wrapRef.value && !wrapRef.value.contains(e.target)) {
     panelOpen.value = false;
   }
@@ -456,47 +471,8 @@ async function handleImport(e) {
   const file = e.target.files?.[0];
   if (!file) return;
   e.target.value = ""; // 重置，允许重复导入同一文件
-  try {
-    const text = await file.text();
-    const { toImport, conflicts } = parseImportFile(text, treeListStore);
-
-    const results = [];
-
-    // 无冲突的直接导入
-    for (const tree of toImport) {
-      results.push(applyImport(tree, treeListStore, "new"));
-    }
-
-    // 有冲突的逐个询问用户
-    for (const tree of conflicts) {
-      try {
-        await ElMessageBox.confirm(
-          `「${tree.name}」在本地已存在，如何处理？`,
-          "导入冲突",
-          {
-            confirmButtonText: "覆盖本地",
-            cancelButtonText: "另存副本",
-            distinguishCancelAndClose: true,
-            type: "warning",
-          },
-        );
-        results.push(applyImport(tree, treeListStore, "overwrite"));
-      } catch (action) {
-        if (action === "cancel") {
-          results.push(applyImport(tree, treeListStore, "duplicate"));
-        }
-        // close = 跳过
-      }
-    }
-
-    if (results.length > 0) {
-      treeListStore.switchTree(results[0].id);
-      emit("switch", results[0].id);
-      ElMessage.success(`成功导入 ${results.length} 个族谱`);
-    }
-  } catch (err) {
-    ElMessage.error("导入失败：" + (err.message ?? "文件格式错误"));
-  }
+  const ids = await importFromFile(file)
+  if (ids?.length) emit("switch", ids[0])
 }
 </script>
 

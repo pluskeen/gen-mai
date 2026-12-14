@@ -196,8 +196,7 @@ async function handleDeleteAccount() {
     treeStore.members.splice(0)
     treeStore.relationships.splice(0)
     treeStore.currentMember = null
-    const id = treeListStore.createTree('默认家谱')
-    treeListStore.switchTree(id)
+    // 不自动建树：注销后进入空状态，由用户显式新建
     emit('update:modelValue', false)
     ElMessage.success('账号已注销，云端与本机数据已全部删除')
   } catch (e) {

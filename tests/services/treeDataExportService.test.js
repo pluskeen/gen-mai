@@ -104,6 +104,7 @@ describe("exportService", () => {
       expect(treeListStore.createTree).toHaveBeenCalledWith("族谱A(导入)", {
         dateCalendar: "lunar",
         marriagePolicy: "monogamy",
+        ownerUserId: null,
       });
       expect(localStorage.getItem("zu_pu_tree_new-id")).not.toBeNull();
     });
@@ -119,8 +120,23 @@ describe("exportService", () => {
       expect(treeListStore.createTree).toHaveBeenCalledWith("族谱A", {
         dateCalendar: "lunar",
         marriagePolicy: "monogamy",
+        ownerUserId: null,
       });
       expect(localStorage.getItem("zu_pu_tree_gen-id")).not.toBeNull();
+    });
+
+    it("传入 ownerUserId 时，导入的树归到该账号", () => {
+      const treeListStore = mockStore({
+        createTree: vi.fn().mockReturnValue("owned-id"),
+      });
+
+      applyImport(baseTree, treeListStore, "new", { ownerUserId: "user-123" });
+
+      expect(treeListStore.createTree).toHaveBeenCalledWith("族谱A", {
+        dateCalendar: "lunar",
+        marriagePolicy: "monogamy",
+        ownerUserId: "user-123",
+      });
     });
   });
 });
