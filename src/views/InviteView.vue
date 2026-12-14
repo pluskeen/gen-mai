@@ -13,7 +13,7 @@
     </div>
 
     <div v-else class="share-center">
-      <div class="share-error-icon">🌳</div>
+      <LogoIcon class="invite-logo" aria-hidden="true" />
       <p class="share-error-title">协作邀请</p>
       <p class="invite-tree-name">「{{ preview.treeName }}」</p>
       <p class="share-error-sub">
@@ -47,6 +47,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import LogoIcon from '@/assets/logo.svg?component'
 import AuthLoginDialog from '../components/dialogs/AuthLoginDialog.vue'
 import { acceptInvite, previewInvite } from '../services/collabService'
 import { fetchCloudTrees, pullTree, setLocalCloudTs } from '../services/syncService'
@@ -226,6 +227,12 @@ watch(
 
 .share-error-icon {
   font-size: 48px;
+}
+.invite-logo {
+  width: 56px;
+  height: 56px;
+  color: var(--gm-relation, #4a7c57);
+  opacity: 0.85;
 }
 .share-error-title {
   font-size: 16px;

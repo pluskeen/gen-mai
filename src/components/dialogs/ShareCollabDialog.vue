@@ -1,0 +1,700 @@
+<template>
+  <el-dialog
+    :model-value="modelValue"
+    @update:model-value="(v) => emit('update:modelValue', v)"
+    :title="`「${treeName}」`"
+    width="460px"
+    align-center
+    class="share-collab-dialog"
+  >
+    <el-tabs v-model="activeTab" class="sc-tabs">
+      <el-tab-pane label="邀请协作" name="collab" />
+      <el-tab-pane label="分享家谱" name="share" />
+    </el-tabs>
+
+    <!-- 邀请协作 -->
+    <div v-show="activeTab === 'collab'" class="sc-pane">
+      <p class="sc-tip">
+        邀请已注册用户一起维护族谱（需登录接受）。协作者会出现在对方的族谱列表中，可编辑成员与关系。
+      </p>
+
+      <div class="sc-section">
+        <div class="sc-section-title">创建邀请链接</div>
+        <button class="sc-gen-btn" :disabled="creating" @click="handleCreateInvite">
+          {{ creating ? '创建中…' : '生成邀请链接（5 天有效）' }}
+        </button>
+        <div v-if="lastCreatedUrl" class="sc-url-row">
+          <input
+            class="sc-url-input"
+            readonly
+            :value="lastCreatedUrl"
+            @focus="(e) => e.target.select()"
+          />
+          <button class="sc-copy-btn" @click="copyUrl(lastCreatedUrl)">复制</button>
+        </div>
+      </div>
+
+      <div class="sc-section">
+        <div class="sc-section-title">有效邀请</div>
+        <div v-if="collabLoading" class="sc-muted">加载中…</div>
+        <div v-else-if="!invites.length" class="sc-muted">暂无有效邀请</div>
+        <ul v-else class="sc-list">
+          <li v-for="inv in invites" :key="inv.id" class="sc-item">
+            <div class="sc-item-main">
+              <span class="sc-badge">协作者</span>
+              <span class="sc-item-meta">{{ expiryLabel(inv.expiresAt) }}</span>
+            </div>
+            <div class="sc-item-actions">
+              <button class="sc-text-btn" @click="copyInviteLink(inv.token)">复制链接</button>
+              <button
+                class="sc-text-btn danger"
+                :disabled="revokingId === inv.id"
+                @click="handleRevokeInvite(inv)"
+              >
+                撤销
+              </button>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="sc-section">
+        <div class="sc-section-title">协作者</div>
+        <div v-if="collabLoading" class="sc-muted">加载中…</div>
+        <div v-else-if="!collaborators.length" class="sc-muted">暂无协作者</div>
+        <ul v-else class="sc-list">
+          <li v-for="c in collaborators" :key="c.userId" class="sc-item">
+            <div class="sc-item-main">
+              <span class="sc-email">{{ c.email || c.userId.slice(0, 8) + '…' }}</span>
+              <span class="sc-badge">协作者</span>
+            </div>
+            <button
+              class="sc-text-btn danger"
+              :disabled="removingId === c.userId"
+              @click="handleRemoveCollaborator(c)"
+            >
+              移除
+            </button>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 分享家谱 -->
+    <div v-show="activeTab === 'share'" class="sc-pane">
+      <div v-if="shareLoading" class="sc-muted">加载中…</div>
+
+      <template v-else-if="shareInfo">
+        <p class="sc-tip">任何持有链接的人均可查看此族谱（只读，无法编辑）。</p>
+        <div class="share-meta">
+          <div class="share-meta-row">
+            <span class="share-meta-k">有效期</span>
+            <span class="share-meta-v">{{ shareExpiryLabel }}</span>
+          </div>
+          <div class="share-meta-row">
+            <span class="share-meta-k">访问密码</span>
+            <span class="share-meta-v">{{ shareInfo.hasPassword ? '已开启' : '未设置' }}</span>
+          </div>
+          <div class="share-meta-row">
+            <span class="share-meta-k">访问次数</span>
+            <span class="share-meta-v">{{ shareInfo.accessCount ?? 0 }}</span>
+          </div>
+          <div class="share-meta-row">
+            <span class="share-meta-k">最近访问</span>
+            <span class="share-meta-v">{{ shareLastAccessLabel }}</span>
+          </div>
+          <div v-if="shareInfo.hiddenFields.length" class="share-meta-row">
+            <span class="share-meta-k">已隐藏</span>
+            <span class="share-meta-v share-meta-hidden">{{ shareHiddenLabel }}</span>
+          </div>
+        </div>
+        <div class="sc-url-row">
+          <input
+            class="sc-url-input"
+            readonly
+            :value="shareUrl"
+            @focus="(e) => e.target.select()"
+          />
+          <button class="sc-copy-btn" @click="copyShareLink">复制</button>
+        </div>
+        <button class="share-revoke-btn" :disabled="shareRevoking" @click="handleRevokeShare">
+          {{ shareRevoking ? '撤销中…' : '撤销分享' }}
+        </button>
+        <button
+          class="sc-gen-btn sc-gen-btn--secondary"
+          :disabled="shareGenerating"
+          @click="shareInfo = null"
+        >
+          重新生成配置
+        </button>
+      </template>
+
+      <template v-else>
+        <p class="sc-tip">生成一个只读链接，任何人都可以通过链接查看此族谱，无法编辑。</p>
+        <div class="share-config-row">
+          <span class="share-cfg-label">有效期</span>
+          <el-radio-group v-model="newExpiresIn" size="small">
+            <el-radio-button :value="7">7 天</el-radio-button>
+            <el-radio-button :value="30">30 天</el-radio-button>
+            <el-radio-button :value="90">90 天</el-radio-button>
+            <el-radio-button :value="null">永久</el-radio-button>
+          </el-radio-group>
+        </div>
+        <div class="share-config-row">
+          <span class="share-cfg-label">隐藏字段</span>
+          <div class="share-checks">
+            <el-checkbox v-model="newHiddenFields" value="phones">手机号</el-checkbox>
+            <el-checkbox v-model="newHiddenFields" value="birthDate">出生日期</el-checkbox>
+            <el-checkbox v-model="newHiddenFields" value="deathDate">去世日期</el-checkbox>
+            <el-checkbox v-model="newHiddenFields" value="avatar">头像</el-checkbox>
+            <el-checkbox v-model="newHiddenFields" value="notes">备注</el-checkbox>
+            <el-checkbox v-model="newHiddenFields" value="birthStatus">出身（非婚生）</el-checkbox>
+          </div>
+        </div>
+        <div class="share-config-row">
+          <span class="share-cfg-label">访问密码</span>
+          <input
+            v-model="newPassword"
+            type="password"
+            class="share-password-input"
+            maxlength="32"
+            placeholder="建议设置，至少 6 位；留空则无密码"
+          />
+        </div>
+        <p v-if="!newPassword" class="share-privacy-hint">未设置密码时，任何拿到链接的人都能查看。</p>
+        <button class="sc-gen-btn" :disabled="shareGenerating" @click="handleGenerateShare">
+          {{ shareGenerating ? '生成中…' : '生成分享链接' }}
+        </button>
+      </template>
+    </div>
+
+    <template #footer>
+      <el-button @click="emit('update:modelValue', false)">关闭</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup>
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { computed, ref, watch } from 'vue'
+import {
+  createInvite,
+  listCollaborators,
+  listInvites,
+  removeCollaborator,
+  revokeInvite,
+} from '../../services/collabService'
+import { generateShareToken, getShareToken, revokeShareToken } from '../../services/syncService'
+
+const props = defineProps({
+  modelValue: { type: Boolean, default: false },
+  treeId: { type: String, default: '' },
+  treeName: { type: String, default: '' },
+  /** 打开时默认 tab：collab | share */
+  initialTab: { type: String, default: 'collab' },
+})
+const emit = defineEmits(['update:modelValue'])
+
+const activeTab = ref('collab')
+
+// ── 协作 ─────────────────────────────────────────────────────
+const creating = ref(false)
+const lastCreatedUrl = ref('')
+const collabLoading = ref(false)
+const invites = ref([])
+const collaborators = ref([])
+const revokingId = ref(null)
+const removingId = ref(null)
+
+function expiryLabel(expiresAt) {
+  if (!expiresAt) return ''
+  const d = new Date(expiresAt)
+  const days = Math.max(0, Math.ceil((d - Date.now()) / 86400000))
+  return `${days} 天后到期（${d.toLocaleDateString('zh-CN')}）`
+}
+
+function inviteUrl(token) {
+  return `${window.location.origin}/invite/${token}`
+}
+
+async function reloadCollab() {
+  if (!props.treeId) return
+  collabLoading.value = true
+  try {
+    const [inv, cols] = await Promise.all([
+      listInvites(props.treeId),
+      listCollaborators(props.treeId),
+    ])
+    invites.value = inv
+    collaborators.value = cols
+  } catch (e) {
+    ElMessage.error('加载协作信息失败：' + (e?.message ?? ''))
+  } finally {
+    collabLoading.value = false
+  }
+}
+
+async function handleCreateInvite() {
+  creating.value = true
+  try {
+    const data = await createInvite(props.treeId)
+    lastCreatedUrl.value =
+      data.url?.startsWith('http') ? data.url : inviteUrl(data.token)
+    await reloadCollab()
+    ElMessage.success('邀请链接已创建')
+  } catch (e) {
+    ElMessage.error('创建失败：' + (e?.message ?? ''))
+  } finally {
+    creating.value = false
+  }
+}
+
+async function copyUrl(url) {
+  try {
+    await navigator.clipboard.writeText(url)
+    ElMessage.success('链接已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动复制')
+  }
+}
+
+function copyInviteLink(token) {
+  copyUrl(inviteUrl(token))
+}
+
+async function handleRevokeInvite(inv) {
+  try {
+    await ElMessageBox.confirm('撤销后此链接将立即失效，确认？', '撤销邀请', {
+      confirmButtonText: '撤销',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+    revokingId.value = inv.id
+    await revokeInvite(inv.id)
+    if (lastCreatedUrl.value.includes(inv.token)) lastCreatedUrl.value = ''
+    await reloadCollab()
+    ElMessage.success('邀请已撤销')
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error('撤销失败：' + (e?.message ?? ''))
+  } finally {
+    revokingId.value = null
+  }
+}
+
+async function handleRemoveCollaborator(c) {
+  try {
+    await ElMessageBox.confirm(
+      `确认移除协作者「${c.email || c.userId}」？对方本地数据将在下次同步时清除。`,
+      '移除协作者',
+      { confirmButtonText: '移除', cancelButtonText: '取消', type: 'warning' },
+    )
+    removingId.value = c.userId
+    await removeCollaborator(props.treeId, c.userId)
+    await reloadCollab()
+    ElMessage.success('已移除协作者')
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error('移除失败：' + (e?.message ?? ''))
+  } finally {
+    removingId.value = null
+  }
+}
+
+// ── 分享 ─────────────────────────────────────────────────────
+const shareInfo = ref(null)
+const newExpiresIn = ref(30)
+const DEFAULT_HIDDEN_FIELDS = ['phones', 'birthStatus']
+const newHiddenFields = ref([...DEFAULT_HIDDEN_FIELDS])
+const newPassword = ref('')
+const shareLoading = ref(false)
+const shareGenerating = ref(false)
+const shareRevoking = ref(false)
+
+const shareUrl = computed(() =>
+  shareInfo.value?.token ? `${window.location.origin}/share/${shareInfo.value.token}` : '',
+)
+
+const shareExpiryLabel = computed(() => {
+  if (!shareInfo.value?.expiresAt) return '永久有效'
+  const d = new Date(shareInfo.value.expiresAt)
+  if (d < new Date()) return '已过期'
+  const days = Math.ceil((d - Date.now()) / 86400000)
+  return `${days} 天后到期（${d.toLocaleDateString('zh-CN')}）`
+})
+
+const shareHiddenLabel = computed(() => {
+  const MAP = {
+    phones: '手机号',
+    birthDate: '出生日期',
+    deathDate: '去世日期',
+    avatar: '头像',
+    notes: '备注',
+    birthStatus: '出身',
+  }
+  return (shareInfo.value?.hiddenFields ?? []).map((f) => MAP[f] ?? f).join('、')
+})
+
+const shareLastAccessLabel = computed(() => {
+  if (!shareInfo.value?.lastAccessedAt) return '暂无'
+  return new Date(shareInfo.value.lastAccessedAt).toLocaleString('zh-CN')
+})
+
+async function reloadShare() {
+  if (!props.treeId) return
+  shareInfo.value = null
+  newExpiresIn.value = 30
+  newHiddenFields.value = [...DEFAULT_HIDDEN_FIELDS]
+  newPassword.value = ''
+  shareLoading.value = true
+  try {
+    shareInfo.value = await getShareToken(props.treeId)
+  } catch {
+    shareInfo.value = null
+  } finally {
+    shareLoading.value = false
+  }
+}
+
+async function sha256Hex(text) {
+  const bytes = new TextEncoder().encode(text)
+  const buffer = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(buffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+function assertTreeHasMembers() {
+  try {
+    const raw = localStorage.getItem(`zu_pu_tree_${props.treeId}`)
+    const data = raw ? JSON.parse(raw) : null
+    if (!data?.members?.length) {
+      ElMessage.warning('族谱还没有成员，添加后再分享吧')
+      return false
+    }
+  } catch {
+    ElMessage.warning('族谱还没有成员，添加后再分享吧')
+    return false
+  }
+  return true
+}
+
+async function handleGenerateShare() {
+  if (!assertTreeHasMembers()) return
+  if (newExpiresIn.value === null) {
+    try {
+      await ElMessageBox.confirm(
+        '永久有效的链接一旦泄露可长期访问，确认继续？建议改用有限期。',
+        '永久分享确认',
+        { confirmButtonText: '仍用永久', cancelButtonText: '返回修改', type: 'warning' },
+      )
+    } catch {
+      return
+    }
+  }
+  if (newPassword.value && newPassword.value.length < 6) {
+    ElMessage.warning('访问密码至少 6 位')
+    return
+  }
+
+  shareGenerating.value = true
+  try {
+    const passwordHash = newPassword.value ? await sha256Hex(newPassword.value) : null
+    const token = await generateShareToken(
+      props.treeId,
+      newExpiresIn.value,
+      newHiddenFields.value,
+      passwordHash,
+    )
+    shareInfo.value = {
+      token,
+      expiresAt: newExpiresIn.value
+        ? new Date(Date.now() + newExpiresIn.value * 86400000).toISOString()
+        : null,
+      hiddenFields: [...newHiddenFields.value],
+      hasPassword: Boolean(passwordHash),
+      accessCount: 0,
+      lastAccessedAt: null,
+    }
+    newPassword.value = ''
+  } catch (e) {
+    ElMessage.error('生成链接失败：' + (e.message ?? '未知错误'))
+  } finally {
+    shareGenerating.value = false
+  }
+}
+
+async function handleRevokeShare() {
+  try {
+    await ElMessageBox.confirm('撤销后此链接将立即失效，确认？', '撤销分享', {
+      confirmButtonText: '撤销',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+    shareRevoking.value = true
+    await revokeShareToken(props.treeId)
+    shareInfo.value = null
+    ElMessage.success('分享链接已撤销')
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error('撤销失败：' + (e.message ?? ''))
+  } finally {
+    shareRevoking.value = false
+  }
+}
+
+async function copyShareLink() {
+  try {
+    await navigator.clipboard.writeText(shareUrl.value)
+    ElMessage.success('链接已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动复制')
+  }
+}
+
+watch(
+  () => props.modelValue,
+  (visible) => {
+    if (!visible) return
+    activeTab.value = props.initialTab === 'share' ? 'share' : 'collab'
+    lastCreatedUrl.value = ''
+    reloadCollab()
+    reloadShare()
+  },
+)
+</script>
+
+<style scoped>
+.sc-tabs {
+  margin: -6px 0 12px;
+}
+.sc-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 120px;
+}
+.sc-tip {
+  font-size: 13px;
+  color: var(--gm-text-muted);
+  margin: 0;
+  line-height: 1.6;
+}
+.sc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sc-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gm-ink, #3a3832);
+  letter-spacing: 0.02em;
+}
+.sc-gen-btn {
+  padding: 8px 0;
+  width: 100%;
+  background: #4a7c57;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.sc-gen-btn:hover:not(:disabled) {
+  background: #3d6849;
+}
+.sc-gen-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.sc-gen-btn--secondary {
+  margin-top: 4px;
+  background: #f6f0e8;
+  color: #6a5b48;
+  border: 1px solid #dbc9b1;
+}
+.sc-gen-btn--secondary:hover:not(:disabled) {
+  background: #efe6da;
+}
+.sc-url-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sc-url-input {
+  flex: 1;
+  font-size: 12px;
+  padding: 6px 10px;
+  border: 1px solid rgba(200, 196, 188, 0.8);
+  border-radius: 7px;
+  background: rgba(245, 243, 238, 0.8);
+  color: var(--gm-text-primary);
+  outline: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc-copy-btn {
+  padding: 6px 14px;
+  background: #4a7c57;
+  color: #fff;
+  border: none;
+  border-radius: 7px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sc-copy-btn:hover {
+  background: #3d6849;
+}
+.sc-muted {
+  font-size: 12px;
+  color: var(--gm-text-muted);
+}
+.sc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.sc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: rgba(245, 243, 238, 0.6);
+  border: 1px solid rgba(200, 196, 188, 0.5);
+  border-radius: 7px;
+}
+.sc-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.sc-item-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.sc-email {
+  font-size: 12px;
+  color: var(--gm-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc-item-meta {
+  font-size: 11px;
+  color: var(--gm-text-muted);
+}
+.sc-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  background: rgba(74, 124, 87, 0.12);
+  color: #4a7c57;
+  border: 1px solid rgba(74, 124, 87, 0.25);
+}
+.sc-text-btn {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  font-size: 12px;
+  color: #4a7c57;
+  cursor: pointer;
+}
+.sc-text-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.sc-text-btn.danger {
+  color: #c0392b;
+}
+.sc-text-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.share-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  background: rgba(245, 243, 238, 0.6);
+  border-radius: 7px;
+  border: 1px solid rgba(200, 196, 188, 0.5);
+}
+.share-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.share-meta-k {
+  color: var(--gm-text-muted);
+  flex-shrink: 0;
+  min-width: 40px;
+}
+.share-meta-v {
+  color: var(--gm-text-primary);
+}
+.share-meta-hidden {
+  color: #c0752e;
+}
+.share-config-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.share-cfg-label {
+  font-size: 12px;
+  color: var(--gm-text-muted);
+  min-width: 52px;
+}
+.share-checks {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.share-password-input {
+  width: 100%;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(200, 196, 188, 0.9);
+  background: #fff;
+  color: var(--gm-text-primary);
+  padding: 0 10px;
+}
+.share-privacy-hint {
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b87a2a;
+}
+.share-revoke-btn {
+  align-self: flex-start;
+  padding: 4px 10px;
+  background: none;
+  border: 1px solid rgba(220, 60, 60, 0.35);
+  color: #c0392b;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.share-revoke-btn:hover:not(:disabled) {
+  background: rgba(220, 60, 60, 0.08);
+}
+.share-revoke-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+</style>

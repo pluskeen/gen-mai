@@ -727,6 +727,7 @@ Git 能自动合并是因为：文本有**行**这个天然切分单位、冲突
 - [x] 数据安全：覆盖前本地快照 + 破坏性收缩拦截（owner 与协作者均生效）
 - [x] 服务端结构校验：`validate_tree_payload`（GT001–GT004）已并入 `init_schema.sql`
 - [x] 交互文案统一：标题说事实、按钮写动词、危险操作标红、去掉冗余解释
+- [x] 双账号完整自测报告：[collaboration-self-test.md](./collaboration-self-test.md)（2026-12-14）
 
 ---
 
@@ -750,8 +751,7 @@ src/App.vue                                     # init() 上移
 src/router/index.js
 src/views/InviteView.vue
 src/views/ShareView.vue                         # 对照只读体验
-src/components/dialogs/CollabDialog.vue
-src/components/dialogs/ShareDialog.vue
+src/components/dialogs/ShareCollabDialog.vue    # 邀请协作 + 分享家谱合并弹框
 src/components/dialogs/TreeSettingsDialog.vue   # myRole 裁剪
 src/components/dialogs/AuthLoginDialog.vue      # 登录回跳
 src/components/dialogs/SignOutConfirmDialog.vue # 退出清协作树
@@ -762,5 +762,6 @@ tests/services/syncService.test.js
 tests/services/syncGuard.test.js                # 收缩阈值 12 例
 tests/services/historyService.backup.test.js    # 覆盖前备份
 docs/collaboration-mvp.md                       # 本文
+docs/collaboration-self-test.md                 # 双账号自测报告（审核用）
 docs/product-roadmap.md
 ```

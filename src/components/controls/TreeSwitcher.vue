@@ -54,18 +54,10 @@
                 <button
                   class="act-btn"
                   :disabled="!authStore.isLoggedIn"
-                  :title="authStore.isLoggedIn ? '邀请协作' : '登录后可邀请协作'"
-                  @click.stop="openCollabDialog(tree.id, tree.name)"
+                  :title="authStore.isLoggedIn ? '协作与分享' : '登录后可协作与分享'"
+                  @click.stop="openShareCollabDialog(tree.id, tree.name)"
                 >
                   <el-icon><Connection /></el-icon>
-                </button>
-                <button
-                  class="act-btn"
-                  :disabled="!authStore.isLoggedIn"
-                  :title="authStore.isLoggedIn ? '分享只读链接' : '登录后可分享只读链接'"
-                  @click.stop="openShareDialog(tree.id, tree.name)"
-                >
-                  <el-icon><Share /></el-icon>
                 </button>
                 <button
                   class="act-btn"
@@ -171,17 +163,11 @@
     :can-export-poster="!exportingIsEmpty && exportingTreeId === activeTreeId"
     @confirm="handleExportConfirm"
   />
-  <!-- 只读分享对话框 -->
-  <ShareDialog
-    v-model="shareDialogVisible"
-    :tree-id="sharingTreeId"
-    :tree-name="sharingTreeName"
-  />
-  <!-- 协作邀请对话框 -->
-  <CollabDialog
-    v-model="collabDialogVisible"
-    :tree-id="collabTreeId"
-    :tree-name="collabTreeName"
+  <!-- 协作与分享（邀请协作 / 分享家谱） -->
+  <ShareCollabDialog
+    v-model="shareCollabVisible"
+    :tree-id="shareCollabTreeId"
+    :tree-name="shareCollabTreeName"
   />
   <!-- 编辑族谱（名称 / 日期偏好） -->
   <TreeSettingsDialog
@@ -202,13 +188,11 @@ import {
   Download,
   EditPen,
   Right,
-  Share,
 } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import TreeExportDialog from "../dialogs/TreeExportDialog.vue";
-import ShareDialog from "../dialogs/ShareDialog.vue";
-import CollabDialog from "../dialogs/CollabDialog.vue";
+import ShareCollabDialog from "../dialogs/ShareCollabDialog.vue";
 import TreeSettingsDialog from "../dialogs/TreeSettingsDialog.vue";
 import {
   applyImport,
@@ -407,40 +391,16 @@ function onClickOutside(e) {
 onMounted(() => document.addEventListener("mousedown", onClickOutside));
 onUnmounted(() => document.removeEventListener("mousedown", onClickOutside));
 
-// ── 协作对话框 ───────────────────────────────────────────────
-const collabDialogVisible = ref(false);
-const collabTreeId = ref(null);
-const collabTreeName = ref("");
+// ── 协作与分享对话框 ─────────────────────────────────────────
+const shareCollabVisible = ref(false);
+const shareCollabTreeId = ref(null);
+const shareCollabTreeName = ref("");
 
-function openCollabDialog(treeId, treeName) {
+function openShareCollabDialog(treeId, treeName) {
   if (!authStore.isLoggedIn) return;
-  collabTreeId.value = treeId;
-  collabTreeName.value = treeName;
-  collabDialogVisible.value = true;
-  panelOpen.value = false;
-}
-
-// ── 分享对话框 ───────────────────────────────────────────────
-const shareDialogVisible = ref(false);
-const sharingTreeId = ref(null);
-const sharingTreeName = ref("");
-
-function openShareDialog(treeId, treeName) {
-  if (!authStore.isLoggedIn) return;
-  // 空族谱无需分享
-  try {
-    const raw = localStorage.getItem(`zu_pu_tree_${treeId}`);
-    const data = raw ? JSON.parse(raw) : null;
-    if (!data?.members?.length) {
-      panelOpen.value = false;
-      ElMessage.warning("族谱还没有成员，添加后再分享吧");
-      return;
-    }
-  } catch {}
-
-  sharingTreeId.value = treeId;
-  sharingTreeName.value = treeName;
-  shareDialogVisible.value = true;
+  shareCollabTreeId.value = treeId;
+  shareCollabTreeName.value = treeName;
+  shareCollabVisible.value = true;
   panelOpen.value = false;
 }
 
