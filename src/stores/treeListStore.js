@@ -4,12 +4,26 @@ import { normalizeMarriagePolicy } from '../config/relationTypes'
 
 export const useTreeListStore = defineStore('tree-list', () => {
   // 族谱元数据列表（不含成员数据，数据分开存在 localStorage）
-  // [{ id, name, createdAt, dateCalendar?: 'solar'|'lunar', marriagePolicy?: 'plural'|'monogamy' }]
+  // [{ id, name, createdAt, dateCalendar?, marriagePolicy?, myRole?: 'owner'|'editor' }]
+  // myRole 缺省视为 owner（兼容旧 persist）；协作只有「可编辑」一种角色
   const trees       = ref([])
   const activeTreeId = ref(null)
 
   const activeTree = computed(() =>
     trees.value.find(t => t.id === activeTreeId.value) ?? null
+  )
+
+  /** 当前激活族谱的协作角色（缺省 owner） */
+  const activeMyRole = computed(() => activeTree.value?.myRole || 'owner')
+
+  /** 我拥有的族谱（缺省无 myRole 也算 owner） */
+  const ownedTrees = computed(() =>
+    trees.value.filter(t => !t.myRole || t.myRole === 'owner')
+  )
+
+  /** 共享给我的族谱（协作者一律可编辑） */
+  const sharedTrees = computed(() =>
+    trees.value.filter(t => t.myRole === 'editor')
   )
 
   /** 生成一个不与现有族谱冲突的随机 id */
@@ -28,6 +42,7 @@ export const useTreeListStore = defineStore('tree-list', () => {
       createdAt: new Date().toISOString(),
       dateCalendar: dateCalendar === 'lunar' ? 'lunar' : 'solar',
       marriagePolicy: normalizeMarriagePolicy(marriagePolicy),
+      myRole: 'owner',
     })
     return id
   }
@@ -64,13 +79,20 @@ export const useTreeListStore = defineStore('tree-list', () => {
   )
 
   /**
+   * 清除族谱本地三键（数据 / 历史 / 云端时间戳）
+   */
+  function clearTreeLocalData(id) {
+    localStorage.removeItem(`zu_pu_tree_${id}`)
+    localStorage.removeItem(`zu_pu_history_${id}`)
+    localStorage.removeItem(`zu_pu_cloud_ts_${id}`)
+  }
+
+  /**
    * 删除族谱（同时清除对应 localStorage 数据）
    */
   function deleteTree(id) {
     trees.value = trees.value.filter(t => t.id !== id)
-    localStorage.removeItem(`zu_pu_tree_${id}`)
-    localStorage.removeItem(`zu_pu_history_${id}`)
-    localStorage.removeItem(`zu_pu_cloud_ts_${id}`)
+    clearTreeLocalData(id)
     // 如果删的是当前激活树，切到第一棵或置空
     if (activeTreeId.value === id) {
       activeTreeId.value = trees.value[0]?.id ?? null
@@ -87,18 +109,28 @@ export const useTreeListStore = defineStore('tree-list', () => {
   }
 
   /**
-   * 若 id 不存在则添加（用于合并云端族谱列表）
+   * 若 id 不存在则添加（用于合并云端族谱列表）；已存在时仅可选更新 myRole
    */
-  function addTreeIfAbsent(id, name, createdAt, { dateCalendar = 'solar', marriagePolicy } = {}) {
-    if (!trees.value.some(t => t.id === id)) {
-      trees.value.push({
-        id,
-        name,
-        createdAt,
-        dateCalendar: dateCalendar === 'lunar' ? 'lunar' : 'solar',
-        marriagePolicy: normalizeMarriagePolicy(marriagePolicy),
-      })
+  function addTreeIfAbsent(id, name, createdAt, { dateCalendar = 'solar', marriagePolicy, myRole } = {}) {
+    const existing = trees.value.find(t => t.id === id)
+    if (existing) {
+      if (myRole) existing.myRole = myRole
+      return
     }
+    trees.value.push({
+      id,
+      name,
+      createdAt,
+      dateCalendar: dateCalendar === 'lunar' ? 'lunar' : 'solar',
+      marriagePolicy: normalizeMarriagePolicy(marriagePolicy),
+      ...(myRole ? { myRole } : {}),
+    })
+  }
+
+  /** 更新已存在族谱的协作角色 */
+  function setTreeRole(id, role) {
+    const t = trees.value.find(t => t.id === id)
+    if (t) t.myRole = role
   }
 
   /** 清空族谱列表与当前激活项（如登出后重置本地状态） */
@@ -111,14 +143,19 @@ export const useTreeListStore = defineStore('tree-list', () => {
     trees,
     activeTreeId,
     activeTree,
+    activeMyRole,
+    ownedTrees,
+    sharedTrees,
     activeDateCalendar,
     activeMarriagePolicy,
     createTree,
     renameTree,
     updateTreeSettings,
+    clearTreeLocalData,
     deleteTree,
     switchTree,
     addTreeIfAbsent,
+    setTreeRole,
     resetAll,
   }
 }, { persist: true })

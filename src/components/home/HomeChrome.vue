@@ -20,6 +20,7 @@
 
   <ViewSchemeSwitcher />
 
+  <!-- 侧栏编辑入口 -->
   <SideActions
     :is-empty="isEmpty"
     :current-member="baseMember"

@@ -5,6 +5,8 @@ import { supabase } from "../services/supabaseClient";
 export const useAuthStore = defineStore("auth", () => {
   const user = ref(null); // supabase User 对象
   const loading = ref(true); // 初始化中（避免页面闪烁）
+  const initialized = ref(false); // init() 幂等标记
+  let _initPromise = null;
 
   // 同步状态：'idle' | 'syncing' | 'error' | 'success' | 'conflict'
   const syncStatus = ref("idle");
@@ -41,17 +43,23 @@ export const useAuthStore = defineStore("auth", () => {
   const userEmail = computed(() => user.value?.email ?? "");
   const nickname = computed(() => user.value?.user_metadata?.nickname ?? "");
 
-  // 初始化：读取当前 session，并监听变化
+  // 初始化：读取当前 session，并监听变化（幂等；重复调用直接复用同一 Promise）
   async function init() {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    user.value = session?.user ?? null;
-    loading.value = false;
-
-    supabase.auth.onAuthStateChange((_event, session) => {
+    if (initialized.value) return;
+    if (_initPromise) return _initPromise;
+    _initPromise = (async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
       user.value = session?.user ?? null;
-    });
+      loading.value = false;
+
+      supabase.auth.onAuthStateChange((_event, session) => {
+        user.value = session?.user ?? null;
+      });
+      initialized.value = true;
+    })();
+    return _initPromise;
   }
 
   // 邮箱 + 密码登录
@@ -138,6 +146,7 @@ export const useAuthStore = defineStore("auth", () => {
   return {
     user,
     loading,
+    initialized,
     isLoggedIn,
     userId,
     userEmail,

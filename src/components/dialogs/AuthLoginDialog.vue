@@ -71,6 +71,7 @@
 <script setup>
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useTurnstile } from '../../composables/useTurnstile'
 import { useAuthStore } from '../../stores/authStore'
 import PrivacyDialog from './PrivacyDialog.vue'
@@ -78,7 +79,13 @@ import PrivacyDialog from './PrivacyDialog.vue'
 const props = defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])
 
+const route = useRoute()
 const authStore = useAuthStore()
+
+/** 邀请页登录后必须留在 /invite/:token，勿跳走 */
+function isInviteRoute() {
+  return route.name === 'Invite' || String(route.path || '').startsWith('/invite/')
+}
 const {
   turnstileContainer,
   mount: mountTurnstile,
@@ -162,7 +169,9 @@ async function handleSubmit() {
     if (activeTab.value === 'login') {
       await authStore.signIn(form.email.trim(), form.password)
       ElMessage.success('登录成功')
+      // 邀请页：只关弹窗留在原地；其它页同样关弹窗（现有行为）
       emit('update:modelValue', false)
+      if (isInviteRoute()) return
     } else {
       await authStore.signUp(form.email.trim(), form.password)
       form.email = ''

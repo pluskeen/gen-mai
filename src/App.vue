@@ -17,6 +17,7 @@ import RecoveryPasswordDialog from './components/dialogs/RecoveryPasswordDialog.
 import UpdateNotice from './components/UpdateNotice.vue'
 import { useVersionCheck } from './composables/useVersionCheck'
 import { supabase } from './services/supabaseClient'
+import { useAuthStore } from './stores/authStore'
 
 const { hasUpdate, versionInfo, check, dismiss } = useVersionCheck()
 const recoveryVisible = ref(false)
@@ -24,6 +25,9 @@ const recoveryVisible = ref(false)
 onMounted(async () => {
   // 版本检查
   check()
+
+  // 登录态尽早初始化（幂等），保证 /invite/:token 等页能拿到 isLoggedIn
+  await useAuthStore().init()
 
   // Supabase 邮件验证/密码重置回调处理
   const hash = window.location.hash

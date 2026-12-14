@@ -35,52 +35,112 @@
       <div class="switcher-panel" v-if="panelOpen">
         <div class="panel-label">切换族谱</div>
         <div class="tree-list">
-          <div
-            v-for="tree in trees"
-            :key="tree.id"
-            class="tree-item"
-            :class="{ active: tree.id === activeTreeId }"
-          >
-            <span
-              class="item-name"
-              @click="handleSwitch(tree.id)"
-              :title="tree.name"
+          <template v-if="ownedTrees.length">
+            <div class="group-label">我的</div>
+            <div
+              v-for="tree in ownedTrees"
+              :key="tree.id"
+              class="tree-item"
+              :class="{ active: tree.id === activeTreeId }"
             >
-              {{ tree.name }}
-            </span>
-            <div class="item-actions">
-              <button
-                class="act-btn"
-                :disabled="!authStore.isLoggedIn"
-                :title="authStore.isLoggedIn ? '分享只读链接' : '登录后可分享只读链接'"
-                @click.stop="openShareDialog(tree.id, tree.name)"
+              <span
+                class="item-name"
+                @click="handleSwitch(tree.id)"
+                :title="tree.name"
               >
-                <el-icon><Share /></el-icon>
-              </button>
-              <button
-                class="act-btn"
-                title="导出（数据备份 / 海报）"
-                @click.stop="openExportDialog(tree.id, tree.name)"
-              >
-                <el-icon><Download /></el-icon>
-              </button>
-              <button
-                class="act-btn"
-                title="编辑族谱"
-                @click.stop="openSettingsDialog(tree)"
-              >
-                <el-icon><EditPen /></el-icon>
-              </button>
-              <button
-                class="act-btn del-btn"
-                title="删除"
-                @click.stop="handleDelete(tree.id, tree.name)"
-                :disabled="trees.length <= 1"
-              >
-                <el-icon><Delete /></el-icon>
-              </button>
+                {{ tree.name }}
+              </span>
+              <div class="item-actions">
+                <button
+                  class="act-btn"
+                  :disabled="!authStore.isLoggedIn"
+                  :title="authStore.isLoggedIn ? '邀请协作' : '登录后可邀请协作'"
+                  @click.stop="openCollabDialog(tree.id, tree.name)"
+                >
+                  <el-icon><Connection /></el-icon>
+                </button>
+                <button
+                  class="act-btn"
+                  :disabled="!authStore.isLoggedIn"
+                  :title="authStore.isLoggedIn ? '分享只读链接' : '登录后可分享只读链接'"
+                  @click.stop="openShareDialog(tree.id, tree.name)"
+                >
+                  <el-icon><Share /></el-icon>
+                </button>
+                <button
+                  class="act-btn"
+                  title="导出（数据备份 / 海报）"
+                  @click.stop="openExportDialog(tree.id, tree.name)"
+                >
+                  <el-icon><Download /></el-icon>
+                </button>
+                <button
+                  class="act-btn"
+                  title="编辑族谱"
+                  @click.stop="openSettingsDialog(tree)"
+                >
+                  <el-icon><EditPen /></el-icon>
+                </button>
+                <button
+                  class="act-btn del-btn"
+                  title="删除"
+                  @click.stop="handleDelete(tree.id, tree.name)"
+                  :disabled="trees.length <= 1"
+                >
+                  <el-icon><Delete /></el-icon>
+                </button>
+              </div>
             </div>
-          </div>
+          </template>
+
+          <template v-if="sharedTrees.length">
+            <div class="group-label">共享给我</div>
+            <div
+              v-for="tree in sharedTrees"
+              :key="tree.id"
+              class="tree-item"
+              :class="{ active: tree.id === activeTreeId }"
+            >
+              <span
+                class="item-name"
+                @click="handleSwitch(tree.id)"
+                :title="tree.name"
+              >
+                {{ tree.name }}
+              </span>
+              <span
+                v-if="tree.myRole === 'editor'"
+                class="role-badge editor"
+                title="协作中，可编辑"
+              >
+                协作
+              </span>
+              <div class="item-actions">
+                <button
+                  class="act-btn"
+                  title="导出（数据备份 / 海报）"
+                  @click.stop="openExportDialog(tree.id, tree.name)"
+                >
+                  <el-icon><Download /></el-icon>
+                </button>
+                <button
+                  v-if="tree.myRole === 'editor'"
+                  class="act-btn"
+                  title="编辑族谱"
+                  @click.stop="openSettingsDialog(tree)"
+                >
+                  <el-icon><EditPen /></el-icon>
+                </button>
+                <button
+                  class="act-btn del-btn"
+                  title="离开协作"
+                  @click.stop="handleLeave(tree.id, tree.name)"
+                >
+                  <el-icon><Right /></el-icon>
+                </button>
+              </div>
+            </div>
+          </template>
         </div>
 
         <div class="panel-divider"></div>
@@ -117,6 +177,12 @@
     :tree-id="sharingTreeId"
     :tree-name="sharingTreeName"
   />
+  <!-- 协作邀请对话框 -->
+  <CollabDialog
+    v-model="collabDialogVisible"
+    :tree-id="collabTreeId"
+    :tree-name="collabTreeName"
+  />
   <!-- 编辑族谱（名称 / 日期偏好） -->
   <TreeSettingsDialog
     v-model="settingsDialogVisible"
@@ -124,27 +190,32 @@
     :tree-name="settingsTreeName"
     :date-calendar="settingsDateCalendar"
     :marriage-policy="settingsMarriagePolicy"
+    :my-role="settingsMyRole"
     @save="handleSettingsSave"
   />
 </template>
 
 <script setup>
 import {
+  Connection,
   Delete,
   Download,
   EditPen,
+  Right,
   Share,
 } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import TreeExportDialog from "../dialogs/TreeExportDialog.vue";
 import ShareDialog from "../dialogs/ShareDialog.vue";
+import CollabDialog from "../dialogs/CollabDialog.vue";
 import TreeSettingsDialog from "../dialogs/TreeSettingsDialog.vue";
 import {
   applyImport,
   exportTrees,
   parseImportFile,
 } from "../../services/treeDataExportService";
+import { leaveCollaborator } from "../../services/collabService";
 import {
   deleteCloudTree,
   setLocalCloudTs,
@@ -160,6 +231,8 @@ const treeStore = useTreeStore();
 const authStore = useAuthStore();
 
 const trees = computed(() => treeListStore.trees);
+const ownedTrees = computed(() => treeListStore.ownedTrees);
+const sharedTrees = computed(() => treeListStore.sharedTrees);
 const activeTreeId = computed(() => treeListStore.activeTreeId);
 const activeTreeName = computed(
   () => treeListStore.activeTree?.name ?? "未选择族谱",
@@ -173,6 +246,10 @@ function togglePanel() {
 }
 
 const emit = defineEmits(["switch", "export-poster"]);
+
+function treeRole(tree) {
+  return tree?.myRole || "owner";
+}
 
 function handleSwitch(id) {
   if (id === activeTreeId.value) {
@@ -209,22 +286,34 @@ const settingsTreeId = ref("");
 const settingsTreeName = ref("");
 const settingsDateCalendar = ref("solar");
 const settingsMarriagePolicy = ref("plural");
+const settingsMyRole = ref("owner");
 
 function openSettingsDialog(tree) {
   settingsTreeId.value = tree.id;
   settingsTreeName.value = tree.name;
   settingsDateCalendar.value = tree.dateCalendar === "lunar" ? "lunar" : "solar";
   settingsMarriagePolicy.value = normalizeMarriagePolicy(tree.marriagePolicy);
+  settingsMyRole.value = treeRole(tree);
   settingsDialogVisible.value = true;
   panelOpen.value = false;
 }
 
 async function handleSettingsSave({ treeId, name, dateCalendar, marriagePolicy }) {
+  const role = settingsMyRole.value || "owner";
   const prevPolicy = normalizeMarriagePolicy(
     treeListStore.trees.find((t) => t.id === treeId)?.marriagePolicy,
   );
-  treeListStore.updateTreeSettings(treeId, { name, dateCalendar, marriagePolicy });
-  if (marriagePolicy === MarriagePolicy.MONOGAMY && prevPolicy !== MarriagePolicy.MONOGAMY) {
+  const patch = { name };
+  if (role === "owner") {
+    patch.dateCalendar = dateCalendar;
+    patch.marriagePolicy = marriagePolicy;
+  }
+  treeListStore.updateTreeSettings(treeId, patch);
+  if (
+    role === "owner" &&
+    marriagePolicy === MarriagePolicy.MONOGAMY &&
+    prevPolicy !== MarriagePolicy.MONOGAMY
+  ) {
     ElMessage.info("已改为「仅一段存续」，已有的多段存续婚姻会在数据校验中提示");
   }
   if (!authStore.isLoggedIn) {
@@ -232,8 +321,11 @@ async function handleSettingsSave({ treeId, name, dateCalendar, marriagePolicy }
     return;
   }
   try {
-    // 只更新 trees 元数据，绝不整树 push（避免本地缺成员时清空云端）
-    const { updatedAt } = await updateTreeMeta(treeId, { name, dateCalendar, marriagePolicy });
+    const { updatedAt } = await updateTreeMeta(
+      treeId,
+      { name, dateCalendar, marriagePolicy },
+      { myRole: role },
+    );
     setLocalCloudTs(treeId, updatedAt);
     ElMessage.success("族谱设置已保存并同步");
   } catch (e) {
@@ -276,6 +368,36 @@ async function handleDelete(id, name) {
   } catch {}
 }
 
+async function handleLeave(id, name) {
+  try {
+    await ElMessageBox.confirm(
+      `确认离开「${name}」？将从本机移除该族谱，云端数据不受影响。`,
+      "离开协作",
+      {
+        confirmButtonText: "离开",
+        cancelButtonText: "取消",
+        type: "warning",
+      },
+    );
+    if (authStore.isLoggedIn) {
+      try {
+        await leaveCollaborator(id);
+      } catch (e) {
+        ElMessage.error("离开失败：" + (e?.message ?? ""));
+        return;
+      }
+    }
+    const isActive = id === activeTreeId.value;
+    treeListStore.deleteTree(id);
+    if (isActive && trees.value.length > 0) {
+      const newId = trees.value[0].id;
+      treeListStore.switchTree(newId);
+      emit("switch", newId);
+    }
+    ElMessage.success("已离开协作");
+  } catch {}
+}
+
 // 点击外部关闭
 function onClickOutside(e) {
   if (wrapRef.value && !wrapRef.value.contains(e.target)) {
@@ -284,6 +406,19 @@ function onClickOutside(e) {
 }
 onMounted(() => document.addEventListener("mousedown", onClickOutside));
 onUnmounted(() => document.removeEventListener("mousedown", onClickOutside));
+
+// ── 协作对话框 ───────────────────────────────────────────────
+const collabDialogVisible = ref(false);
+const collabTreeId = ref(null);
+const collabTreeName = ref("");
+
+function openCollabDialog(treeId, treeName) {
+  if (!authStore.isLoggedIn) return;
+  collabTreeId.value = treeId;
+  collabTreeName.value = treeName;
+  collabDialogVisible.value = true;
+  panelOpen.value = false;
+}
 
 // ── 分享对话框 ───────────────────────────────────────────────
 const shareDialogVisible = ref(false);
@@ -472,8 +607,8 @@ async function handleImport(e) {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  min-width: 220px;
-  max-width: 280px;
+  min-width: 260px;
+  max-width: 320px;
   background: var(--gm-panel-bg);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -493,11 +628,18 @@ async function handleImport(e) {
   letter-spacing: 0.04em;
 }
 
+.group-label {
+  font-size: 11px;
+  color: var(--gm-text-muted);
+  padding: 6px 8px 2px;
+  letter-spacing: 0.04em;
+}
+
 .tree-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 240px;
+  max-height: 280px;
   overflow-y: auto;
 }
 
@@ -524,10 +666,24 @@ async function handleImport(e) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .tree-item.active .item-name {
   font-weight: 600;
   color: #4a7c57;
+}
+
+.role-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 8px;
+  line-height: 1.4;
+}
+.role-badge.editor {
+  background: rgba(74, 124, 87, 0.12);
+  color: #4a7c57;
+  border: 1px solid rgba(74, 124, 87, 0.25);
 }
 
 .item-actions {

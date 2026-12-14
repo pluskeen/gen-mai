@@ -605,7 +605,7 @@ calcTitle(me→gfa)  code 无（不可达）
 
 | 层 | 位置 |
 |---|---|
-| DB | `supabase/migrations/20261210180000_title_aliases.sql`：新列 + object 约束 + `DROP COLUMN kinship_mode` |
+| DB | `supabase/migrations/20261204000001_init_schema.sql`：`trees.title_aliases` 列 + object 约束（`kinship_mode` 已移除） |
 | 触发器 | 同迁移内 `set_trees_updated_at` 的 `content_changed` 含 `title_aliases` |
 | RPC | 同迁移内 `push_tree` 三支写入 |
 | Edge | `supabase/functions/share-tree/index.ts`：select 与返回 payload |

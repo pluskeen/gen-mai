@@ -9,8 +9,8 @@
     <el-checkbox v-model="signOutClearData">同时清除本机族谱数据</el-checkbox>
     <p class="signout-hint">
       {{ signOutClearData
-        ? '将删除本浏览器中的族谱、历史记录与同步标记，适合公共电脑。云端数据不受影响。'
-        : '仅退出账号。本机数据会保留，下次登录可继续编辑或同步。' }}
+        ? '将删除本浏览器中的族谱、历史记录与同步标记，适合公共电脑。云端数据不受影响。协作树总会从本机移除。'
+        : '仅退出账号。本人拥有的族谱会保留在本机；共享给我的协作树会从本机清除。' }}
     </p>
     <template #footer>
       <el-button @click="$emit('update:modelValue', false)">取消</el-button>
@@ -42,7 +42,32 @@ watch(
   },
 )
 
+/** 非 owner 协作树一律清本地并从列表移除 */
+function clearCollaboratorTrees() {
+  const collabIds = treeListStore.trees
+    .filter((t) => t.myRole === 'editor')
+    .map((t) => t.id)
+  const activeWasCollab = collabIds.includes(treeListStore.activeTreeId)
+
+  for (const id of collabIds) {
+    treeListStore.deleteTree(id)
+  }
+
+  if (activeWasCollab) {
+    if (treeListStore.activeTreeId) {
+      treeStore.loadTree(treeListStore.activeTreeId)
+    } else {
+      treeStore.members.splice(0)
+      treeStore.relationships.splice(0)
+      treeStore.currentMember = null
+    }
+  }
+}
+
 async function confirmSignOut() {
+  // 无论是否勾选「清除本机」，协作树都清本地
+  clearCollaboratorTrees()
+
   if (signOutClearData.value) {
     Object.keys(localStorage)
       .filter(k => k.startsWith('zu_pu_') || k === 'tree-list')
@@ -54,6 +79,7 @@ async function confirmSignOut() {
     const id = treeListStore.createTree('默认家谱')
     treeListStore.switchTree(id)
   }
+
   await authStore.signOut()
   emit('update:modelValue', false)
   ElMessage.info('已退出登录')

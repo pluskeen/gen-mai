@@ -2,7 +2,12 @@
   <div class="canvas-page" :class="{ 'is-focus-mode': focusMode }">
     <LogoSvg class="canvas-watermark" v-if="treeStore.members.length === 0" />
 
+    <div v-if="!treeListStore.activeTreeId" class="empty-tree-state">
+      暂无族谱，请新建或接受邀请
+    </div>
+
     <FamilyTree
+      v-if="treeListStore.activeTreeId"
       ref="familyTreeRef"
       :members="treeStore.members"
       :relationships="treeStore.relationships"
@@ -103,14 +108,12 @@ import { parentlessWarning, useHomeDialogs } from "../composables/useHomeDialogs
 import { useIssueNavigation } from "../composables/useIssueNavigation";
 import { useSelectMode } from "../composables/useSelectMode";
 import { exportPosterPng } from "../services/posterExportService";
-import { useAuthStore } from "../stores/authStore";
 import { useTreeListStore } from "../stores/treeListStore";
 import { useTreeStore } from "../stores/treeStore";
 import { useViewSchemeStore } from "../stores/viewSchemeStore";
 
 const treeStore = useTreeStore();
 const treeListStore = useTreeListStore();
-const authStore = useAuthStore();
 const viewSchemeStore = useViewSchemeStore();
 const familyTreeRef = ref(null);
 const focusMode = ref(false);
@@ -145,12 +148,14 @@ const { handleLocateIssue, handleEditIssueMember } = useIssueNavigation({
 });
 
 onMounted(async () => {
-  if (treeListStore.trees.length === 0) treeListStore.switchTree(treeListStore.createTree("默认家谱"));
+  // 列表空时建默认家谱（未登录 / 自有空账号仍需要）；accept 后会有共享树，不会误建
+  if (treeListStore.trees.length === 0) {
+    treeListStore.switchTree(treeListStore.createTree("默认家谱"));
+  }
   if (treeListStore.activeTreeId) {
     treeStore.loadTree(treeListStore.activeTreeId);
     runFullValidation();
   }
-  authStore.init();
   if (treeStore.members.length > 0) focusFamilyTree();
   window.addEventListener("keydown", onGlobalKeydown);
 });
@@ -290,6 +295,20 @@ async function handleExportPoster({ resolution, hideAvatars, includeSensitiveTag
   pointer-events: none;
   user-select: none;
   z-index: 0;
+}
+
+.empty-tree-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+  color: var(--gm-ink-muted);
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  user-select: none;
 }
 
 .canvas-page.is-focus-mode :deep(.bottom-actions) {

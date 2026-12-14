@@ -96,12 +96,45 @@ function rowToRel(row) {
 
 /** push_tree 乐观锁未命中时数据库抛出的 SQLSTATE */
 const SYNC_CONFLICT_CODE = 'GM409'
+/** push_tree 服务端结构校验失败时抛出的 SQLSTATE */
+const PAYLOAD_INVALID_CODE = '22023'
 
 /** 推送遇到乐观锁冲突时抛出：expectedCloudTs 传入后，云端 trees.updated_at 在检测后已被其他设备改写 */
 export class SyncConflictError extends Error {
   constructor() {
     super('云端数据已更新，需要先处理冲突')
     this.code = 'SYNC_CONFLICT'
+  }
+}
+
+/** 服务端结构校验失败时抛出：payload 含不可能入库的脏数据（引用缺失、重复 id 等） */
+export class TreePayloadInvalidError extends Error {
+  /** @param {Array<{code: string, message: string, items: any[]}>} problems */
+  constructor(problems = []) {
+    super(problems[0]?.message ?? '数据校验未通过')
+    this.code = 'TREE_PAYLOAD_INVALID'
+    this.problems = problems
+  }
+
+  /** 汇总成单行，供 toast 显示 */
+  get summary() {
+    if (!this.problems.length) return '数据校验未通过'
+    return this.problems.map(p => `${p.message}（${p.items?.length ?? 0} 处）`).join('；')
+  }
+}
+
+/**
+ * 从 Postgres 错误的 detail 里解析结构化问题。
+ * push_tree 用 DETAIL 承载 validate_tree_payload 的 JSON 数组。
+ */
+function parsePayloadProblems(error) {
+  const raw = error?.details ?? error?.detail ?? ''
+  if (typeof raw !== 'string' || !raw.trim().startsWith('[')) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
   }
 }
 
@@ -145,6 +178,7 @@ export async function pushTree(treeId, treeName, familyData, expectedCloudTs = n
   })
   if (error) {
     if (error.code === SYNC_CONFLICT_CODE) throw new SyncConflictError()
+    if (error.code === PAYLOAD_INVALID_CODE) throw new TreePayloadInvalidError(parsePayloadProblems(error))
     throw error
   }
   return { updatedAt: data }
@@ -152,13 +186,17 @@ export async function pushTree(treeId, treeName, familyData, expectedCloudTs = n
 
 // ── 拉取（云端 → 本地）──────────────────────────────────────
 
+/** trees 表对外可读列白名单（不含 share_* / hidden_fields 等敏感列） */
+const TREE_PUBLIC_COLUMNS =
+  'id, user_id, name, title_aliases, date_calendar, marriage_policy, created_at, updated_at'
+
 /**
  * 从 Supabase 拉取族谱数据，返回本地格式。
  * @returns {{ name: string, titleAliases: Record<string, string>, dateCalendar: string, marriagePolicy: string, members: any[], relationships: any[], updatedAt: string }}
  */
 export async function pullTree(treeId) {
   const [treeRes, membersRes, relsRes] = await Promise.all([
-    supabase.from('trees').select('*').eq('id', treeId).single(),
+    supabase.from('trees').select(TREE_PUBLIC_COLUMNS).eq('id', treeId).single(),
     supabase.from('members').select('*').eq('tree_id', treeId),
     supabase.from('relationships').select('*').eq('tree_id', treeId),
   ])
@@ -179,31 +217,66 @@ export async function pullTree(treeId) {
 // ── 获取用户所有云端族谱列表 ──────────────────────────────────
 
 /**
- * @returns {{ id, name, created_at, updated_at, date_calendar, marriage_policy }[]}
+ * 我拥有 ∪ 我协作的族谱；每项带 my_role（'owner'|'editor'）与 user_id。
+ * @returns {{ id, user_id, name, created_at, updated_at, date_calendar, marriage_policy, my_role }[]}
  */
 export async function fetchCloudTrees(userId) {
-  const { data, error } = await supabase
-    .from('trees')
-    .select('id, name, created_at, updated_at, date_calendar, marriage_policy')
-    .eq('user_id', userId)
-    .order('created_at')
-  if (error) throw error
-  return data ?? []
+  const listCols = 'id, user_id, name, created_at, updated_at, date_calendar, marriage_policy'
+
+  const [ownedRes, collabRes] = await Promise.all([
+    supabase
+      .from('trees')
+      .select(listCols)
+      .eq('user_id', userId)
+      .order('created_at'),
+    supabase
+      .from('tree_collaborators')
+      .select('tree_id, role')
+      .eq('user_id', userId),
+  ])
+  if (ownedRes.error) throw ownedRes.error
+  if (collabRes.error) throw collabRes.error
+
+  const owned = (ownedRes.data ?? []).map(t => ({ ...t, my_role: 'owner' }))
+  const ownedIds = new Set(owned.map(t => t.id))
+
+  const collabRows = (collabRes.data ?? []).filter(r => r.tree_id && !ownedIds.has(r.tree_id))
+  const collabIds = [...new Set(collabRows.map(r => r.tree_id))]
+
+  let shared = []
+  if (collabIds.length > 0) {
+    const { data, error } = await supabase
+      .from('trees')
+      .select(listCols)
+      .in('id', collabIds)
+      .order('created_at')
+    if (error) throw error
+    // 协作只有「可编辑」一种角色
+    shared = (data ?? []).map(t => ({ ...t, my_role: 'editor' }))
+  }
+
+  return [...owned, ...shared]
 }
 
 /**
  * 仅更新族谱元数据（名称 / 日期偏好 / 婚姻制度），不触碰 members / relationships。
  * 用于设置弹框保存，避免用可能不完整的本地成员数据整树覆盖云端。
+ * owner 全字段；协作者（editor）只允许改名称。
+ * @param {{ myRole?: 'owner'|'editor' }} [opts]
  * @returns {{ updatedAt: string }}
  */
-export async function updateTreeMeta(treeId, { name, dateCalendar, marriagePolicy }) {
-  const updatedAt = new Date().toISOString()
-  const patch = { updated_at: updatedAt }
+export async function updateTreeMeta(treeId, { name, dateCalendar, marriagePolicy }, { myRole } = {}) {
+  const role = myRole || 'owner'
+  // updated_at 已收回写权限：版本号由数据库触发器按内容变更单调推进
+  const patch = {}
   if (typeof name === 'string' && name.trim()) patch.name = name.trim()
-  if (dateCalendar === 'lunar' || dateCalendar === 'solar') {
-    patch.date_calendar = dateCalendar
+  // 协作者仅允许改名称；婚姻/日期仅 owner
+  if (role === 'owner') {
+    if (dateCalendar === 'lunar' || dateCalendar === 'solar') {
+      patch.date_calendar = dateCalendar
+    }
+    if (marriagePolicy) patch.marriage_policy = normalizeMarriagePolicy(marriagePolicy)
   }
-  if (marriagePolicy) patch.marriage_policy = normalizeMarriagePolicy(marriagePolicy)
   const { data, error } = await supabase
     .from('trees')
     .update(patch)
@@ -213,7 +286,7 @@ export async function updateTreeMeta(treeId, { name, dateCalendar, marriagePolic
   if (!data?.length) {
     throw new Error('族谱尚未同步到云端，请先同步后再改设置')
   }
-  return { updatedAt: data[0].updated_at ?? updatedAt }
+  return { updatedAt: data[0].updated_at ?? getLocalCloudTs(treeId) }
 }
 
 // ── 删除云端族谱 ─────────────────────────────────────────────
@@ -224,6 +297,24 @@ export async function deleteCloudTree(treeId) {
 }
 
 // ── 冲突检测辅助 ───────────────────────────────────────────────
+
+/** 读取云端某树的成员 / 关系数量（只取 count，不传数据体） */
+export async function getCloudCounts(treeId) {
+  const members = await supabase
+    .from('members')
+    .select('id', { count: 'exact', head: true })
+    .eq('tree_id', treeId)
+  if (members.error) throw members.error
+  const rels = await supabase
+    .from('relationships')
+    .select('id', { count: 'exact', head: true })
+    .eq('tree_id', treeId)
+  if (rels.error) throw rels.error
+  return {
+    members:       members.count ?? 0,
+    relationships: rels.count ?? 0,
+  }
+}
 
 /** 获取云端 trees.updated_at（用于冲突检测） */
 export async function getCloudUpdatedAt(treeId) {
@@ -249,73 +340,48 @@ export function setLocalCloudTs(treeId, ts) {
 // ── 只读分享 token ────────────────────────────────────────────
 
 /**
- * 生成（或重置）分享 token，返回新 token 字符串
+ * 生成（或重置）分享 token，返回新 token 字符串。
+ * 分享配置存于 tree_share_settings，仅 owner 可经 RPC 读写（列级权限已从 trees 收回）。
  * @param {string} treeId
  * @param {number|null} expiresInDays - null 表示永不过期
  * @param {string[]} hiddenFields - 要隐藏的字段，如 ['phones','birthDate','notes']
  * @param {string|null} passwordHash - 可选密码哈希（SHA-256 hex）
  */
 export async function generateShareToken(treeId, expiresInDays = null, hiddenFields = [], passwordHash = null) {
-  const token = crypto.randomUUID()
-  const expiresAt = expiresInDays
-    ? new Date(Date.now() + expiresInDays * 86400000).toISOString()
-    : null
-  const { data, error } = await supabase
-    .from('trees')
-    .update({
-      share_token: token,
-      share_expires_at: expiresAt,
-      hidden_fields: hiddenFields,
-      share_password_hash: passwordHash,
-      share_failed_attempts: 0,
-      share_blocked_until: null,
-      share_access_count: 0,
-      share_last_accessed_at: null,
-    })
-    .eq('id', treeId)
-    .select('id')
+  const { data, error } = await supabase.rpc('set_tree_share', {
+    p_tree_id:         treeId,
+    p_expires_in_days: expiresInDays,
+    p_hidden_fields:   hiddenFields ?? [],
+    p_password_hash:   passwordHash,
+  })
   if (error) throw error
-  if (!data?.length) {
+  if (!data?.token) {
     throw new Error('族谱尚未同步到云端，请先点击同步后再生成分享链接')
   }
-  return token
+  return data.token
 }
 
 /** 撤销分享（清除 token） */
 export async function revokeShareToken(treeId) {
-  const { error } = await supabase
-    .from('trees')
-    .update({
-      share_token: null,
-      share_expires_at: null,
-      hidden_fields: [],
-      share_password_hash: null,
-      share_failed_attempts: 0,
-      share_blocked_until: null,
-    })
-    .eq('id', treeId)
+  const { error } = await supabase.rpc('revoke_tree_share', { p_tree_id: treeId })
   if (error) throw error
 }
 
 /**
- * 获取当前族谱的分享配置，无 token 则返回 null
+ * 获取当前族谱的分享配置，无 token 则返回 null。
  * @returns {{ token: string, expiresAt: string|null, hiddenFields: string[], hasPassword: boolean, accessCount: number, lastAccessedAt: string|null } | null}
  */
 export async function getShareToken(treeId) {
-  const { data, error } = await supabase
-    .from('trees')
-    .select('share_token, share_expires_at, hidden_fields, share_password_hash, share_access_count, share_last_accessed_at')
-    .eq('id', treeId)
-    .single()
+  const { data, error } = await supabase.rpc('get_tree_share', { p_tree_id: treeId })
   if (error) throw error
-  if (!data?.share_token) return null
+  if (!data?.token) return null
   return {
-    token:        data.share_token,
-    expiresAt:    data.share_expires_at ?? null,
-    hiddenFields: data.hidden_fields    ?? [],
-    hasPassword:  Boolean(data.share_password_hash),
-    accessCount:  Number(data.share_access_count ?? 0),
-    lastAccessedAt: data.share_last_accessed_at ?? null,
+    token:        data.token,
+    expiresAt:    data.expiresAt ?? null,
+    hiddenFields: data.hiddenFields ?? [],
+    hasPassword:  Boolean(data.hasPassword),
+    accessCount:  Number(data.accessCount ?? 0),
+    lastAccessedAt: data.lastAccessedAt ?? null,
   }
 }
 

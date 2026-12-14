@@ -17,6 +17,11 @@ const routes = [
     component: () => import('../views/ShareView.vue')
   },
   {
+    path: '/invite/:token',
+    name: 'Invite',
+    component: () => import('../views/InviteView.vue'),
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'NotFound',
     component: () => import('../views/NotFound.vue')

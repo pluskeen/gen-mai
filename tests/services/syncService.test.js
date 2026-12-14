@@ -59,9 +59,17 @@ vi.mock("../../src/services/supabaseClient.js", () => ({
   isSupabaseConfigured: true,
 }));
 
-const { pushTree, SyncConflictError, getLocalCloudTs, setLocalCloudTs } = await import(
-  "../../src/services/syncService.js"
-);
+const {
+  pushTree,
+  SyncConflictError,
+  TreePayloadInvalidError,
+  getLocalCloudTs,
+  setLocalCloudTs,
+  generateShareToken,
+  getShareToken,
+  revokeShareToken,
+  updateTreeMeta,
+} = await import("../../src/services/syncService.js");
 const { installLocalStorageMock } = await import("../helpers/localStorageMock.js");
 
 installLocalStorageMock();
@@ -113,6 +121,41 @@ describe("syncService", () => {
       const boom = { code: "42501", message: "permission denied" };
       mock.setRpcResult({ data: null, error: boom });
       await expect(pushTree("t1", "族谱", familyData, null)).rejects.toBe(boom);
+    });
+
+    it("服务端结构校验失败（22023 + DETAIL JSON）时抛出 TreePayloadInvalidError", async () => {
+      const problems = [
+        { code: "GT001", message: "关系引用了不存在的成员", items: [{ relationId: 9 }] },
+        { code: "GT003", message: "存在重复关系", items: [{ memberId: 1 }, { memberId: 2 }] },
+      ];
+      mock.setRpcResult({
+        data: null,
+        error: { code: "22023", message: "tree payload is invalid", details: JSON.stringify(problems) },
+      });
+      const err = await pushTree("t1", "族谱", familyData, "2026-01-01T00:00:00.000Z").catch(e => e);
+      expect(err).toBeInstanceOf(TreePayloadInvalidError);
+      expect(err.problems).toHaveLength(2);
+      // summary 应把每类问题及数量拼成人话
+      expect(err.summary).toContain("关系引用了不存在的成员（1 处）");
+      expect(err.summary).toContain("存在重复关系（2 处）");
+    });
+
+    it("DETAIL 不是合法 JSON 时 problems 退化为空数组，不抛解析错误", async () => {
+      mock.setRpcResult({
+        data: null,
+        error: { code: "22023", message: "tree payload is invalid", details: "not-json" },
+      });
+      const err = await pushTree("t1", "族谱", familyData, null).catch(e => e);
+      expect(err).toBeInstanceOf(TreePayloadInvalidError);
+      expect(err.problems).toEqual([]);
+      expect(err.summary).toBe("数据校验未通过");
+    });
+
+    it("22023 但 DETAIL 缺失时仍给出兜底文案", async () => {
+      mock.setRpcResult({ data: null, error: { code: "22023", message: "invalid" } });
+      const err = await pushTree("t1", "族谱", familyData, null).catch(e => e);
+      expect(err).toBeInstanceOf(TreePayloadInvalidError);
+      expect(err.summary).toBe("数据校验未通过");
     });
 
     it("关系只推送两端都在本族谱、非自环的；同 id 或同一条关系重复时只保留第一条", async () => {
@@ -170,6 +213,118 @@ describe("syncService", () => {
     it("ts 为空值时不写入", () => {
       setLocalCloudTs("t1", null);
       expect(getLocalCloudTs("t1")).toBeNull();
+    });
+  });
+
+  // 分享配置已从 trees 拆到 tree_share_settings（含密码哈希，仅 owner 经 RPC 可达）。
+  // 以下用例锁住「读侧不再直接访问 trees.share_*」这一收敛，防止回归到列级泄露。
+  describe("只读分享：一律经 owner RPC，不再直读写 trees.share_*", () => {
+    it("generateShareToken 走 set_tree_share，且不直写 trees 表", async () => {
+      mock.setRpcResult({ data: { token: "tok-1" }, error: null });
+      const token = await generateShareToken("t1", 5, ["phones"], "hash123");
+
+      expect(token).toBe("tok-1");
+      expect(mock.rpcCalls).toHaveLength(1);
+      expect(mock.rpcCalls[0].fn).toBe("set_tree_share");
+      expect(mock.rpcCalls[0].args).toEqual({
+        p_tree_id: "t1",
+        p_expires_in_days: 5,
+        p_hidden_fields: ["phones"],
+        p_password_hash: "hash123",
+      });
+      expect(mock.calls.filter((c) => c.name === "update")).toHaveLength(0);
+    });
+
+    it("RPC 未返回 token 时提示先同步，而不是静默成功", async () => {
+      mock.setRpcResult({ data: null, error: null });
+      await expect(generateShareToken("t1")).rejects.toThrow("请先");
+    });
+
+    it("getShareToken 走 get_tree_share，并把 snake_case 结果映射为 camelCase", async () => {
+      mock.setRpcResult({
+        data: {
+          token: "tok-1",
+          expiresAt: "2026-01-01T00:00:00.000Z",
+          hiddenFields: ["phones"],
+          hasPassword: true,
+          accessCount: 3,
+          lastAccessedAt: null,
+        },
+        error: null,
+      });
+      const info = await getShareToken("t1");
+
+      expect(mock.rpcCalls[0].fn).toBe("get_tree_share");
+      expect(info).toMatchObject({
+        token: "tok-1",
+        hiddenFields: ["phones"],
+        hasPassword: true,
+        accessCount: 3,
+      });
+      expect(mock.calls.filter((c) => c.name === "select")).toHaveLength(0);
+    });
+
+    it("未开启分享时 getShareToken 返回 null", async () => {
+      mock.setRpcResult({ data: null, error: null });
+      expect(await getShareToken("t1")).toBeNull();
+    });
+
+    it("revokeShareToken 走 revoke_tree_share", async () => {
+      mock.setRpcResult({ data: true, error: null });
+      await revokeShareToken("t1");
+      expect(mock.rpcCalls[0]).toMatchObject({ fn: "revoke_tree_share", args: { p_tree_id: "t1" } });
+      expect(mock.calls.filter((c) => c.name === "update")).toHaveLength(0);
+    });
+
+    it("RPC 报非 owner（42501）时原样抛错，便于 UI 提示", async () => {
+      const denied = { code: "42501", message: "only tree owner can manage share" };
+      mock.setRpcResult({ data: null, error: denied });
+      await expect(generateShareToken("t1")).rejects.toBe(denied);
+    });
+  });
+
+  // updated_at 已收回写权限，版本号由数据库触发器单调推进；
+  // 客户端若再携带 updated_at，会被 42501 拒绝，所以 updateTreeMeta 必须只发内容列。
+  describe("updateTreeMeta：不得携带 updated_at", () => {
+    it("owner 只提交内容列，不发送 updated_at", async () => {
+      mock.setResponse("trees", "update", {
+        data: [{ id: "t1", updated_at: "2026-01-02T00:00:00.000Z" }],
+        error: null,
+      });
+      const { updatedAt } = await updateTreeMeta(
+        "t1",
+        { name: "新名", dateCalendar: "lunar", marriagePolicy: "monogamy" },
+        { myRole: "owner" }
+      );
+
+      expect(updatedAt).toBe("2026-01-02T00:00:00.000Z");
+      const updateCall = mock.calls.find((c) => c.table === "trees" && c.name === "update");
+      expect(updateCall.args[0]).toEqual({
+        name: "新名",
+        date_calendar: "lunar",
+        marriage_policy: "monogamy",
+      });
+      expect(updateCall.args[0]).not.toHaveProperty("updated_at");
+    });
+
+    it("editor 只提交 name，不触碰婚姻制度 / 日期", async () => {
+      mock.setResponse("trees", "update", { data: [{ id: "t1", updated_at: "x" }], error: null });
+      await updateTreeMeta("t1", { name: "改名", dateCalendar: "lunar" }, { myRole: "editor" });
+
+      const patch = mock.calls.find((c) => c.table === "trees" && c.name === "update").args[0];
+      expect(patch).toEqual({ name: "改名" });
+    });
+
+    it("owner 可同时改名称、日期与婚姻制度", async () => {
+      mock.setResponse("trees", "update", { data: [{ id: "t1", updated_at: "x" }], error: null });
+      await updateTreeMeta(
+        "t1",
+        { name: "改名", dateCalendar: "lunar", marriagePolicy: "monogamy" },
+        { myRole: "owner" }
+      );
+
+      const patch = mock.calls.find((c) => c.table === "trees" && c.name === "update").args[0];
+      expect(patch).toEqual({ name: "改名", date_calendar: "lunar", marriage_policy: "monogamy" });
     });
   });
 });

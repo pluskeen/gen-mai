@@ -137,10 +137,22 @@ Deno.serve(async (req) => {
     }
     const supabaseAdmin = createClient(supabaseUrl, requireSecretKey());
 
+    // 分享配置与树元数据分表存放：前者含 token / 密码哈希，仅此函数（service_role）可读
+    const { data: shareRow, error: shareErr } = await supabaseAdmin
+      .from("tree_share_settings")
+      .select("tree_id, expires_at, hidden_fields, password_hash, failed_attempts, blocked_until, access_count")
+      .eq("token", token)
+      .maybeSingle();
+
+    if (shareErr) throw shareErr;
+    if (!shareRow) {
+      return errorResponse(404, "SHARE_NOT_FOUND", "分享链接无效或已被撤销");
+    }
+
     const { data: tree, error: treeErr } = await supabaseAdmin
       .from("trees")
-      .select("id, name, title_aliases, date_calendar, marriage_policy, share_expires_at, hidden_fields, share_password_hash, share_failed_attempts, share_blocked_until, share_access_count")
-      .eq("share_token", token)
+      .select("id, name, title_aliases, date_calendar, marriage_policy")
+      .eq("id", shareRow.tree_id)
       .maybeSingle();
 
     if (treeErr) throw treeErr;
@@ -148,32 +160,32 @@ Deno.serve(async (req) => {
       return errorResponse(404, "SHARE_NOT_FOUND", "分享链接无效或已被撤销");
     }
 
-    if (tree.share_expires_at && new Date(tree.share_expires_at) < new Date()) {
+    if (shareRow.expires_at && new Date(shareRow.expires_at) < new Date()) {
       return errorResponse(410, "SHARE_EXPIRED", "分享链接已过期");
     }
 
-    if (tree.share_blocked_until && new Date(tree.share_blocked_until) > new Date()) {
+    if (shareRow.blocked_until && new Date(shareRow.blocked_until) > new Date()) {
       return errorResponse(429, "SHARE_PASSWORD_BLOCKED", "密码错误次数过多，请稍后重试");
     }
 
-    if (tree.share_password_hash) {
+    if (shareRow.password_hash) {
       if (!password) {
         return errorResponse(401, "SHARE_PASSWORD_REQUIRED", "该分享链接需要访问密码");
       }
 
       const inputHash = await sha256Hex(password);
-      if (inputHash !== tree.share_password_hash) {
-        const nextFailCount = (tree.share_failed_attempts ?? 0) + 1;
+      if (inputHash !== shareRow.password_hash) {
+        const nextFailCount = (shareRow.failed_attempts ?? 0) + 1;
         const shouldBlock = nextFailCount >= 5;
         const blockUntil = shouldBlock ? new Date(Date.now() + 5 * 60 * 1000).toISOString() : null;
 
         await supabaseAdmin
-          .from("trees")
+          .from("tree_share_settings")
           .update({
-            share_failed_attempts: shouldBlock ? 0 : nextFailCount,
-            share_blocked_until: blockUntil,
+            failed_attempts: shouldBlock ? 0 : nextFailCount,
+            blocked_until: blockUntil,
           })
-          .eq("id", tree.id);
+          .eq("tree_id", tree.id);
 
         if (shouldBlock) {
           return errorResponse(429, "SHARE_PASSWORD_BLOCKED", "密码错误次数过多，请 5 分钟后重试");
@@ -182,23 +194,23 @@ Deno.serve(async (req) => {
       }
 
       await supabaseAdmin
-        .from("trees")
+        .from("tree_share_settings")
         .update({
-          share_failed_attempts: 0,
-          share_blocked_until: null,
+          failed_attempts: 0,
+          blocked_until: null,
         })
-        .eq("id", tree.id);
+        .eq("tree_id", tree.id);
     }
 
     await supabaseAdmin
-      .from("trees")
+      .from("tree_share_settings")
       .update({
-        share_access_count: (tree.share_access_count ?? 0) + 1,
-        share_last_accessed_at: new Date().toISOString(),
+        access_count: (shareRow.access_count ?? 0) + 1,
+        last_accessed_at: new Date().toISOString(),
       })
-      .eq("id", tree.id);
+      .eq("tree_id", tree.id);
 
-    const hiddenFields = normalizeHiddenFields(tree.hidden_fields);
+    const hiddenFields = normalizeHiddenFields(shareRow.hidden_fields);
 
     const [membersRes, relationshipsRes] = await Promise.all([
       supabaseAdmin

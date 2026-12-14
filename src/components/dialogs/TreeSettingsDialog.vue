@@ -16,23 +16,25 @@
           @keydown.enter.prevent="handleSave"
         />
       </el-form-item>
-      <el-form-item label="日期偏好">
-        <el-radio-group v-model="dateCalendar">
-          <el-radio-button value="solar">默认公历</el-radio-button>
-          <el-radio-button value="lunar">默认农历</el-radio-button>
-        </el-radio-group>
-        <p class="ts-hint">录入成员日期时默认使用该历法，仍可随时切换。</p>
-      </el-form-item>
-      <el-form-item label="婚姻制度">
-        <el-radio-group v-model="marriagePolicy">
-          <el-radio-button value="plural">多段婚姻并存</el-radio-button>
-          <el-radio-button value="monogamy">仅一段存续</el-radio-button>
-        </el-radio-group>
-        <p class="ts-hint">
-          「多段并存」允许同一人同时有多段存续婚姻和非婚伴侣；
-          「仅一段存续」按现行法律限制，新增婚姻前须先将旧婚姻标为离婚。
-        </p>
-      </el-form-item>
+      <template v-if="isOwner">
+        <el-form-item label="日期偏好">
+          <el-radio-group v-model="dateCalendar">
+            <el-radio-button value="solar">默认公历</el-radio-button>
+            <el-radio-button value="lunar">默认农历</el-radio-button>
+          </el-radio-group>
+          <p class="ts-hint">录入成员日期时默认使用该历法，仍可随时切换。</p>
+        </el-form-item>
+        <el-form-item label="婚姻制度">
+          <el-radio-group v-model="marriagePolicy">
+            <el-radio-button value="plural">多段婚姻并存</el-radio-button>
+            <el-radio-button value="monogamy">仅一段存续</el-radio-button>
+          </el-radio-group>
+          <p class="ts-hint">
+            「多段并存」允许同一人同时有多段存续婚姻和非婚伴侣；
+            「仅一段存续」按现行法律限制，新增婚姻前须先将旧婚姻标为离婚。
+          </p>
+        </el-form-item>
+      </template>
     </el-form>
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
@@ -43,7 +45,7 @@
 
 <script setup>
 import { ElMessage } from "element-plus";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -51,8 +53,12 @@ const props = defineProps({
   treeName: { type: String, default: "" },
   dateCalendar: { type: String, default: "solar" },
   marriagePolicy: { type: String, default: "plural" },
+  /** 'owner' | 'editor'；非 owner 隐藏日期偏好与婚姻制度 */
+  myRole: { type: String, default: "owner" },
 });
 const emit = defineEmits(["update:modelValue", "save"]);
+
+const isOwner = computed(() => !props.myRole || props.myRole === "owner");
 
 const name = ref("");
 const dateCalendar = ref("solar");

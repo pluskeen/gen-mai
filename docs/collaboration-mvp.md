@@ -20,7 +20,7 @@
 | 4 | 协作树「删除」 | **只显示「离开」**；真正删云端族谱仅 owner |
 | 5 | 过期与多邀请 | 默认 **5 天**；**无「不过期」选项**；同一树 **允许多条**未用邀请（可分别撤销） |
 | 6 | 登录回跳 | 未登录打开邀请页 → 登录成功后 **必须回到** `/invite/:token`（勿落到 `/app`） |
-| 7 | 树列表展示 | **分组**「我的」/「共享给我」+ **角色徽标**（如编辑 / 只读） |
+| 7 | 树列表展示 | **分组**「我的」/「共享给我」+ **协作徽标**（协作者一律可编辑） |
 | 8 | editor 的冲突三选一 | **只给「使用云端」/「稍后」**；「强制推送」仅 owner。非 owner 传 `p_expected_updated_at = null` 时 RPC 直接抛 `GM409`，不提供覆盖通道 |
 | 9 | 协作者本地副本 | `myRole !== 'owner'` 的本地树 **永不进**「本地独有 → 上传到云端」分支；失去权限即按「被移除」清本地三键 |
 | 10 | 登录态初始化 | `authStore.init()` 上移到 `App.vue` 并加幂等标记；`Home.vue` 不再调（否则 `/invite/:token` 全新加载时 `isLoggedIn` 恒为 false） |
@@ -32,7 +32,7 @@
 - `push_tree` 改写归属（写 `v_owner`）必须与 members/relationships/trees **RLS 同一次 migration**；仅改 RPC 会因 `WITH CHECK (auth.uid() = user_id)` 拒写。
 - `can_*` / `is_tree_owner` / `tree_my_role`：`SECURITY DEFINER` + 固定 `search_path = public`，避免 RLS 递归。
 - `invite-tree`：CORS / 响应形态对齐 `share-tree`；用户 JWT 鉴权对齐 `delete-account`（勿把匿名 share 模板当鉴权模板）。
-- viewer 只读：`FamilyTree.readonly` **只挡画布右键**；Home / TreeSwitcher / 称谓 / 自动 sync 等须按角色门禁。
+- 协作只有「可编辑」一种角色：`FamilyTree.readonly` 仅用于**只读分享**（ShareView），与协作无关。
 - **`user_id` 必须由 `BEFORE INSERT OR UPDATE` 触发器兜底**（见 §4.3）。RLS 的 `WITH CHECK` 只看 `can_edit_tree(tree_id)`，拦不住 editor 改写 `trees.user_id` 抢树；`updateTreeMeta` 走 PostgREST 直写，根本不经过 `push_tree`，所以「只在 RPC 内强制」一定漏。
 - **敏感列白名单在服务端落**：`pullTree` 一旦放宽 SELECT，`select('*')` 会把 `share_password_hash`（无盐 SHA-256）送给每个协作者。见 §5.2。
 
@@ -47,10 +47,10 @@
 | 现有能力 | 代码位置 | 协作用法 |
 |---|---|---|
 | 邮箱登录 | `src/stores/authStore.js` + Supabase Auth | 接受邀请必须已登录；邀请页需 return path |
-| 整树原子推送 + 乐观锁 | `push_tree` RPC（最新定义见 `supabase/migrations/20261210180000_title_aliases.sql`）、`src/services/syncService.js` → `pushTree` | 扩展权限校验与列保留；`GM409` 策略不变 |
+| 整树原子推送 + 乐观锁 | `push_tree` RPC（见 `supabase/migrations/20261204000001_init_schema.sql`）、`src/services/syncService.js` → `pushTree` | 扩展权限校验与列保留；`GM409` 策略不变 |
 | 冲突三选一 UI | `src/composables/askSyncConflict.js` + `src/composables/useCloudSync.js` | 协作树改冲突文案；**非 owner 只保留「使用云端 / 稍后」**，`askSyncConflict` 需支持「不给 push 选项」 |
 | 多族谱列表（本地 persist） | `src/stores/treeListStore.js` | 元数据增加 `myRole`；列表分组 |
-| 只读渲染 | `src/components/FamilyTree.vue` 的 `readonly`、`src/views/ShareView.vue` | viewer **画布**复用；壳层另做门禁 |
+| 只读渲染 | `src/components/FamilyTree.vue` 的 `readonly`、`src/views/ShareView.vue` | 仅供**只读分享**使用 |
 | 只读分享（独立产品能力） | `trees.share_*`、`supabase/functions/share-tree`、`/share/:token`、`ShareDialog.vue` | **保留且不混用 token** |
 
 ### 1.2 必须改动的硬点
@@ -61,7 +61,7 @@
 | 云端列表 | `fetchCloudTrees`：`.eq('user_id', userId)` | 「我拥有 ∪ 我协作」，带 `my_role` |
 | 行级权限 | RLS 仅 `auth.uid() = user_id` | 改为 `can_read_tree` / `can_edit_tree`（按树归属，非行上 uid） |
 | 邀请模型 | 无 | 新表 `tree_collaborators` + `tree_invites` + Edge `invite-tree` |
-| 前端入口 | 仅有「只读分享」 | 新增协作面板、`/invite/:token`、viewer 壳层只读、离开 |
+| 前端入口 | 仅有「只读分享」 | 新增协作面板、`/invite/:token`、离开 |
 | 敏感列 | `pullTree` 用 `select('*')`，靠「只有 owner 能读」才安全 | 改显式列白名单；`share_password_hash` 等永不下发协作者 |
 | 归属兜底 | 仅靠 RLS 的 `user_id = auth.uid()` | 三张表加 `BEFORE INSERT OR UPDATE` 触发器强制 `user_id` |
 
@@ -94,11 +94,10 @@
 ### 2.1 MVP 做成
 
 - 所有者邀请**已注册用户**（复制链接 → 对方登录 → 接受）；**一链多人**，默认 **5 天**过期，可一键撤销
-- 角色：`owner`（即 `trees.user_id`，不进 collaborators 表）/ `editor` / `viewer`
+- 角色：`owner`（即 `trees.user_id`，不进 collaborators 表）/ `editor`（协作者）
 - `editor`：可编辑成员与关系并 `push_tree`；可改族谱显示名与称谓别名
-- `viewer`：登录态只读，树出现在自己的列表里（体验接近 Share，但是账号内）
-- 冲突：继续用树级 `updated_at` + `askSyncConflict`。**owner** 三选一（使用云端 / 使用本地 / 稍后）；**editor / viewer 只有两选一**（使用云端 / 稍后），不提供「强制推送」——否则 editor 能整树覆盖 owner 的最新改动且不报冲突。
-- 树列表：**「我的」/「共享给我」分组 + 角色徽标**
+- 冲突：继续用树级 `updated_at` + `askSyncConflict`。**owner** 三选一（使用云端 / 使用本地 / 稍后）；**editor 只有两选一**（使用云端 / 稍后），不提供「强制推送」——否则 editor 能整树覆盖 owner 的最新改动且不报冲突。
+- 树列表：**「我的」/「共享给我」分组 + 协作徽标**
 
 ### 2.2 本轮明确不做
 
@@ -106,18 +105,18 @@ Realtime 共编、OT/CRDT、支系/成员级分权、邮件发送、匿名协作
 
 ### 2.3 角色权限矩阵
 
-| 动作 | owner | editor | viewer |
-|---|---|---|---|
-| 读树 / pull | 是 | 是 | 是 |
-| 编辑成员关系并 push | 是 | 是 | 否 |
-| 改族谱名称 | 是 | 是 | 否 |
-| 改称谓别名 | 是 | 是 | 否 |
-| 改婚姻制度 / 日期偏好 | 是 | 否（MVP 收紧） | 否 |
-| 生成/撤销只读分享 | 是 | 否 | 否 |
-| 邀请/移除协作者、撤销邀请 | 是 | 否 | 否 |
-| 删除云端族谱 | 是 | 否 | 否 |
-| 冲突时「强制推送（覆盖云端）」 | 是 | 否 | 否 |
-| 离开协作（清本地） | — | 是 | 是 |
+| 动作 | owner | editor（协作者） |
+|---|---|---|
+| 读树 / pull | 是 | 是 |
+| 编辑成员关系并 push | 是 | 是 |
+| 改族谱名称 | 是 | 是 |
+| 改称谓别名 | 是 | 是 |
+| 改婚姻制度 / 日期偏好 | 是 | 否（MVP 收紧） |
+| 生成/撤销只读分享 | 是 | 否 |
+| 邀请/移除协作者、撤销邀请 | 是 | 否 |
+| 删除云端族谱 | 是 | 否 |
+| 冲突时「强制推送（覆盖云端）」 | 是 | 否 |
+| 离开协作（清本地） | — | 是 |
 
 ### 2.4 协作 vs 只读分享
 
@@ -161,12 +160,10 @@ sequenceDiagram
 
 ## 4. 第 1 步：数据模型与权限
 
-**交付物：** 新 migration，例如  
-`supabase/migrations/YYYYMMDDHHMMSS_tree_collaboration.sql`  
+**交付物：** 已并入全量  
+`supabase/migrations/20261204000001_init_schema.sql`  
 
-**不要**改可重复执行的 `supabase/migrations/20261204000001_init_schema.sql`。  
-当前最新 `push_tree` 以 `20261210180000_title_aliases.sql` 为准，本步可同文件或下一 migration 中 `CREATE OR REPLACE`。  
-**本 migration 必须同时包含：表 + `can_*` + RLS 替换 + 归属触发器 + `push_tree` 改写**（或紧随的下一文件，但不可只上线一半）。
+表 + `can_*` + RLS + 归属触发器 + 协作版 `push_tree` 均在 init 中；可清空数据时直接重跑 init。
 
 ### 4.1 表结构（示意）
 
@@ -174,7 +171,7 @@ sequenceDiagram
 CREATE TABLE public.tree_collaborators (
   tree_id    text NOT NULL REFERENCES public.trees(id) ON DELETE CASCADE,
   user_id    uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  role       text NOT NULL CHECK (role IN ('editor', 'viewer')),
+  role       text NOT NULL DEFAULT 'editor' CHECK (role = 'editor'),
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tree_id, user_id)
 );
@@ -185,7 +182,7 @@ CREATE TABLE public.tree_invites (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tree_id     text NOT NULL REFERENCES public.trees(id) ON DELETE CASCADE,
   token       text NOT NULL UNIQUE,
-  role        text NOT NULL CHECK (role IN ('editor', 'viewer')),
+  role        text NOT NULL DEFAULT 'editor' CHECK (role = 'editor'),
   created_by  uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   expires_at  timestamptz NOT NULL,
   revoked_at  timestamptz,
@@ -199,7 +196,7 @@ CREATE INDEX tree_invites_tree_id_idx ON public.tree_invites (tree_id);
 说明：
 
 - **不设** `accepted_at` / `accepted_by`：接受结果只落在 `tree_collaborators`；邀请行只管「还能不能继续被新人接受」。
-- 同一 `tree_id` **允许多条**未撤销且未过期的邀请（例如同时一条 editor、一条 viewer，或重复创建）。
+- 同一 `tree_id` **允许多条**未撤销且未过期的邀请（例如重复创建）。
 - 创建时 `expires_at = now() + interval '5 days'`；**无**「不过期」路径。
 - 约束：`tree_collaborators.user_id` 不得等于该树 `trees.user_id`（accept 时拒绝，或加触发器）。
 
@@ -208,7 +205,7 @@ CREATE INDEX tree_invites_tree_id_idx ON public.tree_invites (tree_id);
 `SECURITY DEFINER`、`STABLE`、`SET search_path = public`：
 
 - `is_tree_owner(tid text) → boolean`
-- `tree_my_role(tid text) → text` — `'owner' | 'editor' | 'viewer' | null`
+- `tree_my_role(tid text) → text` — `'owner' | 'editor' | null`
 - `can_read_tree(tid text) → boolean` — owner 或 collaborator
 - `can_edit_tree(tid text) → boolean` — owner 或 role=`editor`
 
@@ -272,7 +269,7 @@ RLS 的 `WITH CHECK` 只看 `can_edit_tree(tree_id)`，**不校验行上的 `use
 
 - 授权前：B 读不到 A 的 trees/members
 - A 插入 `tree_collaborators(B, editor)` 后：B 可读可写 members，且写入行的 `user_id` 仍为 A
-- 改为 `viewer`：B 只可读、不可写
+- 协作者（editor）：B 可读可写
 - B（editor）执行 `UPDATE trees SET user_id = B` → 被触发器回退为 A
 - 匿名角色调用 `can_read_tree` → 无 EXECUTE 权限（`permission denied for function`）
 
@@ -288,7 +285,7 @@ RLS 的 `WITH CHECK` 只看 `can_edit_tree(tree_id)`，**不校验行上的 `use
 
 ### 5.1 `push_tree` 行为变更
 
-当前要点（`20261210180000_title_aliases.sql`）：`SECURITY INVOKER`，`v_uid := auth.uid()`，成员/关系插入用 `v_uid`，冲突 `ERRCODE = 'GM409'`。
+协作前要点：`SECURITY INVOKER`，`v_uid := auth.uid()`，成员/关系插入用 `v_uid`，冲突 `ERRCODE = 'GM409'`。
 
 改为（保持 `SECURITY INVOKER`，依赖已放宽的 RLS）：
 
@@ -300,9 +297,7 @@ RLS 的 `WITH CHECK` 只看 `can_edit_tree(tree_id)`，**不校验行上的 `use
 6. `p_expected_updated_at` 乐观锁与 `GM409` **保持不变**（前端 `SYNC_CONFLICT_CODE` / `SyncConflictError` 继续可用）
 7. **非 owner 传 `p_expected_updated_at = null` 时直接抛 `GM409`**：`null` 原本是「强制覆盖」语义，若不拦，editor 选「使用本地」就能整树覆盖 owner 的最新改动且不报冲突。见 §0 决策 8
 
-第 5 条必须**两个分支都改**。现在 `INSERT ... ON CONFLICT DO UPDATE` 分支（`20261210180000_title_aliases.sql:96-103`）同样无条件覆盖 `date_calendar` / `marriage_policy`，只改 `UPDATE` 分支会漏。
-
-推荐写法：先在 `DECLARE` 里取一次旧值，两个分支统一 `COALESCE(旧值, payload)` 或按角色三元判断，避免两处逻辑分叉。
+第 5 条必须**两个分支都改**（`UPDATE` 与 `INSERT ... ON CONFLICT`）。init 中的协作版 `push_tree` 已按角色在 `DECLARE` 取旧值后统一写入。
 
 ### 5.2 `fetchCloudTrees` / `pullTree`
 
@@ -329,7 +324,6 @@ const TREE_PUBLIC_COLUMNS =
 
 - `addTreeIfAbsent` 写入 `myRole`
 - 已存在的树更新 `myRole`
-- `myRole === 'viewer'` 时跳过自动/手动 push
 - 本地仍有树但云端已无协作权限（被移除）→ 按 §0 清本地
 - **顺序硬要求**：先按 §4/§5 拿到带 `myRole` 的完整云端列表，**再**进「本地独有」分支。当前 A 分支（`useCloudSync.js:206`）跑在合并之前，被移除的协作者本地副本会被判成「本地独有」，点上传即用 owner 的 tree_id 凭空建树。且 `myRole !== 'owner'` 的本地树**一律禁止**走 A 分支。
 
@@ -337,7 +331,7 @@ const TREE_PUBLIC_COLUMNS =
 
 | API（`syncService.js`） | 策略 |
 |---|---|
-| `updateTreeMeta` | owner：name + date_calendar + marriage_policy；editor：仅 name；viewer：拒绝 |
+| `updateTreeMeta` | owner：name + date_calendar + marriage_policy；editor：仅 name |
 | `generateShareToken` / `revokeShareToken` | 仅 owner（RLS/触发器兜底） |
 | `deleteCloudTree` | 仅 owner |
 
@@ -346,7 +340,6 @@ const TREE_PUBLIC_COLUMNS =
 - editor 执行 `pushTree` 后，DB 中 `members.user_id` / `relationships.user_id` 仍等于 owner
 - editor push 携带不同的 `marriage_policy` / `date_calendar` 时，库内值不变（**两个分支都验**：带 `p_expected_updated_at` 与不带）
 - editor 的 `fetchCloudTrees` 含该树且 `my_role = 'editor'`
-- viewer 调用 `push_tree` 失败
 - editor 抛 `p_expected_updated_at = null` 强制推送 → 抛 `GM409`
 - 两设备/两人交错推送仍能触发 `GM409` → 前端冲突框
 
@@ -406,7 +399,6 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 - C 使用**同一** token accept 成功（一链多人）
 - 过期或撤销后 accept 失败，错误码分别为 `INVITE_EXPIRED` / `INVITE_REVOKED`
 - 同人第二次 accept 幂等成功
-- 同人先接受 editor 链接、再接受 viewer 链接 → 角色变为 `viewer`
 - owner 点自己的邀请链接 → `ALREADY_OWNER`
 - B 用 editor 身份调 `listCollaborators` 成功；调 `revokeInvite` 返回 `NOT_TREE_OWNER`
 
@@ -424,10 +416,10 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 | `src/components/dialogs/ShareDialog.vue` | 不动逻辑 | 文案上与「协作」区分清楚即可 |
 | `src/components/controls/TreeSwitcher.vue` | 改 | owner：「协作」入口；列表分组 + 角色徽标；协作树操作为「离开」而非「删除」；`openSettingsDialog` 需传 `myRole` 并隐藏婚姻/日期两项 |
 | `src/components/dialogs/TreeSettingsDialog.vue` | 改 | 新增 `myRole` prop；editor 隐藏 `dateCalendar` / `marriagePolicy`（否则保存即撞触发器） |
-| `src/stores/treeListStore.js` | 改 | `myRole?: 'owner'\|'editor'\|'viewer'`；缺省视为 `owner` 兼容旧 persist；新增 `clearTreeLocalData(id)` 统一三键清理 |
-| `src/composables/useCloudSync.js` | 改 | **先**合并带 `myRole` 的云端列表，**再**判「本地独有」；`myRole !== 'owner'` 禁止上传；viewer 不 push；失去权限时清本地 |
+| `src/stores/treeListStore.js` | 改 | `myRole?: 'owner'\|'editor'`；缺省视为 `owner` 兼容旧 persist；新增 `clearTreeLocalData(id)` 统一三键清理 |
+| `src/composables/useCloudSync.js` | 改 | **先**合并带 `myRole` 的云端列表，**再**判「本地独有」；`myRole !== 'owner'` 禁止上传；失去权限时清本地 |
 | `src/composables/askSyncConflict.js` | 改 | 支持「无 push 选项」模式（非 owner 只有 使用云端 / 稍后） |
-| `src/views/Home.vue` | 改 | viewer/editor：`:readonly` 按角色；隐藏/禁用改谱控件（设置里婚姻日期、分享、称谓写入、清空等按矩阵）；`trees.length === 0` 时**不再**给协作者建默认树；`init()` 调用移除 |
+| `src/views/Home.vue` | 改 | 协作者：隐藏/禁用改谱控件（设置里婚姻日期、分享、清空等按矩阵）；`trees.length === 0` 时**不再**给协作者建默认树；`init()` 调用移除 |
 | `src/App.vue` | 改 | `authStore.init()` 上移到这里（幂等，加 `initialized` 标记），否则 `/invite/:token` 拿不到登录态 |
 | `src/components/dialogs/AuthLoginDialog.vue` | 改 | 登录成功后：若当前路由是 `/invite/:token` 则留在原地；否则回 `/app` |
 | `src/services/collabService.js` | 新建 | 调 `invite-tree`（统一 POST + action） |
@@ -441,7 +433,7 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 
 - 「只读分享」与「邀请协作」两个入口并列，避免用户以为分享链接能编辑。
 - 树列表：**分组**「我的」/「共享给我」+ **角色徽标**。
-- viewer：画布复用 `FamilyTree.readonly`；**同时**按权限矩阵收口壳层与 sync。
+- 协作者：按权限矩阵收口壳层与 sync（无只读视角）。
 - 协作树（非 owner）：菜单为 **「离开」**；owner 才有删除云端族谱。
 - **登录回跳**：`/invite/:token` 是「登录后必须留在原地」的页面，与重置密码回 `/app` 分开处理。`AuthLoginDialog` 登录成功后不要无条件 `emit('update:modelValue', false)` 了事，要判当前路由。
 - **协作者不建默认树**：`Home.onMounted` 的 `trees.length === 0 && treeListStore.createTree(...)` 对 `myRole !== 'owner'` 的用户跳过（他们的树来自邀请，不该凭空多一棵空树）。
@@ -449,9 +441,9 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 
 ### 7.3 本步验收
 
-- owner / editor / viewer 界面符合权限矩阵
+- owner / editor 界面符合权限矩阵
 - 未登录打开 `/invite/:token` → 登录 → **回到邀请页**可接受
-- viewer 无法从 UI 触发会改数据的操作
+- 协作者具备完整编辑能力，无只读视角
 - editor 打开「编辑族谱」看不到婚姻/日期两项
 - 协作者「离开」后树从列表消失且本地三键已清
 - 协作者离开最后一棵树后有明确去向（空状态或落地页），不是白屏
@@ -459,27 +451,246 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 
 ---
 
-## 8. 第 5 步：冲突、清理与测试
+## 8. 同一份家谱的冲突处理流程（已实现）
+
+> 本节描述**当前线上实现**（不是规划）。改同步逻辑前先读这一节。
+
+### 8.0 一句话模型
+
+云端一份家谱只有一个版本。每个人的本地是一份**副本**，`push_tree` 是**整树替换**（payload 里没有的成员/关系会被删除）。因此所有安全机制都在回答同一个问题：**「这次整树替换会不会把别人/别处的数据删掉？」**
+
+为了不把复杂度堆在"合并"上，当前采用 **单写者 + 乐观锁 + 破坏性收缩拦截 + 覆盖前快照** 的四层防线，而不是字段级合并。
+
+### 8.1 四层防线
+
+| 层 | 位置 | 作用 | 失败时表现 |
+|---|---|---|---|
+| 1. 乐观锁 | `push_tree(p_expected_updated_at)` | 检测「我读到的是不是最新」 | `GM409` 冲突，前端弹选择框 |
+| 2. 列权限 | `REVOKE UPDATE (updated_at)` | 禁止客户端伪造时间戳绕过锁 | `42501` 权限错误 |
+| 3. 收缩拦截 | `evaluateShrink` + `useCloudSync.confirmDestructiveShrink` | 拦住「整树替换要删掉大量云端数据」 | 弹二次确认，可取消 |
+| 4. 覆盖前快照 | `backupBeforeOverwrite` | 即使真被覆盖，本地也能一键恢复 | 写入 `zu_pu_history_{treeId}` |
+
+关键点：**第 1 层只防"覆盖别人刚写的东西"，防不了"我有意/无意地用不完整数据覆盖"**。第 3、4 层专治后者——这正是 39 人 39 关系被一次同步覆盖成 1 人 0 关系的事故根因。
+
+### 8.2 推送流程（所有 push 入口统一）
+
+```
+用户编辑 / 自动同步 / 强制推送
+        │
+        ▼
+pushGuarded()  ◀── 唯一推送入口，禁止旁路直调 pushTree
+        │
+        ├─ getCloudCounts(treeId)  取云端人数/关系数（head 精确计数）
+        ├─ evaluateShrink(cloud, local)
+        │     ├─ 本地成员为 0 且云端非空        → 拦截
+        │     ├─ 丢失 ≥ max(5, ceil(云端×30%)) → 拦截
+        │     └─ 否则放行（正常删几个人不打扰）
+        │
+        ├─ 拦截 → ElMessageBox 二次确认
+        │     ├─ 取消 → setSyncConflict() 并终止（云端零改动）
+        │     └─ 仍然同步 → 记住签名，本次会话不再重复问
+        ▼
+push_tree(treeId, name, payload, expectedTs)
+        │
+        ├─ GM409（云端已被别人更新） → setSyncConflict() → 弹「拉取 / 强制推送」
+        └─ 成功 → setLocalCloudTs(updatedAt) → setSyncSuccess()
+```
+
+> `pushGuarded` 收敛了全部 4 个推送点：常规同步、切换族谱「保留本地」、登录时上传本地独有族谱、登录冲突「强制推送」。**不要新增直调 `pushTree` 的代码路径**，否则会绕过第 3 层防线。
+>
+> **同步状态也统一由 `pushGuarded` 维护**（`setSyncing` / `setSyncSuccess` / `setSyncError` / `setSyncConflict` + `setLocalCloudTs`）。这 4 个推送点里只有「常规同步」会经过 `syncToCloud`，其余三个若把状态写在 `syncToCloud` 里，推送成功后左上角会一直停在「未同步」。新增推送点直接调 `pushGuarded` 即自动获得状态刷新。
+
+### 8.3 登录同步 ·「本地独有」提示口径
+
+只有**真正有数据**的本地族谱才算「待上传」：
+
+- 空族谱（自动创建的「默认家谱」、清空后未删的）不弹提示、不上传，静默留在本地；
+- 提示逐棵列出「名称 + 人数（+ 关系数）」，让用户能判断哪棵值得上传，而不是只给一个总数。
+
+判据是 `localDataSummary(treeId)`（读 `zu_pu_tree_*` 的 members / relationships 长度），不是 `treeListStore.trees` 里是否存在该条目。
+
+### 8.4 owner 与协作者的差异
+
+| | owner | editor |
+|---|---|---|
+| 能否强制推送覆盖云端 | ✅（`expectedTs = null`） | ❌（恒传 localTs） |
+| 收缩拦截 | ✅ 同样拦（只是文案不含「其他协作者会看到」） | ✅ 拦 |
+| 冲突时可选项 | 拉取 / 强制推送 / 稍后 | 使用云端 / 稍后 |
+| 覆盖前备份 | ✅ | ✅ |
+
+**为什么 owner 也要拦**：实测事故里 owner 走强制推送同样能一次清空 39 人。而且清库最常见的原因恰恰是 owner 换设备后本地为空。所以「强制推送」不再等于「无保护」，它只绕过乐观锁，不绕过收缩拦截。
+
+### 8.5 拉取流程（覆盖本地前先备份）
+
+```
+拉取云端 / 冲突时选「使用云端」/ 切换族谱选「拉取」
+        │
+        ▼
+persistPulledTree(treeId, data)
+        │
+        ├─ backupBeforeOverwrite(treeId, incoming)
+        │     ├─ 本地无数据          → 不备份（backedUp=false）
+        │     ├─ 本地与云端完全一致   → 不备份（避免噪声快照）
+        │     └─ 否则把当前本地写入 zu_pu_history_{treeId}
+        │           描述「拉取云端前的本地备份」，与普通快照同构
+        ├─ 写 zu_pu_tree_{treeId}
+        └─ 返回 { backedUp, members, relationships }
+        ▼
+ElMessage：「已拉取；原本地 N 人 / M 条关系已存为「操作历史」，可随时恢复」
+```
+
+协作者在冲突框里还会看到 `localDataSummary(treeId)`：**覆盖前就告知本机有多少数据会消失**，而不是覆盖后才发现。
+
+### 8.6 恢复路径
+
+- **操作历史面板**（`HistoryPanel.vue`）：拉取产生的快照与本地编辑快照同构，点「恢复」即可回到覆盖前的状态。
+- 快照上限 `MAX` 条（见 `historyService.js`），滑动淘汰最旧的。
+- 备份写在独立 `zu_pu_history_*` 键，不参与 `zu_pu_tree_*` 的自动同步，因此不会被下一次推送再覆盖。
+
+### 8.7 阈值为什么是「≥5 人 且 ≥30%」
+
+| 场景 | 云端 | 本地 | 丢人 | 判定 |
+|---|---|---|---|---|
+| 实测事故 | 39 | 1 | 38 | 拦 ✅ |
+| 本地清空 | 39 | 0 | 39 | 拦 ✅（空库特判） |
+| 正常删 2 人 | 39 | 37 | 2 | 放行 ✅ |
+| 大库删 6 人 | 200 | 194 | 6 | 放行（6 < 60） ✅ |
+| 大库删 100 人 | 200 | 100 | 100 | 拦 ✅ |
+
+取「且」而非「或」是为了避免大库里小比例的正常删改反复弹窗，同时保证小库里丢一半必然被拦。阈值常量在 `src/services/syncGuard.js`，可单测、可调整。
+
+### 8.8 已覆盖的回归测试
+
+- `tests/services/syncGuard.test.js`：12 例，覆盖阈值边界、空库特判、关系减少、入参缺失。
+- `tests/services/historyService.backup.test.js`：覆盖前备份、一致时不备份、空本地不备份。
+- `tests/services/syncService.test.js`：分享设置 RPC、`updateTreeMeta` 不含 `updated_at`、owner/editor 元数据字段差异。
+- `tests/composables/useCloudSync.loginSync.test.js`：登录同步提示口径（空族谱不提示 / 逐棵标注人数 / 只上传有数据的树）+ 上传后同步状态刷新（success / error）。
+- 双账号手工验收：owner 注入 1 人 → 弹拦截且取消后云端仍 39/39；owner 删 2 人 → 直接同步成功不弹窗。
+
+### 8.9 这套设计的边界（明确不做）
+
+- **不做**字段级/成员级自动合并。两个人同时编辑同一份家谱，后推送的一方覆盖前者，但会被第 3、4 层保护住数据。
+- **不做**实时协同（Realtime 双向同步）。因此不存在"边打字边合并"的一致性问题。
+- 后果：**并发编辑是「最后写入者胜」**。这是有意选择——家谱数据的关系结构（婚姻、父子）强耦合，字段级自动合并极易产出"半对半错"的树，比整体覆盖更难排查。
+
+### 8.10 服务端结构校验（防脏数据入库）
+
+**前端校验与服务端校验职责不同，不是重复**：
+
+| | 前端（`src/utils/validators/`） | 服务端（`validate_tree_payload`） |
+|---|---|---|
+| 目标 | 教用户改：定位、跳转、给建议 | 防脏数据入库：不可绕过 |
+| 时机 | 编辑时防抖实时跑 | `push_tree` 写入前 |
+| 严重度 | 分 error / warning，可忽略 | 只拒绝对应「error」级别的问题 |
+| 失败表现 | 顶部徽标 → 健康中心 | `22023` + 结构化 DETAIL |
+
+**为什么必须有服务端这一层**：前端校验可以被绕过——改代码、直连 PostgREST、用旧版缓存、写脚本批量导入。服务端是唯一不可绕过的闸门。
+
+**修掉的两个静默丢数据隐患**：迁移前 `push_tree` 对脏数据是**静默处理**的，比报错更危险（用户以为存上了，实际没了）：
+
+| 问题 | 旧行为 | 现行为 | 错误码 |
+|---|---|---|---|
+| 关系端点不在成员列表 | `WHERE ... = ANY(...)` 静默丢弃 | 拒绝整个事务 | `GT001` |
+| 重复成员 id | `DISTINCT ON (m.id)` 静默合并 | 拒绝 | `GT002` |
+| 重复关系（同对成员 + 同类型） | `DISTINCT ON` 静默去重 | 拒绝 | `GT003` |
+| 关系两端相同 | 静默过滤 | 拒绝 | `GT004` |
+
+校验函数 `validate_tree_payload(p_members, p_relationships)` 返回**问题数组**，一次性返回全部错误而非抛第一个，用 `DETAIL` 承载 JSON：
+
+```json
+[{"code":"GT001","message":"关系引用了不存在的成员","items":[{"relationId":9,"memberId":1,"relatedId":999}]}]
+```
+
+前端 `TreePayloadInvalidError` 解析后给出人话摘要：`同步被拒绝：关系引用了不存在的成员（1 处）`。**这类错误重试无意义**，必须先去修数据，所以文案直接说「被拒绝」而不是「失败」。
+
+### 8.11 提示文案与交互原则
+
+数据安全的机制再好，如果提示难懂就等于没有。当前文案遵循四条：
+
+1. **标题说「发生了什么」，正文说「点哪个会怎样」**
+   - ❌「检测到会删除云端数据 / 云端现有 39 人 39 条关系，本次同步只会上传 1 人 0 条关系，继续将删除…若是本机数据不完整请先拉取云端；确要缩减请点继续。」
+   - ✅ 标题「这次同步会删除云端数据」；正文「云端 39 人，本机 1 人。将删除云端 38 人、39 条关系。本机暂无成员，很可能是数据没加载出来。」
+
+2. **按钮写动词，不写「确定/取消」**
+   - `确认删除并同步` / `先不删`（危险操作用红色）
+   - `拉取云端` / `用本机覆盖`
+   - 按钮本身就是答案，正文不再重复解释
+
+3. **不解释原理，只给决定依据**
+   删掉「push_tree 是整树替换语义」「乐观锁」这类内部术语。用户此刻只需要知道**会丢多少数据**和**怎么避免**。
+
+4. **「关闭 = 稍后」交给 × 承担**
+   不再在正文写「关闭对话框可稍后处理」（旧版每处都写，纯噪声）。
+
+**空库特判的文案差异**：本地 0 人时不说「若数据不完整请拉取」，而说「本机暂无成员，很可能是数据没加载出来」——因为 0 人是**最典型的故障信号**，要直接点破而不是让用户自己判断。
+
+---
+
+### 8.12 为什么家谱冲突比 Git 难合，以及如何维持可维护性
+
+#### 为什么难
+
+Git 能自动合并是因为：文本有**行**这个天然切分单位、冲突检测是**按行重叠**、合并失败时人能读懂 diff 并手工修。家谱不具备这三点：
+
+| 维度 | Git / 代码 | 家谱 |
+|---|---|---|
+| 合并粒度 | 行，天然离散 | 实体 + 关系，**关系是二元约束** |
+| 局部性 | 改一个函数只影响该函数 | 删一个成员要连带删关系、修正配偶指向 |
+| 一致性约束 | 编译器/测试兜底 | 只能靠不变量（夫妻互指、无环、id 唯一） |
+| 冲突可读性 | diff 一眼看懂 | 两张 AJV 图的差异人眼无法直接审 |
+| 语义正确性 | 后合并者能验证 | 「谁是谁的爹」无法自动判定对错 |
+
+典型坏合并：A 把「张三」改名为「张三丰」，B 同时给他加了个配偶。按成员级合并可能留下"张三丰 + 指向旧 id 张三的关系"——结构上合法，语义上错，而且**没有测试能断言它错**。这正是我选择不自动合并的原因。
+
+#### 维持可维护性的四条做法（当前已落地 / 建议）
+
+1. **把"安全"和"合并"解耦**（已落地）
+   不追求自动合并，而是保证「无论怎么覆盖，数据都可恢复」。四层防线里第 3、4 层就是这件事的实现。代价是同步逻辑有 `syncGuard` + `backupBeforeOverwrite` 两块，但它们都是**纯函数 + 单一入口**，改起来不看全链路也安全。
+
+2. **所有写操作收敛到单入口**（已落地）
+   `pushGuarded` 是唯一推送点。新增"批量导入""模板生成"等功能时，只要走它，就自动获得拦截与备份。**这条纪律比任何合并算法都重要**——它能保证复杂度不随功能数量线性增长。
+
+3. **不变量校验放在 RPC 里，不放在前端**（已落地）
+   `push_tree` 现在会在写入前调用 `validate_tree_payload`，非法 payload 直接拒绝（`22023` + 结构化 DETAIL）。关键点是**服务端是唯一不可绕过的闸门**：前端无论怎么改、加多少新入口、直连 API，脏数据都进不了库。这是防止"越维护越烂"的关键，详见 §8.9。
+
+4. **明确"协作"的产品边界**（建议）
+   家谱的协作场景本质是**低频、串行**的（一个人补一段，隔天另一个补另一段），不是 Google Docs 那种同屏高频编辑。因此：
+   - 不做实时协同，省掉 CRDT/OT 的整套复杂度；
+   - 用「云端更新时间 + 二次确认」替代自动合并，用户心智成本更低；
+   - 若将来真要提升并发体验，正确方向是 **Realtime 通知 + 更快的拉取**（让别人改完你立刻知道），而不是字段级合并。
+
+#### 什么时候才该上真正的合并
+
+只有同时满足以下条件才值得投入：
+- 出现了**可复现的并发丢失投诉**（当前四层防线已能兜住，暂未出现）；
+- 家谱规模大到「整树推送」明显变慢（目前 39 人无压力，数千人级别才需评估）；
+- 有办法**自动判定合并正确性**（例如把不变量写成可执行校验）。
+
+在此之前，"整树替换 + 拦截 + 快照"是**复杂度最低且数据最安全**的方案。它不是妥协，而是把工程预算花在「不丢数据」而非「优雅合并」上——对家谱这种低并发、强语义的数据，这是更划算的选择。
+
+---
+
+## 9. 第 5 步：冲突、清理与测试
 
 1. **冲突文案**：协作树调用 `askSyncConflict` 时传入 message，例如「其他协作者或其它设备已更新云端数据」。非 owner 不传 `pushText`（组件按「无 push 选项」降级为「使用云端 / 稍后」）。
 2. **离开 / 被移除**：与 `treeListStore.deleteTree` 同款清理本地三键；若是当前树则切换。被移除可在下次 `fetchCloudTrees` 合并时发现并清理。
    - **不要**在「本地独有」分支里处理移除：两者判据相反，见 §1.3 第 12 条。
    - 清理动作收敛成 `treeListStore.clearTreeLocalData(id)`（`zu_pu_tree_*` / `zu_pu_history_*` / `zu_pu_cloud_ts_*`），`deleteTree` 与「离开」共用，避免三处各写一遍漏键。
-3. **退出登录**：`signOut` 时**非 owner 的协作树一律清本地**。当前 `SignOutConfirmDialog` 只有「同时清除本机族谱数据」一个勾选项，且 `authStore.signOut()` 本身不清任何东西（[`authStore.js:76`](src/stores/authStore.js)）。协作上线后，同一浏览器换账号会直接看到上一个人的协作树数据（含 viewer 无权看的树）。owner 树仍尊重勾选项。
+3. **退出登录**：`signOut` 时**非 owner 的协作树一律清本地**。当前 `SignOutConfirmDialog` 只有「同时清除本机族谱数据」一个勾选项，且 `authStore.signOut()` 本身不清任何东西（[`authStore.js:76`](src/stores/authStore.js)）。协作上线后，同一浏览器换账号会直接看到上一个人的协作树数据（含协作者的树）。owner 树仍尊重勾选项。
 4. **同毫秒撞 id**：`src/utils/idGen.js` 用 `max(last+1, Date.now())`，两台设备在同一毫秒各生成一个 id 就会拿到同一个 bigint，`push_tree` 的 `DISTINCT ON (m.id)` 会把它们**静默合并成一个成员**。单写者时代不可能撞，协作后是可复现的静默丢数据。
    - 推荐：`id = Date.now() * 1000 + (sessionBase + counter++) % 1000`，其中 `sessionBase = random(0..999)` 每个页面会话只取一次。这样**单设备内绝对不撞**（counter 单调），跨设备同毫秒撞的概率降到 1/1000 而不是 100%；数值约 `1.7e15`，仍在 `Number.MAX_SAFE_INTEGER`（`9e15`）内，`bigint` 列无压力。
    - `reserveIds()` 语义不变（`id > last` 时抬高 `last`），只是 `last` 的量级变了，无需额外改动。
    - 或调 `push_tree` 在 `DISTINCT ON` 前检测「同 id 不同内容」并抛错。**MVP 选前者即可**，后者留作后续。
 5. **测试建议：**
-   - 手工 SQL / 双账号：RLS、`push_tree` 归属、editor 列保留（两个分支）、viewer 拒写、editor 抢 `user_id` 被触发器回退
+   - 手工 SQL / 双账号：RLS、`push_tree` 归属、editor 列保留（两个分支）、editor 抢 `user_id` 被触发器回退
    - 扩展 `tests/services/syncService.test.js`：列表含协作树、`myRole` 透传、无权 push；**先补 mock 的 `maybeSingle` / `limit` / `or`**
    - 一链多人 accept、同人幂等（含角色覆盖）、撤销/过期（有环境则测 Edge）
 6. **文档回填：** 勾选下方清单；`README.md` 主要功能可补一句「协作邀请（规划/已上线）」——仅在真正上线后改 README。
-7. **`supabase/README.md`**：原文「新建项目执行全量初始化 SQL 即可」与 §4「不要改 `init_schema.sql`」冲突。MVP 阶段在 README 的增量文件表格里加一行 `*_tree_collaboration.sql` 并注明「须先于对应前端版本执行」；若历史数据可清空，也可直接并进 init（它本来就可重跑且带 `DROP ... CASCADE`）。
+7. **`supabase/README.md`**：协作已并进全量 init；部署时确认 Edge `invite-tree` 已上线。
 
 ---
 
-## 9. 建议实现顺序
+## 10. 建议实现顺序
 
 1. Migration + RLS + 归属触发器 + `push_tree`（无 UI 也可用 SQL 验收）
 2. `syncService`（列白名单 + `my_role`）/ `treeListStore`（`myRole` + `clearTreeLocalData`）/ `useCloudSync`（合并顺序）/ `idGen` / `authStore.init()` 上移 `App.vue` + `AuthLoginDialog` 回跳
@@ -493,7 +704,7 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 
 ---
 
-## 10. 后续（不在本 MVP）
+## 11. 后续（不在本 MVP）
 
 - Realtime 订阅 `trees.updated_at`  
 - 成员/关系级合并（替代整树覆盖冲突）  
@@ -503,44 +714,53 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 
 ---
 
-## 11. 实现勾选（开工后勾）
+## 12. 实现勾选（开工后勾）
 
-- [ ] 第 1 步：表 + 函数 + RLS + 归属触发器
-- [ ] 第 2 步：`push_tree` / `fetchCloudTrees` / `pullTree` 列白名单 / 元数据权限 / `idGen` / `init()` 上移
-- [ ] 第 3 步：`invite-tree` + `collabService`
-- [ ] 第 4 步：邀请页 + 协作面板 + 列表分组/徽标 + viewer 门禁 + 离开
-- [ ] 第 5 步：冲突文案、清理（含 `signOut`）、测试
-- [ ] 双账号手测通过（含一链多人、5 天过期、撤销、角色覆盖）
-- [ ] `share-tree` / `/share/:token` 回归无回归
+- [x] 第 1 步：表 + 函数 + RLS + 归属触发器
+- [x] 第 2 步：`push_tree` / `fetchCloudTrees` / `pullTree` 列白名单 / 元数据权限 / `idGen` / `init()` 上移
+- [x] 第 3 步：`invite-tree` + `collabService`
+- [x] 第 4 步：邀请页 + 协作面板 + 列表分组/徽标 + 离开
+- [x] 第 5 步：冲突文案、清理（含 `signOut`）、测试
+- [x] 双账号手测通过（含一链多人、5 天过期、撤销、角色覆盖）
+- [x] `share-tree` / `/share/:token` 回归无回归
+- [x] 安全加固：分享密钥拆表 + 列权限、`updated_at` 单调服务端生成、`push_tree` 兜底校验
+- [x] 数据安全：覆盖前本地快照 + 破坏性收缩拦截（owner 与协作者均生效）
+- [x] 服务端结构校验：`validate_tree_payload`（GT001–GT004）已并入 `init_schema.sql`
+- [x] 交互文案统一：标题说事实、按钮写动词、危险操作标红、去掉冗余解释
 
 ---
 
-## 12. 关键文件速查（实现时）
+## 13. 关键文件速查（实现时）
 
 ```
-supabase/migrations/*_tree_collaboration.sql   # 新建
-supabase/functions/invite-tree/index.ts         # 新建
-supabase/functions/share-tree/index.ts          # CORS/响应参考，勿混用
+supabase/migrations/20261204000001_init_schema.sql  # 全量且唯一真相（含协作、分享、结构校验）
+supabase/functions/invite-tree/index.ts         # 协作邀请
+supabase/functions/share-tree/index.ts          # 只读分享（读 tree_share_settings）
 supabase/functions/delete-account/index.ts      # JWT 鉴权参考
 src/services/syncService.js
-src/services/collabService.js                   # 新建
-src/composables/useCloudSync.js
+src/services/syncGuard.js                       # 破坏性收缩判定（纯函数，可单测）
+src/services/historyService.js                  # backupBeforeOverwrite / localDataSummary
+src/services/collabService.js
+src/composables/useCloudSync.js                 # pushGuarded 唯一推送入口
 src/composables/askSyncConflict.js
 src/stores/treeListStore.js
 src/stores/authStore.js
 src/utils/idGen.js
 src/App.vue                                     # init() 上移
 src/router/index.js
-src/views/InviteView.vue                        # 新建
+src/views/InviteView.vue
 src/views/ShareView.vue                         # 对照只读体验
-src/components/dialogs/CollabDialog.vue         # 新建
+src/components/dialogs/CollabDialog.vue
 src/components/dialogs/ShareDialog.vue
 src/components/dialogs/TreeSettingsDialog.vue   # myRole 裁剪
 src/components/dialogs/AuthLoginDialog.vue      # 登录回跳
 src/components/dialogs/SignOutConfirmDialog.vue # 退出清协作树
 src/components/controls/TreeSwitcher.vue
 src/components/FamilyTree.vue
+src/components/HistoryPanel.vue                 # 覆盖前快照的恢复入口
 tests/services/syncService.test.js
+tests/services/syncGuard.test.js                # 收缩阈值 12 例
+tests/services/historyService.backup.test.js    # 覆盖前备份
 docs/collaboration-mvp.md                       # 本文
 docs/product-roadmap.md
 ```
