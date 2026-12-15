@@ -1,6 +1,6 @@
 # 协作：变更审合模型
 
-> **状态：设计中（未实现）**  
+> **状态：已实现（前后端全链路，含单元测试）**  
 > **前提：** 邀请、角色、RLS、列表分组、离开/移除等 **MVP 已落地**；本文只写下一轮要改的「谁能改云端正式树」。  
 > **产品优先级：** [`product-roadmap.md`](./product-roadmap.md)（P0）
 
@@ -15,7 +15,7 @@
 - 一链多人邀请、5 天过期、可撤销；`tree_collaborators` / `tree_invites` / Edge `invite-tree`
 - 角色 `owner`（`trees.user_id`）/ `editor`；列表「我的 / 共享给我」
 - editor 可改成员、关系、称谓别名；不可改名称 / 婚姻制度 / 日期偏好 / 只读分享 / 删云端树
-- 离开 / 被移除清本地三键；退出登录非 owner 协作树清本地
+- 离开 / 被移除清本地数据（含已提交基线）；退出登录非 owner 协作树清本地
 - 归属触发器、敏感列白名单、`validate_tree_payload`（GT001–GT004）、破坏性收缩拦截
 
 **本轮推翻：** editor 也能 `push_tree` 整树写正式云端；冲突靠 `askSyncConflict`（editor 仅「用云端 / 稍后」）。
@@ -480,7 +480,7 @@ editor 原先仍可直写 `trees.title_aliases`：`trees_update` 用 `can_edit_t
 
 其它边界：
 
-- **作者被移除 / 离开**：pending 包保留供 owner 审（对方劳动成果），作者失去 `withdraw` 权限；本地副本按现规则清三键。
+- **作者被移除 / 离开**：pending 包保留供 owner 审（对方劳动成果），作者失去 `withdraw` 权限；本地副本按现规则清本地数据（含已提交基线）。
 - **包所属树被删**：`ON DELETE CASCADE` 自动清理。
 - **owner 如何知道有新提交**：登录同步、进入 `/app`、打开协作面板时各拉一次；不做轮询。
 - **两个包先后被接受**：接受 A 后，B 中 `before` 不匹配的条目自动标 `conflict`。
@@ -539,17 +539,39 @@ supabase/migrations/20261204000001_init_schema.sql  # 两表 + RLS + push_tree �
 supabase/functions/tree-changes/index.ts            # submit / list / get / withdraw / resolveItem / resolveAll
 supabase/README.md                                  # 表、函数、部署与列级权限同步更新
 
-# 待做（前端）
-src/services/changeDiff.js            # 工作副本 vs 基线 → items
-src/services/changeApply.js           # 本机应用 + 依赖闭包 + 回滚
-src/services/changeSummary.js         # 由 before/after 重建摘要
-src/services/changeSubmit.js          # 调 tree-changes
-src/components/dialogs/ChangeReviewDialog.vue   # owner 审合
-src/components/dialogs/ChangeMergeDialog.vue    # editor 合并向导
-src/components/panels/ChangeStatusBar.vue       # 编辑页顶部状态条
+# 已完成（前端 · 服务层）
+src/services/changeBase.js            # 基线读写（zu_pu_submitted_base_{treeId}）
+src/services/changeDiff.js            # 工作副本 vs 基线 → items（成员/关系/称谓三条粒度）
+src/services/changeApply.js           # planClosure 依赖闭包 + detectConflicts + applyItems
+src/services/changeMerge.js           # 三方比较 → 合并计划 + 冲突选择图
+src/services/changeSummary.js         # 由 before/after 动态重建摘要与色彩语义
+src/services/changeSubmit.js          # 调 tree-changes（submit/list/get/withdraw/resolve）
+
+# 已完成（前端 · 状态与编排）
+src/composables/useChangeSubmit.js    # editor：基线初始化 / 脏标记 / 提交
+src/composables/useChangeReview.js    # owner：两段式应用（本机 → 发布 → 记录）+ 原子回滚
+src/stores/changeReviewStore.js       # 审合入口与组件树解耦
+
+# 已完成（前端 · UI）
+src/components/panels/ChangeStatusBar.vue       # 编辑页顶部常驻状态条
+src/components/dialogs/ChangeSubmitDialog.vue   # editor 提交前明细确认
+src/components/dialogs/ChangeMergeDialog.vue    # editor 三步合并向导
+src/components/dialogs/ChangeReviewDialog.vue   # owner 按人按时审合抽屉
+
+# 已完成（测试）
+tests/services/changeBase.test.js     # 基线键隔离 / 微秒时间戳透传
+tests/services/changeDiff.test.js     # 三条粒度 + 瞬时字段忽略
+tests/services/changeApply.test.js    # 闭包连带 / 冲突判定 / 应用
+tests/services/changeMerge.test.js    # 三方比较 / 冲突取舍
+tests/services/changeSummary.test.js  # 摘要重建 / 色彩语义
+tests/services/changeSubmit.test.js   # RPC 参数 / 错误归一
+tests/composables/useChangeSubmit.test.js
+tests/composables/useChangeReview.test.js
 
 # 修改（收紧与减法）
-src/composables/useCloudSync.js        # 去 editor 自动 push；分工为「拉取 / 提交」
-src/services/historyService.js         # 删同步路径的覆盖前备份（本地撤销历史保留）
-src/components/dialogs/ShareCollabDialog.vue    # 只保留邀请；审合入口指向新组件
+src/composables/useCloudSync.js        # 去 editor 自动 push；分工为「拉取 / 发布（仅 owner）」
+src/services/historyService.js         # 删备份覆盖路径（本地撤销历史保留）
+src/composables/askSyncConflict.js     # 删 editor 的 allowPush 分支
+src/components/dialogs/ShareCollabDialog.vue    # 邀请 + 「审合变更」「我的提交」入口
+src/views/Home.vue                     # 挂载状态条、委派 publishTree
 ```
