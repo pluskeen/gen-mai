@@ -313,11 +313,12 @@ export async function getCloudCounts(treeId) {
 
 /** 获取云端 trees.updated_at（用于冲突检测） */
 export async function getCloudUpdatedAt(treeId) {
+  // maybeSingle：云端无此树 / RLS 不可读时返回 null，避免 .single() 的 406
   const { data, error } = await supabase
     .from('trees')
     .select('updated_at')
     .eq('id', treeId)
-    .single()
+    .maybeSingle()
   if (error) return null
   return data?.updated_at ?? null
 }

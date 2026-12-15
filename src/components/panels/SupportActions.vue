@@ -1,59 +1,62 @@
 <template>
-  <div class="support-actions">
-    <div class="ba-btn" title="隐私政策" @click="privacyVisible = true">
-      <el-icon><Document /></el-icon>
-    </div>
-    <div class="ba-btn" title="意见反馈" @click="feedbackVisible = true">
-      <el-icon><QuestionFilled /></el-icon>
-    </div>
-  </div>
-
-  <PrivacyDialog v-model="privacyVisible" />
-
-  <el-dialog v-model="feedbackVisible" title="意见反馈" width="340px" align-center>
-    <div class="fb-intro">
-      由于地区的差异和亲戚关系之间的复杂性，会存在一些错误的推导结果。如果您发现一些称谓无法正确推导，家谱数据有误，或者您有任何关于软件的建议和意见，请告诉我！
-    </div>
-    <div class="fb-body">
-      <el-form :model="fbForm" label-position="top" size="default">
-        <el-form-item label="您的昵称（可选）">
-          <el-input v-model="fbForm.nickname" placeholder="匿名" maxlength="20" />
-        </el-form-item>
-        <el-form-item label="反馈内容">
-          <el-input
-            v-model="fbForm.content"
-            type="textarea"
-            :rows="4"
-            placeholder="请输入您的问题或建议..."
-            maxlength="500"
-            show-word-limit
-          />
-        </el-form-item>
-      </el-form>
-      <el-button
-        type="primary"
-        :loading="fbSubmitting"
-        :disabled="!fbForm.content.trim()"
-        style="width: 100%"
-        @click="submitFeedback"
-      >提交</el-button>
-      <div class="fb-qq-entry" @click="qqGroupVisible = true">也可以加入 QQ 交流群</div>
-    </div>
-  </el-dialog>
-
-  <el-dialog v-model="qqGroupVisible" title="QQ 交流群" width="260px" align-center>
-    <div class="qq-notice">
-      <span>⚠️ 入群通知：禁止讨论与软件需求和问题无关的话题。</span>
-    </div>
-    <div class="qr-wrap">
-      <img src="/qq-group-qr.png" alt="QQ 群二维码" class="qr-img" />
-    </div>
-    <div class="qq-links">
-      <div class="qq-number">
-        群号：<a href="https://qm.qq.com/q/85rxKjZStW" target="_blank" rel="noopener">603951306</a>
+  <!-- 单根节点：父组件用 v-show 时，多根会触发 Vue runtime directive 警告 -->
+  <div class="support-actions-root">
+    <div class="support-actions">
+      <div class="ba-btn" title="隐私政策" @click="privacyVisible = true">
+        <el-icon><Document /></el-icon>
+      </div>
+      <div class="ba-btn" title="意见反馈" @click="feedbackVisible = true">
+        <el-icon><QuestionFilled /></el-icon>
       </div>
     </div>
-  </el-dialog>
+
+    <PrivacyDialog v-model="privacyVisible" />
+
+    <el-dialog v-model="feedbackVisible" title="意见反馈" width="340px" align-center>
+      <div class="fb-intro">
+        由于地区的差异和亲戚关系之间的复杂性，会存在一些错误的推导结果。如果您发现一些称谓无法正确推导，家谱数据有误，或者您有任何关于软件的建议和意见，请告诉我！
+      </div>
+      <div class="fb-body">
+        <el-form :model="fbForm" label-position="top" size="default">
+          <el-form-item label="您的昵称（可选）">
+            <el-input v-model="fbForm.nickname" placeholder="匿名" maxlength="20" />
+          </el-form-item>
+          <el-form-item label="反馈内容">
+            <el-input
+              v-model="fbForm.content"
+              type="textarea"
+              :rows="4"
+              placeholder="请输入您的问题或建议..."
+              maxlength="500"
+              show-word-limit
+            />
+          </el-form-item>
+        </el-form>
+        <el-button
+          type="primary"
+          :loading="fbSubmitting"
+          :disabled="!fbForm.content.trim()"
+          style="width: 100%"
+          @click="submitFeedback"
+        >提交</el-button>
+        <div class="fb-qq-entry" @click="qqGroupVisible = true">也可以加入 QQ 交流群</div>
+      </div>
+    </el-dialog>
+
+    <el-dialog v-model="qqGroupVisible" title="QQ 交流群" width="260px" align-center>
+      <div class="qq-notice">
+        <span>⚠️ 入群通知：禁止讨论与软件需求和问题无关的话题。</span>
+      </div>
+      <div class="qr-wrap">
+        <img src="/qq-group-qr.png" alt="QQ 群二维码" class="qr-img" />
+      </div>
+      <div class="qq-links">
+        <div class="qq-number">
+          群号：<a href="https://qm.qq.com/q/85rxKjZStW" target="_blank" rel="noopener">603951306</a>
+        </div>
+      </div>
+    </el-dialog>
+  </div>
 </template>
 
 <script setup>
@@ -91,6 +94,12 @@ async function submitFeedback() {
 </script>
 
 <style scoped>
+.support-actions-root {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+}
+
 .support-actions {
   display: flex;
   flex-direction: row;

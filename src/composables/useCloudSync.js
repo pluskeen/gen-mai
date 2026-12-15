@@ -264,6 +264,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
     if (!authStore.isLoggedIn || !treeId) return
     const tree = treeListStore.trees.find(t => t.id === treeId)
     if (!tree) return
+    // 草稿从未归属账号，防抖同步不应触发；pushGuarded 仍保留兜底拦截
+    if (treeListStore.isDraft(tree)) return
     const localTs = getLocalCloudTs(treeId)
     // 非 owner 时 force 无效：始终传 localTs，不可 null（RPC 对非 owner 的 null 会 GM409）
     const expectedTs = isOwner(treeId) && force ? null : localTs
