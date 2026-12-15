@@ -1,45 +1,44 @@
 # 协作：变更审合模型
 
 > **状态：设计中（未实现）**  
-> **前提：** 邀请、角色、RLS、列表分组、离开/移除等 **MVP 已落地**；本文只写**下一轮要改的「谁能改云端正式树」**。  
+> **前提：** 邀请、角色、RLS、列表分组、离开/移除等 **MVP 已落地**；本文只写下一轮要改的「谁能改云端正式树」。  
 > **产品优先级：** [`product-roadmap.md`](./product-roadmap.md)（P0）
 
 改协作写路径时：**先改本文，再改代码**。
 
 ---
 
-## 0. 已落地（本文不再展开）
+## 0. 已落地（本轮不改其语义）
 
-以下已实现且语义已定，细节以代码 / `init_schema.sql` 为准：
+细节以代码 / `init_schema.sql` 为准，本文不复述：
 
 - 一链多人邀请、5 天过期、可撤销；`tree_collaborators` / `tree_invites` / Edge `invite-tree`
-- 角色：`owner`（`trees.user_id`）/ `editor`；列表「我的 / 共享给我」
+- 角色 `owner`（`trees.user_id`）/ `editor`；列表「我的 / 共享给我」
 - editor 可改成员、关系、称谓别名；不可改名称 / 婚姻制度 / 日期偏好 / 只读分享 / 删云端树
 - 离开 / 被移除清本地三键；退出登录非 owner 协作树清本地
-- 归属触发器、敏感列白名单、`validate_tree_payload`（GT001–GT004）、破坏性收缩拦截、覆盖前操作历史备份
-- **owner 多设备**仍走整树 `push_tree` + 乐观锁（本文不改）
+- 归属触发器、敏感列白名单、`validate_tree_payload`（GT001–GT004）、破坏性收缩拦截
 
-**本文要推翻的旧约定：** editor 也可 `push_tree` 整树写正式云端；冲突靠 `askSyncConflict`（editor 仅「用云端 / 稍后」）。改为 **正式云端只接受 owner 发布**；协作者只提交变更包，由 owner 审合。
+**本轮推翻：** editor 也能 `push_tree` 整树写正式云端；冲突靠 `askSyncConflict`（editor 仅「用云端 / 稍后」）。
 
 ---
 
-## 1. 产品决策（本轮拍板）
+## 1. 产品决策
 
 | # | 议题 | 决定 |
 |---|---|---|
 | 1 | 正式云端谁写 | **仅 owner** 的 `push_tree` 能改正式成员/关系。editor 调 `push_tree` **一律拒绝**（`42501`，非 GM409） |
 | 2 | 协作者怎么交活 | 提交 **变更包**（相对某次正式版的 diff），不覆盖正式树 |
-| 3 | owner 怎么合 | 按 **协作者 → 提交时间** 浏览；条目 **逐条接受 / 拒绝 / 整包接受**；接受 = 等价于 owner 本人改树，再由 owner 正常同步上云 |
-| 4 | 包与包的关系 | **不同协作者、不同提交互不糅合**；列表按人分组，组内按时间倒序 |
-| 5 | 协作者何时可提交 | 必须基于 **当前正式云端版本**（`based_on_updated_at == trees.updated_at`）。落后则 **先拉取正式版并完成本地合并**，才能提交 |
-| 6 | 协作者本地与正式版冲突 | 协作者侧也有「合并」：把正式版合进工作副本；**未完成不得提交** |
-| 7 | 提交后本地基线 | 提交成功后，本地把「**提交后的整树快照**」设为新基线（git commit 语义）。同一改动在未被处理前**不会再次被 diff 出来**；此后新编辑才产生新 diff |
-| 8 | 条目依赖 | 接受单条时做**依赖闭包**：删成员连带其全部关系、加关系连带端点成员、删关系不反向依赖。闭包自动勾选并在 UI 标注「已一并接受」 |
-| 9 | 接受的原子性 | 本地应用 → 前端校验 → `push_tree` **成功** → 才把 item 落 `accepted`。任一步失败**整批回滚**，item 保持原状态，云端零改动 |
-| 10 | 审合前必须对齐 | 打开审合面板前，本地 `zu_pu_cloud_ts` 必须等于 `trees.updated_at`；不等则**先拉取**。禁止在落后状态下应用条目（否则会整树回退 owner 其他设备的成果） |
-| 11 | 冲突判定依据 | 每条 item 必带 `before` / `after`。应用时 `before` 与当前正式树**不一致** → 标 `conflict`，禁止静默覆盖 |
-| 12 | 称谓别名 | 纳入变更包（与成员/关系同审）；树级元数据（名/婚姻/日期）仍仅 owner 直改，不进变更包 |
-| 13 | 不做 | Realtime 共编、自动三方合并算法、邮件催审、转让 owner |
+| 3 | owner 怎么合 | 按 **协作者 → 提交时间** 浏览；**逐条接受 / 拒绝 / 整包接受**；接受等价于 owner 本人改树 |
+| 4 | 包与包的关系 | **不同协作者、不同提交互不糅合**；按人分组，组内时间倒序 |
+| 5 | 协作者何时可提交 | 必须基于 **当前正式云端版本**（`based_on_updated_at == trees.updated_at`）；落后必须先拉取并完成合并 |
+| 6 | 协作者本地与正式版冲突 | 「合并」由协作者显式完成，**未完成不得提交** |
+| 7 | 提交后本地基线 | 提交成功后把「**提交后的整树快照**」设为新基线（git commit 语义），未处理前不重复 diff |
+| 8 | 条目依赖 | 接受单条做**依赖闭包**：删成员连带其全部关系、加关系连带端点成员 |
+| 9 | 接受的原子性 | 本机应用 → 校验 → `push_tree` **成功** → 才标 `accepted`；失败整批回滚 |
+| 10 | 审合前必须对齐 | 本地云端时间戳必须等于 `trees.updated_at`；不等**先拉取**，禁止落后审合 |
+| 11 | 冲突判定依据 | 每条 item 必带 `before` / `after`；`before` 与当前正式树不一致 → `conflict` |
+| 12 | 称谓别名 | 纳入变更包；树级元数据（名/婚姻/日期）仅 owner 直改 |
+| 13 | 不做 | Realtime 共编、自动三方合并、邮件催审、转让 owner |
 
 ---
 
@@ -48,15 +47,15 @@
 ```
 正式云端（canonical）  ←── 仅 owner push_tree 发布
         ▲
-        │  owner 审合（逐条 / 整包）写入本地正式副本，再 push
+        │  owner 审合（逐条 / 整包）写入本机正式副本，再 push
         │
 变更包队列（按人、按时间）  ←── editor 提交 diff（基于某次正式版）
         ▲
-        │  editor 先 pull 正式版 + 合并本地，再允许提交
+        │  editor 先拉取正式版 + 合并本地，再允许提交
 editor 工作副本（本地）  ── 另有「已提交基线」用于算下次 diff
 ```
 
-心智对齐 Git：**正式树 = main（仅 owner 推）**；**变更包 = PR**；**协作者 rebase 后再 push PR**；**owner merge PR**。家谱不做自动 merge 算法，合并动作始终是人点选。
+心智对齐 Git：正式树 = main（仅 owner 推）；变更包 = PR；协作者 rebase 后再交；owner merge。
 
 ---
 
@@ -81,15 +80,13 @@ sequenceDiagram
   else 通过
     API->>DB: 写 submission + items（pending）
     API-->>E: 成功
-    E->>Local: 把「提交后的整树快照」设为新基线
+    E->>Local: 把提交后的整树快照设为新基线
   end
 ```
 
-要点：
-
 - 提交成功**不改正式树**，只入队。
-- 基线推进后，未处理完的已交内容不会再出现在下次 diff 里。
-- `based_on_updated_at` **原样透传字符串**（见 §5.3 精度陷阱）。
+- 基线推进后，已交内容不再出现在下次 diff 里。
+- `based_on_updated_at` **原样透传字符串**（见 §6.3）。
 
 ### 3.2 Owner 审合
 
@@ -101,9 +98,9 @@ sequenceDiagram
   participant Local as Owner 本机正式副本
   participant Canon as 正式云端
 
-  O->>Canon: 进入面板前对齐（pull 或确认已同步）
+  O->>Canon: 进入面板前对齐
   UI->>DB: 拉某包 items
-  O->>UI: 接受若干条 / 整包接受 / 拒绝
+  O->>UI: 接受若干 / 整包接受 / 拒绝
   UI->>Local: 应用（含依赖闭包）
   UI->>Canon: push_tree(expectedTs = 当前 updated_at)
   alt push 成功
@@ -114,26 +111,26 @@ sequenceDiagram
   end
 ```
 
-### 3.3 协作者「必须先合并再提交」
+### 3.3 协作者「先合并再提交」
 
 | 本机相对正式云端 | 行为 |
 |---|---|
-| 已对齐，无未交改动 | 可直接编辑；提交时 `based_on` = 当前 `updated_at` |
-| 有未交改动，正式版更新了 | 进入 **合并流**：展示「正式版相对你的基线」与「你的未交改动」，处理完后以正式版为底 + 保留已处理意图，才允许 submit |
-| 提交时服务端发现 `based_on` 已旧 | 返回 `BASE_STALE`，前端同「必须先合并」 |
+| 已对齐，无未交改动 | 直接编辑；提交时 `based_on` = 当前 `updated_at` |
+| 有未交改动，正式版已更新 | 进入 **合并流**：先看云端改了什么，再逐条决定保留/采用，完成后才能交 |
+| 提交时服务端发现基线已旧 | `BASE_STALE`，前端同「先合并」 |
 
-合并流**不做静默覆盖**：与现冲突框不同，目标是让协作者看清两边差异，逐类处理后再提交。处理完成的标志是**本地基线重新等于最新正式版**。
+合并完成的唯一标志：**本地基线重新等于最新正式版**。
 
 ---
 
-## 4. 变更包数据模型（示意）
+## 4. 数据模型
 
 ```sql
 CREATE TABLE public.tree_change_submissions (
   id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tree_id             text NOT NULL REFERENCES public.trees(id) ON DELETE CASCADE,
   author_id           uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  based_on_updated_at timestamptz NOT NULL,   -- 提交时所基于的正式版
+  based_on_updated_at timestamptz NOT NULL,
   status              text NOT NULL DEFAULT 'pending'
                         CHECK (status IN ('pending','partial','accepted','rejected','withdrawn')),
   created_at          timestamptz NOT NULL DEFAULT now(),
@@ -141,157 +138,151 @@ CREATE TABLE public.tree_change_submissions (
 );
 
 CREATE TABLE public.tree_change_items (
-  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  submission_id      uuid NOT NULL REFERENCES public.tree_change_submissions(id) ON DELETE CASCADE,
-  sort_index         int NOT NULL DEFAULT 0,
-  kind               text NOT NULL,
+  id                 uuid   PRIMARY KEY DEFAULT gen_random_uuid(),
+  submission_id      uuid   NOT NULL REFERENCES public.tree_change_submissions(id) ON DELETE CASCADE,
+  sort_index         integer NOT NULL DEFAULT 0,
+  kind               text   NOT NULL
+                     CHECK (kind IN ('member_add', 'member_update', 'member_delete',
+                                     'relation_add', 'relation_update', 'relation_delete',
+                                     'alias_update')),
   target_member_id   bigint,
   target_relation_id bigint,
-  before             jsonb NOT NULL DEFAULT '{}',  -- 应用前该实体/字段的值；新增为 null
-  after              jsonb NOT NULL,               -- 应用后的目标值 / 完整边
-  status             text NOT NULL DEFAULT 'pending'
-                       CHECK (status IN ('pending','accepted','rejected','conflict')),
-  resolve_note       text,                          -- owner 拒绝时给作者的理由（可选）
+  before             jsonb  NOT NULL DEFAULT '{}',  -- 应用前正式树原值；新增类为空对象
+  after              jsonb  NOT NULL,
+  status             text   NOT NULL DEFAULT 'pending'
+                     CHECK (status IN ('pending', 'accepted', 'rejected', 'conflict')),
+  resolve_note       text,
   resolved_at        timestamptz
 );
-
-CREATE INDEX tree_change_submissions_tree_author_idx
-  ON public.tree_change_submissions (tree_id, author_id, created_at DESC);
-CREATE INDEX tree_change_items_submission_idx
-  ON public.tree_change_items (submission_id, sort_index);
 ```
 
-### 4.1 `kind` 与可读性
+索引：`(tree_id, author_id, created_at DESC)`、`(submission_id, sort_index)`。
 
-| kind | 含义 | 摘要示例 |
-|---|---|---|
-| `member_add` | 新增成员 | 新增「张三」（男，1960） |
-| `member_update` | 改成员字段 | 将「张三」姓名改为「张三丰」，备注有改动 |
-| `member_delete` | 删除成员 | 删除「李四」（连带 3 条关系） |
-| `relation_add` | 新增关系 | 新增：张三 → 李四（父子） |
-| `relation_update` | 改关系 | 将张三→李四 由「领养」改为「亲生」 |
-| `relation_delete` | 删除关系 | 删除：张三 → 王五（配偶） |
-| `alias_update` | 称谓别名 | 称谓别名：某某 由「伯父」改为「大伯」 |
+两张表**整表 REVOKE**（`PUBLIC, anon, authenticated`），唯一读写路径是 Edge `tree-changes`（service_role）。
+展开后即 `init_schema.sql` 中的真实定义，改 schema 直接改那一份。
 
-**摘要不信任客户端字符串**：`summary` 不入库（或只作搜索索引），**渲染时由 `before`/`after` 在前端重建**。否则 editor 改客户端就能提交「新增张三」而 payload 是删 30 人，owner 看文案点接受等于被钓鱼。
+### 4.1 `kind` 与摘要
 
-### 4.2 权限（方向）
+| kind | 含义 |
+|---|---|
+| `member_add` | 新增成员 |
+| `member_update` | 改成员字段（只放变更字段） |
+| `member_delete` | 删除成员 |
+| `relation_add` | 新增关系 |
+| `relation_update` | 改关系类型 / attrs |
+| `relation_delete` | 删除关系 |
+| `alias_update` | 改称谓别名 |
+
+**摘要不入库**（或仅作搜索索引），渲染时由 `before`/`after` 在前端重建。否则 Editor 改客户端就能提交「新增张三」而 payload 是删 30 人。
+
+### 4.2 权限
 
 | 对象 | SELECT | INSERT | UPDATE 状态 |
 |---|---|---|---|
-| submissions / items | 该树 owner；作者本人读自己的 | 仅该树 editor（本人） | owner 改审合状态；作者仅可把 **整包 pending → withdrawn** |
+| submissions / items | 该树 owner；作者读自己的 | 仅该树 editor（本人） | owner 改审合状态；作者仅 `pending → withdrawn` |
 | 正式 `trees/members/relationships` | 不变 | **仅 owner 经 `push_tree`** | 同左 |
 
-### 4.3 条目依赖闭包
-
-单条接受会造出脏树，因为 `push_tree` 的 `validate_tree_payload` 会整次拒绝：
+### 4.3 依赖闭包
 
 | 接受 | 必须连带 | 不连带的后果 |
 |---|---|---|
-| `member_delete` | 该成员的全部 `relation_delete` | GT001 关系悬空 → owner **整棵树推不上去** |
-| `relation_add` | 端点成员的 `member_add`（若尚未在正式树） | GT001 引用不存在成员 |
-| `relation_update` | 端点成员存在性 | 同上 |
-| `member_add` | 无（先加成员再加关系） | — |
+| `member_delete` | 该成员全部 `relation_delete` | GT001 关系悬空 → owner **整棵树推不上去** |
+| `relation_add` / `relation_update` | 端点成员的 `member_add`（若尚不在正式树） | GT001 |
+| `member_add` | 无 | — |
 
-规则：
-
-- 闭包按 **item 顺序**求值；`sort_index` 必须保证「先加成员、再加关系、先删关系、再删成员」。
-- UI 呈现闭包：勾选一条时把依赖项一并置为「将接受」，并标注来源（「因删除李四而一并接受」）。
-- 若闭包内某条已被 owner `rejected`，则该条**不可接受**，提示先处理依赖。
+- `sort_index` 保证「先加成员 → 加关系 → 删关系 → 删成员」。
+- 闭包内某条已被 `rejected` → 该条**不可接受**，提示先处理依赖。
 
 ---
 
 ## 5. API 与状态机
 
-全部走 Edge 或 RPC 二选一；推荐 **Edge `tree-changes`**（与 `invite-tree` 同鉴权风格）。
-
-### 5.1 动作
+推荐 Edge `tree-changes`（与 `invite-tree` 同鉴权风格）。
 
 | action | 谁 | 行为 |
 |---|---|---|
-| `submit` | editor | 校验协作身份 + `based_on_updated_at`；写 submission + items；**正式树不动** |
-| `list` | owner 或 editor | owner：按 `author_id` 分组、组内时间倒序；editor：仅自己的包 |
-| `get` | owner 或作者 | 包头 + 全部 items |
+| `submit` | editor | 校验身份 + 基线（字符串比较）；写 submission + items；正式树不动 |
+| `list` | owner / editor | owner 按作者分组；editor 仅自己的包 |
+| `get` | owner / 作者 | 包头 + items |
 | `withdraw` | 作者 | 仅 `pending` 整包撤回 |
-| `resolveItem` | owner | `{ itemId, decision, note? }`，**只记账**；应用在客户端（§6） |
-| `resolveAll` | owner | 同包内仍 `pending` 的条目批量 |
+| `resolveItem` | owner | 记账单条；**接受必须带 `appliedUpdatedAt`** |
+| `resolveAll` | owner | 同包内仍 `pending`/`conflict` 批量；接受同样必须带 `appliedUpdatedAt` |
 
-错误码：`NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_PENDING` / `DEPENDENCY_REJECTED`。
+**接受必须证明「已发布」**：`appliedUpdatedAt` 是客户端 push 成功后拿到的云端 `updated_at`，服务端校验它等于 `trees.updated_at`，否则 `NOT_PUBLISHED`。这样从根上堵住「列表显示已接受、云端其实没变」。
 
-### 5.2 状态机（定死）
+错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `NOT_PUBLISHED` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_FOUND` / `ITEM_NOT_PENDING` / `DEPENDENCY_REJECTED`。
 
-**item 终态**：`accepted` / `rejected` / `conflict`。
+提交侧前置校验：单包 **≤ 500 条**、请求体 **≤ 1 MB**，超出直接 `INVALID_PARAMS` 提示分批。
 
-- `conflict` **不是终态**：owner 可改判 `rejected`，或在对齐后可重试 `accepted`。
-- 因此 submission 的 `status` **由 items 派生**，不单独维护：
+### 5.1 状态机（submission 由 items 派生）
 
-| submission.status | 条件 |
+| status | 条件 |
 |---|---|
-| `pending` | 所有 item 仍 `pending` |
-| `partial` | 有已处理项，且仍存在 `pending` 或 `conflict` |
+| `pending` | 全部 item 仍 `pending` |
+| `partial` | 有已处理项，且仍有 `pending` 或 `conflict` |
 | `accepted` | 无 `pending`/`conflict`，且至少 1 个 `accepted` |
 | `rejected` | 无 `pending`/`conflict`，且 0 个 `accepted` |
-| `withdrawn` | 作者在 `pending` 时撤回（此后所有 item 作废，不再展示为待办） |
+| `withdrawn` | 作者在 `pending` 时撤回 |
 
-由此得到三条明确回答：
+由此定死三件事：
 
-- `partial` **可以**继续 `resolveItem` 剩余项（含 `conflict` 重试）。
-- 作者**只能**在 `pending` 时撤整包；`partial` 之后不可撤（已有条目被 owner 处理过，撤回会抹掉审合记录）。
-- 整包被拒后，作者可在**新基线**上重新提交（这是新包，不是复活旧包）。
+- `conflict` **不是终态**：owner 可改判 `rejected`，或对齐后重试 `accepted`。
+- `partial` 可继续 `resolveItem`；**只有 `pending` 可撤整包**（已有条目被处理过，撤回会抹掉审计记录）。
+- 整包被拒后，作者在**新基线**上重新提交（新包，不复活旧包）。
 
-### 5.3 时间戳精度陷阱（必须字符串透传）
+### 5.2 时间戳精度（必须字符串透传）
 
-`trees.updated_at` 由 `clock_timestamp()` / `+ interval '1 microsecond'` 生成，是**微秒**精度。一旦经过 `new Date(...).toISOString()` 就被截断到毫秒，`updated_at = p_expected_updated_at` 永不相等 → **永久 `BASE_STALE`**。
+`trees.updated_at` 是**微秒**精度。经过 `new Date().toISOString()` 会截断到毫秒，`updated_at = p_expected_updated_at` 永不相等 → **永久 `BASE_STALE`**。
 
-规矩：
-
-- 前端只做**字符串透传**，不 `new Date()`、不 `toISOString()`；
-- 比较「是否落后」用字符串相等判断，差量排序用 `Date.parse`（只用于展示，不回传）；
-- 本地存 `zu_pu_cloud_ts` 时原样保存服务端返回的字符串。
+- 只做字符串透传，不 `new Date()`、不 `toISOString()`；
+- 落后判断用字符串相等，差量排序用 `Date.parse`（仅展示，不回传）；
+- `zu_pu_cloud_ts` 原样保存服务端字符串。
 
 ---
 
-## 6. 应用变更的位置与原子性
+## 6. 应用变更：位置与原子性
 
-**接受条目时，改树发生在 owner 本机，再 `push_tree`。**（正式树写入路径保持唯一，现有校验 / 收缩拦截 / 乐观锁全部继续生效；「合并 = owner 直接改族谱」与产品表述一致。）
+改树发生在 **owner 本机**，再 `push_tree`。正式树写入路径保持唯一，现有校验 / 收缩拦截 / 乐观锁继续生效。
 
 ### 6.1 执行顺序（硬要求）
 
 ```
-1. 对齐检查：本地 zu_pu_cloud_ts == trees.updated_at，否则先 pull 并中止本次审合
-2. 拍本地快照（historyService.pushSnapshot，「接受变更前」）
+1. 对齐检查：本地 zu_pu_cloud_ts == trees.updated_at，否则先拉取并中止本次审合
+2. 拍本地快照（仅内存/临时键，不写操作历史，见 §8）
 3. 按 sort_index 应用 items（含依赖闭包）
    └─ 每条先校验 before 与当前树一致，不一致 → 标 conflict，跳过
-4. 前端校验（src/utils/validators）跑一遍，有 error → 回滚全部，保留 pending
+4. 前端校验跑一遍，有 error → 回滚全部，保留 pending
 5. push_tree(treeId, ..., expectedTs = 对齐时的 updated_at)
-6. push 成功 → 把「实际应用的 items」标 accepted；顺带预测其他包哪些条目会 conflict
+6. push 成功 → 拿到新 updatedAt → `resolveItem({ appliedUpdatedAt: 新 updatedAt })`
+   └─ 服务端校验它等于 trees.updated_at，否则 NOT_PUBLISHED（本地已写，需重试记账）
 ```
 
 失败处理：
 
-- 步骤 3/4 失败：**回滚到步骤 2 的快照**，只把失败那几条标 `conflict`，其余保持 `pending`。
-- 步骤 5 失败（GM409 / 22023 / 收缩拦截取消）：**整批回滚**，所有 item 回 `pending`（不接受「应用一半」）。
+- 步骤 3/4 失败 → 回滚到步骤 2 快照，失败项标 `conflict`，其余保持 `pending`。
+- 步骤 5 失败（GM409 / 22023 / 收缩拦截取消）→ **整批回滚**，全部回 `pending`。
 
-**为什么不先标 accepted**：先标后推会在 push 失败时留下「列表显示已接受、云端没变」的状态，owner 会以为改动生效了。
+**不允许先标后推**：否则会出现「列表已接受、云端没变」。
 
 ### 6.2 整包接受
 
-按 `sort_index` 依次应用；`conflict` 的跳过并留下 `conflict`。
+按 `sort_index` 应用；`conflict` 跳过并留下。
 
-- 全部应用成功 → 一次 push → 全标 `accepted`
-- 部分 conflict → 先把可应用的批次 push 成功，成功的标 `accepted`，conflict 留待处理
-- 完全无一条可应用 → 不 push，全留 `conflict`
+- 全部成功 → 一次 push → 全标 `accepted`
+- 部分冲突 → 可应用批次 push 成功并标 `accepted`，冲突项留待处理
+- 一条都不可应用 → 不 push，全留 `conflict`
 
-### 6.3 必须一起堵的越权后门
+### 6.3 必须一起堵的越权后门（SQL 已落地）
 
-现在 editor **仍可直写 `trees.title_aliases`**：`trees_update` 策略用 `can_edit_tree`，列级 `GRANT UPDATE (name, title_aliases, date_calendar, marriage_policy)`，而 `trees_force_owner` 只锁了 name / marriage_policy / date_calendar，**没锁 title_aliases**。
+editor 原先仍可直写 `trees.title_aliases`：`trees_update` 用 `can_edit_tree`，列级 `GRANT UPDATE (..., title_aliases)`，而 `trees_force_owner` **没锁 title_aliases**。
 
-既然别名进变更包，这一轮必须同时改：
+本轮已在 `init_schema.sql` 同时改掉：
 
-1. `trees_update` 的 `USING` / `WITH CHECK` 收紧为 `is_tree_owner(id)`；
-2. `trees_force_owner` 对非 owner 增加 `NEW.title_aliases := OLD.title_aliases`（双保险，防未来又开新列）。
+1. `trees_update` 的 `USING` / `WITH CHECK` 收紧为 `is_tree_owner(id)`；`members` / `relationships` 的写策略同样收紧；
+2. `trees_force_owner` 对非 owner 增加 `NEW.title_aliases := OLD.title_aliases`（双保险，防将来又开新列）；
+3. `push_tree` 去掉整套 editor 分支，非 owner 直接 `42501`。
 
-`push_tree` 是 `SECURITY DEFINER` 且以调用者 `auth.uid()` 判断，owner 自己写仍然通行，不受影响。
+`push_tree` 是 `SECURITY DEFINER` 且按 `auth.uid()` 判定，owner 自己写不受影响。
 
 ---
 
@@ -299,123 +290,266 @@ CREATE INDEX tree_change_items_submission_idx
 
 ### 7.1 基线
 
-- editor 每棵树维护 **已提交基线快照**（建议 `zu_pu_submitted_base_{treeId}`，内容为整树 JSON）。
+- 每棵树维护**已提交基线快照**：`zu_pu_submitted_base_{treeId}`（整树 JSON）。
 - 提交成功 → 把「提交后的本地树」写成新基线。
-- **拉取正式版成功** → 基线直接替换为正式版快照（此时已提交内容已在正式树里，不会再 diff 出来）。
-- diff = **当前工作副本 vs 基线**，空 diff 禁止提交。
+- 拉取正式版成功 → 基线直接替换为正式版快照。
+- diff = 当前工作副本 vs 基线；空 diff 禁止提交。
 
-### 7.2 粒度（定死，避免列表爆炸）
+### 7.2 粒度
 
 | 项 | 粒度 |
 |---|---|
-| 成员 | **一个成员一条 item**；多字段变化合并进同一条 `member_update`，`after` 只放变更字段 |
-| 关系 | **一条关系一条 item** |
-| 别名 | 每个 relationCode 一条 `alias_update` |
+| 成员 | 一个成员一条；多字段变化合并为一条 `member_update` |
+| 关系 | 一条关系一条 |
+| 别名 | 每个 relationCode 一条 |
 
-批量导入 200 人会产生 200+ 条 item，因此：
+批量导入会产生大量 item，因此：
 
-- 单包 item 上限 **500**，超出由前端分批提交（每批独立 submission），提示「本次导入已拆为 N 批」；
-- 单包请求体控制在 Edge 限制内（建议 ≤ 1 MB），`payload` 只放差异不放整树。
+- 单包上限 **500 条**，超出前端分批提交（每批独立 submission）；
+- 单包请求体 **≤ 1 MB**，`payload` 只放差异。
 
-### 7.3 其它约束
+### 7.3 约束
 
-- 新增成员 id 沿用现有 `nextId()`（毫秒×1000+会话低位），写进 `member_add.after`；owner 接受后**沿用该 id**，不重新分配（否则关系全悬空）。
-- `before` 必须来自基线快照的对应实体，**不能**取当前工作副本（否则冲突检测失效）。
-- 被 owner 拒绝的条目：作者下次拉取状态时可见，提供「基于新基线重新提交」入口（走正常 `submit`，不是复活旧包）。
-
----
-
-## 8. UI 要点
-
-### 8.1 Owner
-
-- 入口：协作面板「待审合」徽标（pending + conflict 条数）。
-- 列表：**协作者 A** → 其下各次提交（时间、条数、状态）；再 **协作者 B**…
-- 详情：一条一项，显示 before → after；操作接受 / 拒绝（可填理由）；顶栏全部接受 / 全部拒绝。
-- 依赖闭包：勾选时自动带出依赖项并标注原因。
-- 陈旧包提示：`based_on` 早于当前正式版且期间正式树有改动 → 标「可能已过期，建议让作者基于最新版重提」。
-- 接受后提示：已写入本机，将随同步发布到云端（沿用现有同步状态）。
-
-### 8.2 Editor
-
-- 同步按钮语义改为：**拉取正式版** / **提交变更**（不再「推到云端覆盖」）。
-- `BASE_STALE` 或本地检测落后 → 合并向导（先合再交）。
-- 可查看自己的提交状态（待审 / 部分处理 / 已接受 / 已拒绝 / 已撤回）与被拒理由；不展示他人的包。
-- 编辑不再触发自动 push：改为**脏标记 + 手动提交**（见 §9 迁移）。
-
-### 8.3 废弃的协作冲突 UX
-
-- editor 的 `askSyncConflict`「用云端 / 稍后」、禁止强制推送——被 **变更包 + 先合并再提交** 替代。
-- editor 路径上的「用本机覆盖云端」相关文案与分支删除。
-
-owner 多设备之间的冲突框 **保留**。
+- 新增成员 id 沿用 `nextId()`，写进 `member_add.after`；owner 接受后**沿用该 id**。
+- `before` 必须取自基线快照，**不能**取当前工作副本。
+- 被拒条目：作者拉取状态时可见，提供「基于最新版重新提交」入口。
 
 ---
 
-## 9. 与现网行为的迁移
+## 8. 废弃与清理（硬要求）
+
+**旧结构一律不沿用**。新的表、函数、服务、组件**全部新建文件**，不给旧文件加 `if (isEditor)` 分支、不留兼容开关、不写数据迁移脚本。同一轮发布内删除以下内容，删完以 `rg` 验证无残留。
+
+### 8.1 必删（代码 / SQL / functions）
+
+| 类别 | 内容 | 原因 |
+|---|---|---|
+| 写路径 | editor 可达的 `push_tree` 分支（非 owner 允许写入、非 owner 传 null 抛 GM409、非 owner 保留元数据的整套逻辑） | 正式树只认 owner，保留即为后门 |
+| 写路径 | `useCloudSync` 对 `members/relationships/titleAliases` 的防抖自动 push | editor 每次编辑都打被拒请求 |
+| 冲突 UI | `askSyncConflict` 的 editor 分支（`allowPush: false`）+ 协作树传 `pullText/pushText` 的调用点 | 被「先合并再提交」替代 |
+| 历史兜底 | 同步路径写操作历史：`backupBeforeOverwrite` 调用与实现、`拉取云端前的本地备份` 条目、`localDataSummary` 的同步用途 | 协作者数据不再被覆盖，不需要靠历史回捞 |
+| 布局 | 旧文档 §8 整套「四层防线 / 覆盖前快照 / 冲突三选一」叙述 | 已不成立 |
+
+`push_tree` 改造后应只剩 owner 语义：`is_tree_owner` 校验 + 乐观锁 + 结构校验 + 收缩拦截。
+
+### 8.2 明确保留（不是「历史内容」）
+
+| 内容 | 理由 |
+|---|---|
+| `HistoryPanel` 本地撤销（用户自己的编辑历史、`pushSnapshot`） | 独立的本地撤销功能，与同步无关 |
+| owner 多设备乐观锁（`GM409` → 冲突框） | 同一账号多设备仍会撞 |
+| `evaluateShrink` 收缩拦截 | owner 换设备后本地为空仍会清库 |
+| 只读分享链路（`tree_share_settings` / `share-tree`） | 与协作正交 |
+
+### 8.3 不新建历史式结构
+
+新表不得为「审计 / 回放」保留冗余快照列：`before`/`after` 只用于**应用与冲突判定**，不做历史归档。包被处理后不再需要整树快照。
+
+---
+
+## 9. UI 与交互规范
+
+### 9.1 总原则
+
+1. **一屏一个决定。** 每屏只问一件事，答完立刻给出下一步。
+2. **不写解释性文字。** 不出现产品设计理由、算法说明、`push_tree` / `乐观锁` / `diff` / `基线` 等术语。最多一行事实 + 一行后果。
+3. **数字优先。** 按钮和徽标带数量：`接受 3 条`、`12 条待审合`、`将删除 5 人`。
+4. **不省步骤。** 破坏性动作必须二次确认并列出数量；顺序固定的流程不合并、不跳过。
+5. **禁用而非隐藏。** 不可用的操作保留原位、置灰，并在旁边给一行原因（`云端有更新，请先合并`）。隐藏会让用户以为功能没了。
+6. **状态必须显式。** 任何「已提交但未生效」的状态都要有常驻可见标记，不能只靠一次 toast。
+
+### 9.2 色彩语义（全局统一）
+
+| 语义 | 色 | 用在哪 |
+|---|---|---|
+| 新增 | 绿 | 条目左侧色条、`+` 前缀、「新增」标签 |
+| 修改 | 墨青（主色） | 条目色条、`→` 前后值 |
+| 删除 | 红 | 条目色条、`−` 前缀、删除专属危险按钮 |
+| 冲突 / 需处理 | 橙 | 条目色条、「需处理」徽标、顶部警示条 |
+| 过期 / 陈旧 | 灰 | 包状态、「基于旧版本」标签 |
+| 待审 | 主色实心 | 徽标数字、`待审合` 按钮 |
+| 已接受 / 已拒绝 | 绿 / 灰 | 状态胶囊，不再使用强调色 |
+
+红色**只用于删除与不可恢复操作**，不得用于普通强调，否则危险语义失效。
+
+### 9.3 Editor 界面
+
+**编辑页顶部状态条（常驻，唯一入口）**
+
+| 状态 | 呈现 | 可点 |
+|---|---|---|
+| 已对齐、无未交改动 | 灰点 `与云端一致` | — |
+| 有未交改动 | 主色点 `N 处待提交` | `提交变更` |
+| 云端已更新 | 橙点 `云端已更新，需先合并` | `先合并`（主按钮，`提交` 置灰） |
+| 有被拒条目 | 灰点 `有 N 条被拒绝` | `查看` |
+
+- `提交变更` 与 `先合并` **互斥显示**，避免用户选错。
+- 云端落后时**提交按钮置灰**并带一行原因，不隐藏。
+
+**提交确认弹框（不省步骤）**
+
+```
+提交给「张家谱」维护人
+新增 3 人 · 修改 5 人 · 删除 1 人 · 关系 4 条
+提交后需等维护人审合，期间你的改动不会直接生效。
+[取消]            [提交 13 条变更]
+```
+
+- 摘要**由本地结构生成**，不接受手填。
+- 删除类单独占一行并显红。
+- 成功 toast：`已提交，等待审合`；顶部状态条同时切为 `N 条待审合`。
+
+**合并向导（三步，不可跳）**
+
+1. `云端改了什么` —— 只列事实条目，按新增/修改/删除着色。
+2. `你的未交改动` —— 同上。
+3. `逐条决定` —— 每条给 `采用云端` / `保留我的`；全部处理完才出现 `完成合并`。
+
+完成后状态条回到 `与云端一致`，并出现 `提交变更`。
+
+### 9.4 Owner 审合面板
+
+**入口**：协作面板 + 顶栏徽标 `N`（`pending` + `conflict` 条数）。0 时不显示徽标。
+
+**列表（按人分组）**
+
+```
+李明  ·  2 次提交
+  ┌ 3 天前 · 13 条 · 待审 ─────────────┐
+  │ 新增 3   修改 5   删除 1   关系 4  │
+  └───────────────────────────────────┘
+  ┌ 1 周前 · 4 条 · 已接受 ────────────┐
+王芳  ·  1 次提交
+  ┌ 2 小时前 · 6 条 · 需处理 1 ────────┐
+```
+
+- 组头只放人名 + 次数；包行只放「时间 · 条数 · 状态」。
+- 状态用胶囊着色（§9.2），`需处理 N` 用橙色。
+
+**详情页**
+
+- 顶部：`李明 · 3 天前提交 · 基于 3 天前的版本`（陈旧包整行置灰）。
+- 条目：`[色条] 一句摘要`，默认折叠；展开才看字段级 `前 → 后`。
+- 冲突条目：橙色 + 一行 `正式版已改动` + 两个动作 `标记为拒绝` / `去手动修改`。
+- 依赖闭包：勾选删除成员时，底部出现提示条 `将一并接受 3 条关系删除`，可展开查看。
+- 底部固定操作条（不随滚动消失）：`接受所选 3 条` / `拒绝所选` / `全部接受`。
+
+**危险确认**
+
+整包接受或含删除时，二次确认必须列出数量与红字：
+
+```
+将把 13 条变更写入本机
+其中删除 1 人、4 条关系，删除后无法撤销。
+[取消]        [写入 13 条]
+```
+
+**接受完成后的强制提示（关键）**
+
+接受只改本机，必须再同步才生效。因此：
+
+- 顶部常驻条：`已写入本机，尚未发布到云端` + 高亮主按钮 `立即发布`；
+- 未发布前，`待审合` 徽标旁加橙色小三角；
+- 发布成功后才显示 `已发布`，并把 item 标 `accepted`。
+
+### 9.5 通用文案（短、只讲事实与后果）
+
+| 场景 | 文案 |
+|---|---|
+| 提交成功 | 已提交，等待审合 |
+| 基线落后 | 云端已更新，请先合并 |
+| 合并完成 | 已合并，可以提交 |
+| 提交被拒（基线旧） | 云端又更新了，请重新合并后再提交 |
+| 接受后未发布 | 已写入本机，尚未发布 |
+| 发布成功 | 已发布到云端 |
+| 冲突条目 | 正式版已改动 |
+| 陈旧包 | 基于旧版本，建议让对方重提 |
+| 指定拒绝理由（可选） | 拒绝原因（对方可见） |
+
+---
+
+## 10. 迁移与边界
 
 | 现网 | 本轮之后 |
 |---|---|
 | editor `push_tree` 写正式树 | 拒绝；改走 `submit` |
-| editor 编辑防抖自动 push | **删除该路径**，改脏标记 + 手动提交（否则每次编辑都打一次被拒请求） |
-| editor 只能 pull 对齐 | pull + 本地合并 + 提交变更包 |
-| 「最后写入者胜」协作模型 | **owner 发布者胜**；协作者意图进队列 |
-| 本地独有树自动上传 | 收紧为 `myRole === 'owner' && ownerUserId === 当前账号` 双条件（防被移除者用旧 tree_id 重建） |
+| editor 编辑防抖自动 push | 删除，改脏标记 + 手动提交 |
+| editor 只能 pull 对齐 | pull + 合并流 + 提交变更包 |
+| 「最后写入者胜」 | owner 发布者胜；协作者意图进队列 |
+| 本地独有树自动上传 | 收紧为 `myRole === 'owner' && ownerUserId === 当前账号` |
 
-其它需一并处理的边界：
+其它边界：
 
-- **作者被移除 / 主动离开**：pending 包**保留供 owner 审**（是对方的劳动成果），作者失去 `withdraw` 权限；被移除者的本地副本按现规则清三键。
-- **包所属树被删**：`ON DELETE CASCADE` 自动清理，无需额外逻辑。
-- **owner 如何知道有新提交**：登录同步、进入 `/app`、打开协作面板时各拉一次 `list`；不做轮询/Realtime。
-- **同一树两个包先后被接受**：接受 A 后，B 中 `before` 不匹配的条目自动标 `conflict`，由 owner 改判或让作者重提。
+- **作者被移除 / 离开**：pending 包保留供 owner 审（对方劳动成果），作者失去 `withdraw` 权限；本地副本按现规则清三键。
+- **包所属树被删**：`ON DELETE CASCADE` 自动清理。
+- **owner 如何知道有新提交**：登录同步、进入 `/app`、打开协作面板时各拉一次；不做轮询。
+- **两个包先后被接受**：接受 A 后，B 中 `before` 不匹配的条目自动标 `conflict`。
 
-上线顺序建议：
+上线顺序：
 
-1. 表 + RLS/Edge + `push_tree` 收紧 + `trees_update` / `title_aliases` 后门修复  
-2. Diff 生成 + editor 提交 / 列表 + 本地基线  
-3. Owner 审合 UI + 本机应用 + 既有 push + 原子回滚  
-4. Editor 落后合并流  
-5. 删掉 editor 冲突三选一与自动 push 残留  
+1. 新表 + RLS + Edge + `push_tree` 收紧 + `title_aliases` 后门修复 + **删除 §8.1 全部旧路径**
+2. Diff 生成 + editor 提交 / 列表 + 本地基线
+3. Owner 审合 UI + 本机应用 + 原子回滚
+4. Editor 合并向导
+5. 收尾：`rg` 验证无残留、更新本文状态
 
 ---
 
-## 10. 验收口径
+## 11. 验收口径
+
+**权限与安全**
 
 - editor 任意 `push_tree` → `42501`；正式树人数不变
-- editor 直写 `PATCH trees SET title_aliases` → 被拒或被触发器回退
-- editor 提交后，owner 面板按人、按时间可见条目，摘要由 before/after 重建（改客户端文案无效）
-- owner 接受一条 → 本机树变 → sync 成功 → item = accepted；正式云端同步更新
-- push 失败（GM409 / 校验失败）→ 本地回滚，item 保持 `pending`，云端零改动
-- 接受 `member_delete` → 其关系被一并接受（闭包），且随后 push 成功（不触发 GT001）
-- owner 在落后状态打开面板 → 强制先拉取，不会整树回退其他设备改动
-- owner 拒绝 / 作者撤回 → 正式树不变
-- 正式版在 editor 提交后被更新 → editor 再提交得 `BASE_STALE`，合并前不能交
-- 提交后再编辑 → 新 diff 只含新编辑（基线已推进，不重复提交）
-- 两名 editor 各交一包 → 列表按作者分组，不糅合成扁平时间线
+- editor 直写 `PATCH trees SET title_aliases` → 被拒
+- 旧路径无残留：`askSyncConflict` 无协作调用点；无 editor 自动 push；无 `backupBeforeOverwrite` 调用
+
+**提交与审合**
+
+- editor 提交后，owner 按人、按时间可见条目；摘要由 `before`/`after` 重建
+- owner 接受 → 本机变 → 发布成功 → item = `accepted`；失败则整批回滚、云端零改动
+- 接受 `member_delete` → 关系被闭包连带 → 随后 `push_tree` 成功（不触发 GT001）
+- owner 落后时打开面板 → 强制先拉取，不会整树回退其他设备改动
+- 提交后再编辑 → 新 diff 只含新编辑
+
+**UI**
+
+- 落后时 `提交` 置灰且有原因，`先合并` 为主按钮（不隐藏、不并存）
+- 接受后未发布时，顶部有常驻提示与高亮 `立即发布`
+- 删除类条目为红色；红色未用于普通强调
+- 全部交互文案不含 `push_tree` / `乐观锁` / 基线 / diff 等术语
 
 ---
 
-## 11. 明确不做（本轮）
+## 12. 明确不做
 
 - 字段级自动三方合并 / CRDT / OT
 - Realtime 同屏编辑
 - 邮件 / 推送催 owner 审合
 - 协作者互相看对方的待审包
-- 变更包直接在服务端改正式表（绕过 owner 本机与 `push_tree`）
+- 变更包直接在服务端改正式表
+- 变更包的历史归档 / 回放
 
 ---
 
-## 12. 关键文件（实现时）
+## 13. 关键文件
 
 ```
-supabase/migrations/…_tree_change_submissions.sql  # 两表 + RLS + push_tree 收紧 + 触发器补锁 title_aliases
-supabase/functions/tree-changes/index.ts           # 新建，统一 POST + action
-src/services/changeDiff.js                         # 工作副本 vs 已提交基线 → items
-src/services/changeApply.js                        # owner 本机应用 + 依赖闭包 + 回滚
-src/services/changeSummary.js                      # 由 before/after 重建可读摘要
-src/services/collabService.js                      # 扩展或拆 changeService
-src/composables/useCloudSync.js                    # editor 禁 push_tree / 去自动 push；提交与拉取分流
-src/components/dialogs/…ChangeReviewDialog.vue     # owner 审合
-src/components/dialogs/…ChangeMergeDialog.vue      # editor 落后合并
-docs/collaboration-mvp.md                          # 本文
+# 已完成（SQL / Edge）
+supabase/migrations/20261204000001_init_schema.sql  # 两表 + RLS + push_tree 仅 owner + title_aliases 锁
+supabase/functions/tree-changes/index.ts            # submit / list / get / withdraw / resolveItem / resolveAll
+supabase/README.md                                  # 表、函数、部署与列级权限同步更新
+
+# 待做（前端）
+src/services/changeDiff.js            # 工作副本 vs 基线 → items
+src/services/changeApply.js           # 本机应用 + 依赖闭包 + 回滚
+src/services/changeSummary.js         # 由 before/after 重建摘要
+src/services/changeSubmit.js          # 调 tree-changes
+src/components/dialogs/ChangeReviewDialog.vue   # owner 审合
+src/components/dialogs/ChangeMergeDialog.vue    # editor 合并向导
+src/components/panels/ChangeStatusBar.vue       # 编辑页顶部状态条
+
+# 修改（收紧与减法）
+src/composables/useCloudSync.js        # 去 editor 自动 push；分工为「拉取 / 提交」
+src/services/historyService.js         # 删同步路径的覆盖前备份（本地撤销历史保留）
+src/components/dialogs/ShareCollabDialog.vue    # 只保留邀请；审合入口指向新组件
 ```

@@ -7,12 +7,16 @@
 -- 不含：admin_accounts / admin_operation_logs（旧管理端残留，本仓库不再维护）
 -- 不含：members.bio / birth_year / death_year（已废弃，统一用 notes + birth_date/death_date）
 --
--- 含协作：tree_collaborators / tree_invites、can_*、归属触发器、协作版 push_tree
--- 协作者不可改 trees.name / date_calendar / marriage_policy（触发器 + push_tree 双保险）
--- 协作写路径另需部署 Edge Function invite-tree
+-- 含协作：tree_collaborators / tree_invites、can_*、归属触发器
+-- 正式树（trees / members / relationships）只接受 owner 经 push_tree 发布；
+-- 协作者改动一律走变更包 tree_change_submissions / tree_change_items，
+-- 由 owner 审合后写入本机再 push（Edge Function tree-changes 独占读写）。
+-- 协作写路径另需部署 Edge Function invite-tree / tree-changes
 -- ============================================================
 
 -- ── 清理旧对象 ───────────────────────────────────────────────
+DROP TABLE IF EXISTS public.tree_change_items CASCADE;
+DROP TABLE IF EXISTS public.tree_change_submissions CASCADE;
 DROP TABLE IF EXISTS public.tree_invites CASCADE;
 DROP TABLE IF EXISTS public.tree_collaborators CASCADE;
 DROP TABLE IF EXISTS public.relationships CASCADE;
@@ -183,6 +187,61 @@ COMMENT ON TABLE public.tree_invites IS '协作邀请链接；一链多人，有
 ALTER TABLE public.tree_collaborators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tree_invites ENABLE ROW LEVEL SECURITY;
 
+-- ── tree_change_submissions / tree_change_items（变更审合）──────
+-- 正式树只接受 owner 发布；协作者的改动先落这里，由 owner 逐条/整包审合。
+-- 读写全部走 Edge Function tree-changes（service_role），故整表 REVOKE，
+-- 仅 author 能读自己的提交需在前端经 Edge 取，不开放直读，避免互看他人包。
+CREATE TABLE public.tree_change_submissions (
+  id                  uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  tree_id             text        NOT NULL REFERENCES public.trees(id) ON DELETE CASCADE,
+  author_id           uuid        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  based_on_updated_at timestamptz NOT NULL,
+  status              text        NOT NULL DEFAULT 'pending'
+                      CHECK (status IN ('pending', 'partial', 'accepted', 'rejected', 'withdrawn')),
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  resolved_at         timestamptz
+);
+
+CREATE TABLE public.tree_change_items (
+  id                 uuid   PRIMARY KEY DEFAULT gen_random_uuid(),
+  submission_id      uuid   NOT NULL REFERENCES public.tree_change_submissions(id) ON DELETE CASCADE,
+  sort_index         integer NOT NULL DEFAULT 0,
+  kind               text   NOT NULL
+                     CHECK (kind IN ('member_add', 'member_update', 'member_delete',
+                                     'relation_add', 'relation_update', 'relation_delete',
+                                     'alias_update')),
+  target_member_id   bigint,
+  target_relation_id bigint,
+  before             jsonb  NOT NULL DEFAULT '{}',
+  after              jsonb  NOT NULL,
+  status             text   NOT NULL DEFAULT 'pending'
+                     CHECK (status IN ('pending', 'accepted', 'rejected', 'conflict')),
+  resolve_note       text,
+  resolved_at        timestamptz
+);
+
+CREATE INDEX tree_change_submissions_author_idx
+  ON public.tree_change_submissions (tree_id, author_id, created_at DESC);
+CREATE INDEX tree_change_items_submission_idx
+  ON public.tree_change_items (submission_id, sort_index);
+
+COMMENT ON TABLE public.tree_change_submissions IS
+  '协作者变更包：一次提交 = 相对某正式版（based_on_updated_at）的一组改动；正式树不因此变动';
+COMMENT ON TABLE public.tree_change_items IS
+  '变更包条目：最小可接受粒度（一成员/一关系/一别名）；before 用于应用前冲突判定';
+COMMENT ON COLUMN public.tree_change_items.before IS
+  '应用前正式树中的原值（新增类为空对象）；与当前正式树不一致即判 conflict，禁止静默覆盖';
+COMMENT ON COLUMN public.tree_change_items.status IS
+  'pending/accepted/rejected/conflict；conflict 非终态，可改判 rejected 或对齐后重试';
+
+ALTER TABLE public.tree_change_submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tree_change_items ENABLE ROW LEVEL SECURITY;
+
+-- 与 tree_share_settings 同理：新表默认会被授权给 anon / authenticated，必须收回。
+-- 唯一读写路径是 Edge Function tree-changes（service_role），不开放直连。
+REVOKE ALL ON public.tree_change_submissions FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.tree_change_items       FROM PUBLIC, anon, authenticated;
+
 -- ── feedback（意见反馈，匿名/登录均可写入，不可读）────────────
 CREATE TABLE public.feedback (
   id         bigserial    PRIMARY KEY,
@@ -255,7 +314,9 @@ STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-  -- 协作只有「可编辑」一种角色：owner 或被邀请的协作者都可写
+  -- 正式树只接受 owner 发布；协作者改动走变更包，不在此函数语义内。
+  -- 保留本函数是为了「能否打开编辑界面 / 提交变更包」这类只读判断，
+  -- 不要用它作为 trees / members / relationships 的写策略。
   SELECT public.is_tree_owner(tid)
     OR EXISTS (
       SELECT 1 FROM public.tree_collaborators c
@@ -283,8 +344,8 @@ CREATE POLICY "trees_insert"
 
 CREATE POLICY "trees_update"
   ON public.trees FOR UPDATE TO authenticated
-  USING (public.can_edit_tree(id))
-  WITH CHECK (public.can_edit_tree(id));
+  USING (public.is_tree_owner(id))
+  WITH CHECK (public.is_tree_owner(id));
 
 CREATE POLICY "trees_delete"
   ON public.trees FOR DELETE TO authenticated
@@ -296,16 +357,16 @@ CREATE POLICY "members_select"
 
 CREATE POLICY "members_write"
   ON public.members FOR INSERT TO authenticated
-  WITH CHECK (public.can_edit_tree(tree_id));
+  WITH CHECK (public.is_tree_owner(tree_id));
 
 CREATE POLICY "members_update"
   ON public.members FOR UPDATE TO authenticated
-  USING (public.can_edit_tree(tree_id))
-  WITH CHECK (public.can_edit_tree(tree_id));
+  USING (public.is_tree_owner(tree_id))
+  WITH CHECK (public.is_tree_owner(tree_id));
 
 CREATE POLICY "members_delete"
   ON public.members FOR DELETE TO authenticated
-  USING (public.can_edit_tree(tree_id));
+  USING (public.is_tree_owner(tree_id));
 
 CREATE POLICY "relationships_select"
   ON public.relationships FOR SELECT TO authenticated
@@ -313,16 +374,16 @@ CREATE POLICY "relationships_select"
 
 CREATE POLICY "relationships_write"
   ON public.relationships FOR INSERT TO authenticated
-  WITH CHECK (public.can_edit_tree(tree_id));
+  WITH CHECK (public.is_tree_owner(tree_id));
 
 CREATE POLICY "relationships_update"
   ON public.relationships FOR UPDATE TO authenticated
-  USING (public.can_edit_tree(tree_id))
-  WITH CHECK (public.can_edit_tree(tree_id));
+  USING (public.is_tree_owner(tree_id))
+  WITH CHECK (public.is_tree_owner(tree_id));
 
 CREATE POLICY "relationships_delete"
   ON public.relationships FOR DELETE TO authenticated
-  USING (public.can_edit_tree(tree_id));
+  USING (public.is_tree_owner(tree_id));
 
 -- 本人可读自己的行；owner 可读全表。写操作走 Edge service role。
 CREATE POLICY "tree_collaborators_select"
@@ -407,9 +468,12 @@ BEGIN
   ELSIF TG_OP = 'UPDATE' THEN
     NEW.user_id := OLD.user_id;
     IF auth.uid() IS NOT NULL AND auth.uid() IS DISTINCT FROM OLD.user_id THEN
-      -- 非 owner：名称 / 婚姻 / 日期一律保留（分享配置已拆到 tree_share_settings，
-      -- 由 SECURITY DEFINER RPC 独占写入，此处不再涉及 share_* 列）
+      -- 非 owner：名称 / 称谓别名 / 婚姻 / 日期一律保留。
+      -- title_aliases 纳入变更包（由 owner 审合后写入），协作者不得直写，
+      -- 否则可绕过 reviewer 直接 PATCH trees。分享配置已拆到 tree_share_settings，
+      -- 由 SECURITY DEFINER RPC 独占写入，此处不再涉及 share_* 列。
       NEW.name                   := OLD.name;
+      NEW.title_aliases          := OLD.title_aliases;
       NEW.marriage_policy        := OLD.marriage_policy;
       NEW.date_calendar          := OLD.date_calendar;
     END IF;
@@ -471,14 +535,14 @@ CREATE TRIGGER relationships_force_owner
   FOR EACH ROW
   EXECUTE FUNCTION public.relationships_force_owner();
 
--- ── push_tree：整棵族谱原子写入（前端同步唯一写入口）─────────
+-- ── push_tree：整棵族谱原子写入（正式树唯一写入口）──────────
 -- p_tree：{ id, name, title_aliases, date_calendar, marriage_policy }
 -- p_members / p_relationships：snake_case 行数组（不含 tree_id / user_id，由函数补齐）
 -- p_expected_updated_at：乐观锁基准；非 NULL 且云端 updated_at 已变化时抛 SQLSTATE GM409
--- 写归属一律为树 owner；非 owner 禁 null 强制覆盖，且保留婚姻/日期
+-- 仅 owner 可发布：非 owner 一律 42501，改走变更包（Edge tree-changes）由 owner 审合
 --
 -- SECURITY DEFINER：列级权限收回 trees.updated_at 后，SECURITY INVOKER 无法写该列。
--- 函数内部已做完整鉴权（auth.uid + can_edit_tree + 非 owner 禁 null），提权不扩大攻击面。
+-- 函数内部已做完整鉴权（auth.uid + is_tree_owner），提权不扩大攻击面。
 -- 写入前调用 validate_tree_payload 拒绝脏数据（GT001–GT004），避免静默丢数据。
 CREATE OR REPLACE FUNCTION public.validate_tree_payload(
   p_members       jsonb,
@@ -610,7 +674,6 @@ DECLARE
   v_uid              uuid := auth.uid();
   v_tree_id          text := p_tree->>'id';
   v_owner            uuid;
-  v_is_owner         boolean;
   v_updated_at       timestamptz;
   v_member_ids       bigint[];
   v_rels             jsonb;
@@ -619,9 +682,6 @@ DECLARE
   v_title_aliases    jsonb;
   v_date_calendar    text;
   v_marriage_policy  text;
-  v_old_name         text;
-  v_old_date         text;
-  v_old_marriage     text;
   v_problems         jsonb;
 BEGIN
   IF v_uid IS NULL THEN
@@ -641,48 +701,30 @@ BEGIN
             HINT    = '前端应先修正校验问题再同步';
   END IF;
 
-  SELECT user_id, name, date_calendar, marriage_policy
-    INTO v_owner, v_old_name, v_old_date, v_old_marriage
-  FROM public.trees
-  WHERE id = v_tree_id;
+  SELECT user_id INTO v_owner FROM public.trees WHERE id = v_tree_id;
 
   IF v_owner IS NULL THEN
     -- 首次创建：调用者成为 owner
     v_owner := v_uid;
-    v_is_owner := true;
-  ELSE
-    IF NOT public.can_edit_tree(v_tree_id) THEN
-      RAISE EXCEPTION 'not allowed to edit tree' USING ERRCODE = '42501';
-    END IF;
-    v_is_owner := (v_owner = v_uid);
-    IF NOT v_is_owner AND p_expected_updated_at IS NULL THEN
-      RAISE EXCEPTION 'sync conflict' USING ERRCODE = 'GM409';
-    END IF;
+  ELSIF v_owner <> v_uid THEN
+    -- 正式树只接受 owner 发布。协作者不在此写入，改走变更包（Edge tree-changes），
+    -- 由 owner 审合后写入自己的本机再 push。
+    RAISE EXCEPTION 'only tree owner can publish' USING ERRCODE = '42501';
   END IF;
 
   v_title_aliases := COALESCE(p_tree->'title_aliases', '{}'::jsonb);
 
-  IF v_is_owner THEN
-    v_name := NULLIF(btrim(COALESCE(p_tree->>'name', '')), '');
-    IF v_name IS NULL THEN
-      RAISE EXCEPTION 'tree name is required' USING ERRCODE = '22023';
-    END IF;
-    v_date_calendar := COALESCE(p_tree->>'date_calendar', COALESCE(v_old_date, 'solar'));
-    v_marriage_policy := COALESCE(p_tree->>'marriage_policy', COALESCE(v_old_marriage, 'plural'));
-  ELSE
-    -- 协作者不可改族谱名称 / 日期偏好 / 婚姻制度
-    v_name := v_old_name;
-    v_date_calendar := COALESCE(v_old_date, 'solar');
-    v_marriage_policy := COALESCE(v_old_marriage, 'plural');
+  v_name := NULLIF(btrim(COALESCE(p_tree->>'name', '')), '');
+  IF v_name IS NULL THEN
+    RAISE EXCEPTION 'tree name is required' USING ERRCODE = '22023';
   END IF;
+  v_date_calendar := COALESCE(p_tree->>'date_calendar', 'solar');
+  v_marriage_policy := COALESCE(p_tree->>'marriage_policy', 'plural');
 
   IF p_expected_updated_at IS NOT NULL THEN
     -- 乐观锁：条件更新 + 版本由触发器单调推进（这里显式给 GREATEST 兜底）
     UPDATE trees SET
-      name            = v_name,
       title_aliases   = v_title_aliases,
-      date_calendar   = v_date_calendar,
-      marriage_policy = v_marriage_policy,
       updated_at      = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
     WHERE id = v_tree_id AND updated_at = p_expected_updated_at
     RETURNING updated_at INTO v_updated_at;
