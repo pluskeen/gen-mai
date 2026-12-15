@@ -29,7 +29,10 @@ import { useTreeStore } from '../stores/treeStore'
 export function useChangeReview(treeIdRef) {
   const treeStore = useTreeStore()
 
-  /** [{ authorId, authorName, submissions: [...] }] */
+  /**
+   * [{ authorId, authorName, authorActive, submissions: [...] }]
+   * authorActive=false 表示该作者已离开/被移出协作，历史包仍在。
+   */
   const groups           = ref([])
   /** owner | editor | null（来自 tree-changes，决定本面板是审合还是只读） */
   const role             = ref(null)

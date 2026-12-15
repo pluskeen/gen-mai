@@ -18,6 +18,7 @@
         <section v-for="group in groups" :key="group.authorId ?? 'mine'" class="crd-group">
           <div v-if="canReview" class="crd-group-head">
             <span class="crd-author">{{ group.authorName }}</span>
+            <span v-if="group.authorActive === false" class="crd-author-gone">已离开</span>
             <span class="crd-group-meta">{{ group.submissions.length }} 次提交</span>
           </div>
 
@@ -500,6 +501,18 @@ function formatTime(ts) {
   color: var(--gm-text-muted);
 }
 
+/* 已离开的编辑者：中性灰调，避免被误读成「冲突/危险」 */
+.crd-author-gone {
+  font-size: 10px;
+  line-height: 1.6;
+  padding: 0 5px;
+  border-radius: 5px;
+  color: #8a8479;
+  background: rgba(138, 132, 121, 0.12);
+  /* 作者名与元信息之间不需要额外间隙，去掉 baseline 偏移 */
+  align-self: center;
+}
+
 .crd-sub {
   display: flex;
   flex-direction: column;
@@ -697,8 +710,8 @@ function formatTime(ts) {
 }
 
 .crd-footer-hint {
-  /* 比正文小一档：它是说明性文字，不该和按钮抢视线 */
-  font-size: 11px;
+  /* 说明性文字，比正文小一档；13px 与 .crd-author 同级，保证可读性 */
+  font-size: 13px;
   line-height: 1.5;
   color: var(--gm-text-muted);
   /* 撑开剩余空间，把按钮推到右端，文字不再紧贴按钮 */

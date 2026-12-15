@@ -460,11 +460,29 @@ async function handleList(admin: any, user: any, body: any) {
       if (!grouped.has(s.authorId)) grouped.set(s.authorId, []);
       grouped.get(s.authorId).push(s);
     }
+
+    // 作者是否仍在协作中。
+    // 离开 / 被移除都是直接 DELETE tree_collaborators 那一行，历史变更包会
+    // 保留下来，所以「不在表里」= 已离开。一次查询覆盖所有作者，避免 N+1。
+    const authorIds = [...grouped.keys()];
+    const activeIds = new Set<string>();
+    if (authorIds.length) {
+      const { data: active, error: activeErr } = await admin
+        .from("tree_collaborators")
+        .select("user_id")
+        .eq("tree_id", treeId)
+        .in("user_id", authorIds);
+      if (activeErr) throw activeErr;
+      for (const row of active ?? []) activeIds.add(row.user_id);
+    }
+
     const groups = [];
     for (const [authorId, list] of grouped) {
       groups.push({
         authorId,
         authorName: (await resolveUserDisplayName(admin, authorId)) ?? "协作者",
+        // owner 自己也可能在包里出现（owner 不用提交，但保留判断以防御）
+        authorActive: activeIds.has(authorId) || authorId === tree.user_id,
         submissions: list,
       });
     }

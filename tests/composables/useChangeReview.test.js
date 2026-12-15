@@ -367,6 +367,35 @@ describe('useChangeReview · editor 视角的「我的提交」', () => {
     expect(review.canReview.value).toBe(true)
   })
 
+  /** 已离开的编辑者：历史包保留，但要在组头标注，避免误以为仍在协作 */
+  it('透传 authorActive=false，供组头标注「已离开」', async () => {
+    seedTree()
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      updatedAt: CLOUD_TS,
+      groups: [{ authorId: 'editor-1', authorName: '李明', authorActive: false, submissions: [SUB] }],
+    })
+    const { review } = setup()
+
+    await review.refresh()
+
+    expect(review.groups.value[0].authorActive).toBe(false)
+  })
+
+  it('在协作中的编辑者 authorActive=true', async () => {
+    seedTree()
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      updatedAt: CLOUD_TS,
+      groups: [{ authorId: 'editor-1', authorName: '李明', authorActive: true, submissions: [SUB] }],
+    })
+    const { review } = setup()
+
+    await review.refresh()
+
+    expect(review.groups.value[0].authorActive).toBe(true)
+  })
+
   it('owner 的空 groups 不显示（没有提交就没有组头）', async () => {
     seedTree()
     api.listChanges.mockResolvedValue({
