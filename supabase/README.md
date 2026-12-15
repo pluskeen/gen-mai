@@ -71,9 +71,6 @@ supabase functions deploy verify-turnstile
 
 | 项 | 原因 |
 |----|------|
-| `members.bio` / `birth_year` / `death_year` | 已废弃，用 `notes` + `birth_date` / `death_date` |
 | anon 直读分享 RLS | 已改为 `share-tree` |
 | `trees.share_*` 列 | 已拆到 `tree_share_settings`（PostgREST 无法按行限列，留在 `trees` 会随协作者 SELECT 泄露密码哈希） |
-| `members.biological_child_ids` | 已删除；另一方父母在亲子边 `attrs.otherParentId` |
-| `admin_accounts` / `admin_operation_logs` | 旧管理端残留，本仓库不再维护 |
 | 分享返回 `members.attrs` | `share-tree` 按列白名单；需分享某字段时再加入白名单并纳入脱敏 |

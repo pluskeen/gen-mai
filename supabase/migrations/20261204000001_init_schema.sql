@@ -4,9 +4,6 @@
 -- 在 Supabase Dashboard → SQL Editor 一次性执行本文件即可。
 --
 -- 不含：anon 直读分享策略（已改 Edge Function share-tree）
--- 不含：admin_accounts / admin_operation_logs（旧管理端残留，本仓库不再维护）
--- 不含：members.bio / birth_year / death_year（已废弃，统一用 notes + birth_date/death_date）
---
 -- 含协作：tree_collaborators / tree_invites、can_*、归属触发器
 -- 正式树（trees / members / relationships）只接受 owner 经 push_tree 发布；
 -- 协作者改动一律走变更包 tree_change_submissions / tree_change_items，
