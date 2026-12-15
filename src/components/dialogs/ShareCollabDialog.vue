@@ -35,6 +35,12 @@
       </div>
 
       <div class="sc-section">
+        <div class="sc-section-title">变更审合</div>
+        <p class="sc-tip">协作者的提交按人分组，逐条接受后再发布到云端。</p>
+        <button class="sc-gen-btn" @click="openReview">审合变更</button>
+      </div>
+
+      <div class="sc-section">
         <div class="sc-section-title">有效邀请</div>
         <div v-if="collabLoading" class="sc-muted">加载中…</div>
         <div v-else-if="!invites.length" class="sc-muted">暂无有效邀请</div>
@@ -77,6 +83,11 @@
             </button>
           </li>
         </ul>
+      </div>
+      <div class="sc-section">
+        <div class="sc-section-title">我的提交</div>
+        <p class="sc-tip">你提交的变更由维护人审合；被拒绝的条目可以在此查看。</p>
+        <button class="sc-gen-btn sc-gen-btn--secondary" @click="openReview">查看我的提交</button>
       </div>
     </div>
 
@@ -185,6 +196,8 @@ import {
   revokeInvite,
 } from '../../services/collabService'
 import { generateShareToken, getShareToken, revokeShareToken } from '../../services/syncService'
+import { useChangeReviewStore } from '../../stores/changeReviewStore'
+import { useTreeListStore } from '../../stores/treeListStore'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -196,6 +209,14 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const activeTab = ref('collab')
+
+const reviewStore = useChangeReviewStore()
+
+/** 打开审合面板：先关掉本弹窗，避免两层遮罩叠加 */
+function openReview() {
+  reviewStore.open(props.treeId)
+  emit('update:modelValue', false)
+}
 
 // ── 协作 ─────────────────────────────────────────────────────
 const creating = ref(false)

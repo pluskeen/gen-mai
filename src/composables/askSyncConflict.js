@@ -1,7 +1,10 @@
 import { ElMessageBox } from 'element-plus'
 
 /**
- * 同步冲突选择：确认=用云端，取消=用本机，关闭=稍后。
+ * 同步冲突选择：确认 = 用云端，取消 = 用本机，关闭 = 稍后。
+ *
+ * 只服务 owner（正式树唯一的发布者）。协作者没有发布通道，
+ * 他们的冲突走「先合并再提交」，不经过这里。
  *
  * 交互约定（文案不重复按钮含义）：
  *   - 标题只说明「发生了什么」，不放操作动词
@@ -15,24 +18,7 @@ export async function askSyncConflict({
   message,
   pullText = '用云端',
   pushText = '用本机',
-  allowPush = true,
 } = {}) {
-  if (!allowPush) {
-    // 非 owner 只有「用云端」一个出口，× 即稍后
-    try {
-      await ElMessageBox.confirm(message, title, {
-        confirmButtonText: pullText,
-        showCancelButton: false,
-        distinguishCancelAndClose: true,
-        type: 'warning',
-        closeOnClickModal: false,
-      })
-      return 'pull'
-    } catch {
-      return 'defer'
-    }
-  }
-
   try {
     await ElMessageBox.confirm(message, title, {
       confirmButtonText: pullText,

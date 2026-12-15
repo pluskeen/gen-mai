@@ -41,6 +41,23 @@ describe("treeListStore · 删除到零棵", () => {
     expect(localStorage.getItem(`zu_pu_tree_${id}`)).toBeNull();
   });
 
+  it("删除树时连历史、云端时间戳、已提交基线一并清掉", () => {
+    const list = useTreeListStore();
+    const id = list.createTree("孤本族谱");
+    localStorage.setItem(`zu_pu_history_${id}`, JSON.stringify([{ x: 1 }]));
+    localStorage.setItem(`zu_pu_cloud_ts_${id}`, "2026-12-15T06:47:31.123456+00:00");
+    localStorage.setItem(
+      `zu_pu_submitted_base_${id}`,
+      JSON.stringify({ cloudUpdatedAt: "2026-12-15T06:47:31.123456+00:00", members: [] }),
+    );
+
+    list.deleteTree(id);
+
+    expect(localStorage.getItem(`zu_pu_history_${id}`)).toBeNull();
+    expect(localStorage.getItem(`zu_pu_cloud_ts_${id}`)).toBeNull();
+    expect(localStorage.getItem(`zu_pu_submitted_base_${id}`)).toBeNull();
+  });
+
   it("多棵树时删掉一棵会切到剩余的树", () => {
     const list = useTreeListStore();
     const a = list.createTree("甲谱");

@@ -39,7 +39,6 @@ const svc = vi.hoisted(() => ({
 
 vi.mock("../../src/services/syncService.js", () => svc);
 vi.mock("../../src/services/historyService.js", () => ({
-  backupBeforeOverwrite: vi.fn(() => ({ backedUp: false, members: 0, relationships: 0 })),
   isHistoryPaused: vi.fn(() => false),
   localDataSummary: vi.fn((treeId) => {
     const raw = localStorage.getItem(`zu_pu_tree_${treeId}`);
@@ -281,7 +280,7 @@ describe("被移除的协作树 · 本地清理", () => {
     expect(list.activeTreeId).toBeNull();
   });
 
-  it("协作者的树被移除时，它的本地数据三键要一并清掉", async () => {
+  it("协作者的树被移除时，它的本地数据键要一并清掉", async () => {
     const { auth, list } = setup({ loggedIn: false });
 
     const collabId = list.createTree("别人家的谱");
@@ -289,6 +288,10 @@ describe("被移除的协作树 · 本地清理", () => {
     seedTree(collabId, TWO_MEMBERS);
     localStorage.setItem(`zu_pu_cloud_ts_${collabId}`, "2026-01-01T00:00:00.000Z");
     localStorage.setItem(`zu_pu_history_${collabId}`, JSON.stringify([{ x: 1 }]));
+    localStorage.setItem(
+      `zu_pu_submitted_base_${collabId}`,
+      JSON.stringify({ cloudUpdatedAt: "2026-01-01T00:00:00.000Z", members: [] }),
+    );
 
     svc.fetchCloudTrees.mockResolvedValue([]);
 
@@ -298,5 +301,6 @@ describe("被移除的协作树 · 本地清理", () => {
     expect(localStorage.getItem(`zu_pu_tree_${collabId}`)).toBeNull();
     expect(localStorage.getItem(`zu_pu_cloud_ts_${collabId}`)).toBeNull();
     expect(localStorage.getItem(`zu_pu_history_${collabId}`)).toBeNull();
+    expect(localStorage.getItem(`zu_pu_submitted_base_${collabId}`)).toBeNull();
   });
 });

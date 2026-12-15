@@ -1,17 +1,34 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCurrentScope, onScopeDispose, watch } from 'vue'
 import { normalizeMarriagePolicy } from '../config/relationTypes'
-import { backupBeforeOverwrite, isHistoryPaused, localDataSummary, pushSnapshot } from '../services/historyService'
+import { isHistoryPaused, localDataSummary, pushSnapshot } from '../services/historyService'
 import { evaluateShrink, SHRINK_MIN_LOST, SHRINK_RATIO } from '../services/syncGuard'
-import { fetchCloudTrees, getCloudCounts, getCloudUpdatedAt, getLocalCloudTs, pullTree, pushTree, setLocalCloudTs, SyncConflictError, TreePayloadInvalidError, updateTreeMeta } from '../services/syncService'
+import {
+  fetchCloudTrees,
+  getCloudCounts,
+  getCloudUpdatedAt,
+  getLocalCloudTs,
+  pullTree,
+  pushTree,
+  setLocalCloudTs,
+  SyncConflictError,
+  TreePayloadInvalidError,
+  updateTreeMeta,
+} from '../services/syncService'
 import { useAuthStore } from '../stores/authStore'
 import { useTreeListStore } from '../stores/treeListStore'
 import { useTreeStore } from '../stores/treeStore'
 import { askSyncConflict } from './askSyncConflict'
 
 /**
- * 多族谱云同步编排：切换族谱/登录状态/数据变更时决定何时 push/pull，以及冲突处理。
- * 底层网络/映射逻辑在 services/syncService.js，这里只负责“什么时候调用”。
+ * 多族谱云同步编排。
+ *
+ * 角色分工（正式树只能由 owner 发布）：
+ *   owner  —— 拉取 / 推送 / 元数据对齐；编辑后防抖自动 push
+ *   editor —— 只有拉取；改动进「变更包」，由 owner 审合。
+ *             编辑后不推送（服务端 42501 会拒绝），由 ChangeStatusBar 提示提交。
+ *
+ * 底层网络/映射逻辑在 services/syncService.js，这里只负责「什么时候调用」。
  * onTreeChanged：族谱数据被（重新）加载到内存后调用一次，供调用方触发 fitView 等视图效果。
  */
 export function useCloudSync({ onTreeChanged } = {}) {
@@ -59,11 +76,13 @@ export function useCloudSync({ onTreeChanged } = {}) {
   }
 
   /**
-   * 写入云端拉取结果。覆盖前自动把本地现状存入「操作历史」，
-   * 所有拉取路径（手动冲突、切换族谱、登录同步、合并协作树）都会经过这里。
+   * 写入云端拉取结果。
+   *
+   * 不再在覆盖前备份到「操作历史」：协作者的改动不会因为拉取而丢失
+   * （它已经提交成变更包），owner 的拉取由破坏性收缩拦截把关。
+   * 操作历史只服务于用户自己的本地撤销。
    */
   function persistPulledTree(treeId, data) {
-    const backup = backupBeforeOverwrite(treeId, data)
     localStorage.setItem(`zu_pu_tree_${treeId}`, JSON.stringify({
       members:       data.members,
       relationships: data.relationships,
@@ -75,12 +94,11 @@ export function useCloudSync({ onTreeChanged } = {}) {
       marriagePolicy: data.marriagePolicy,
     })
     setLocalCloudTs(treeId, data.updatedAt)
-    return backup
   }
 
   /**
    * 用云端列表合并本地：更新 myRole；云端有本地无则 add+pull；
-   * 本地有云端无且非 owner → 视为被移除，清本地三键。
+   * 本地有云端无且非 owner → 视为被移除，清本地数据键。
    * @returns {{ activeNeedsReload: boolean }}
    */
   async function mergeCloudTreeList(cloudTrees) {
@@ -147,12 +165,12 @@ export function useCloudSync({ onTreeChanged } = {}) {
   }
 
   /**
-   * 推送前的破坏性收缩检查（owner 与协作者都适用）。
+   * 推送前的破坏性收缩检查（仅 owner 可达）。
    *
-   * 本地数据可能是不完整的（切设备、清缓存、误操作、旧的整树覆盖残留）。
+   * 本地数据可能是不完整的（切设备、清缓存、误操作）。
    * 而 push_tree 是「整树替换」语义：payload 里没有的成员/关系会被删除。
-   * 若放任它推送，会用极少数据静默覆盖云端全量——实测中 editor 一次同步
-   * 就把 39 人 39 关系覆盖成了 1 人 0 关系，owner 走强制推送也一样。
+   * 若放任它推送，会用极少数据静默覆盖云端全量——实测中一次同步
+   * 就把 39 人 39 关系覆盖成了 1 人 0 关系。
    *
    * 阈值（避免误伤正常删人）：
    *   - 本地为空、云端非空 → 一律拦（最危险场景）
@@ -196,7 +214,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
           cancelButtonText: '先不删',
           type: 'warning',
           confirmButtonClass: 'el-button--danger',
-        }
+        },
       )
       confirmedShrinkSigs.add(sig)
       return true
@@ -214,17 +232,26 @@ export function useCloudSync({ onTreeChanged } = {}) {
    * 「本地独有」上传等都直接调用本函数而不过 syncToCloud，若状态只写在
    * syncToCloud 里，这些路径推送成功后左上角仍会停在「未同步」。
    *
+   * 只有 owner 能发布正式树：editor 走变更包，不经过这里。
+   *
    * @returns {{ updatedAt: string } | null} 用户取消破坏性推送时返回 null
    */
   async function pushGuarded(treeId, treeName, familyData, expectedTs) {
     if (!authStore.isLoggedIn) return null
+
+    const tree = treeListStore.trees.find(t => t.id === treeId)
+    // 正式树只有 owner 能写：editor 的改动走「提交变更包」，
+    // 一旦这里放过，就是一记必然被服务端 42501 拒绝的请求。
+    if (tree && (tree.myRole || 'owner') !== 'owner') {
+      console.warn('[sync] refuse to push collaborative tree', treeId)
+      return null
+    }
     // 只允许推送「归属当前账号」的树。两种必须拦住的情况：
     //   - ownerUserId === null  → 草稿，用户选择过「不加入账号」
     //   - ownerUserId !== 当前账号 → 其他账号的本地残留（换账号 / 未清理干净）
     // 因为 `push_tree` 对云端不存在的 id 走「首次创建 → 调用者成为 owner」，
     // 一旦漏拦就会把别人的树静默推成自己的（实测：刷新时数据变化触发的
     // 防抖同步，抢在登录同步的网络请求之前跑，就能把其他账号的树推上去）。
-    const tree = treeListStore.trees.find(t => t.id === treeId)
     if (tree && tree.ownerUserId && tree.ownerUserId !== authStore.userId) {
       console.warn('[sync] refuse to push tree owned by another account', treeId)
       return null
@@ -260,15 +287,20 @@ export function useCloudSync({ onTreeChanged } = {}) {
   }
 
   // ── 云同步核心函数 ─────────────────────────────────────────
+  /**
+   * 发布本机正式树（仅 owner）。
+   * @param {boolean} force true = 用本机覆盖云端（丢弃乐观锁基准）
+   */
   async function syncToCloud(treeId, force = false) {
     if (!authStore.isLoggedIn || !treeId) return
     const tree = treeListStore.trees.find(t => t.id === treeId)
     if (!tree) return
     // 草稿从未归属账号，防抖同步不应触发；pushGuarded 仍保留兜底拦截
     if (treeListStore.isDraft(tree)) return
+    // editor 没有发布通道：改动必须走变更包，这里直接返回
+    if (!isOwner(treeId)) return
     const localTs = getLocalCloudTs(treeId)
-    // 非 owner 时 force 无效：始终传 localTs，不可 null（RPC 对非 owner 的 null 会 GM409）
-    const expectedTs = isOwner(treeId) && force ? null : localTs
+    const expectedTs = force ? null : localTs
     try {
       // 非强制模式下把本地记录的时间戳作为乐观锁基准传给 pushTree，
       // 由数据库层的条件更新原子判定"检测"与"写入"之间是否被其他设备抢先推送，
@@ -287,19 +319,12 @@ export function useCloudSync({ onTreeChanged } = {}) {
   }
 
   async function applyCloudData(treeId, data, { toast = true } = {}) {
-    // persistPulledTree 内部已完成「覆盖前备份到操作历史」
-    const backup = persistPulledTree(treeId, data)
+    persistPulledTree(treeId, data)
     if (treeId === treeListStore.activeTreeId) {
       treeStore.loadTree(treeId)
       onTreeChanged?.()
     }
-    if (toast) {
-      if (backup?.backedUp) {
-        ElMessage.success(`已拉取云端数据；本机原 ${backup.members} 人已存入「操作历史」`)
-      } else {
-        ElMessage.success('已拉取云端数据')
-      }
-    }
+    if (toast) ElMessage.success('已拉取云端数据')
   }
 
   async function handlePullFromCloud(treeId) {
@@ -314,21 +339,40 @@ export function useCloudSync({ onTreeChanged } = {}) {
   /**
    * 冲突提示文案。
    * 原则：先说「发生了什么」，再说「点哪个会怎样」，最后给「可恢复」的定心丸。
-   * 非 owner 没有强制推送通道，必须让用户看清损失再确认。
+   * editor 没有发布通道，只提供「用云端」；他的改动走变更包提交。
    */
   function conflictMessage(treeId, { owner, base }) {
-    if (owner) return `${base}\n\n拉取会用云端覆盖本机；覆盖前自动存一份到「操作历史」，可恢复。`
+    if (owner) return `${base}\n\n拉取会用云端覆盖本机。`
     const s = localDataSummary(treeId)
     const local = s.members > 0
       ? `本机 ${s.members} 人 / ${s.relationships} 条关系`
       : '本机暂无数据'
-    return `${base}\n\n${local}。拉取会用云端覆盖本机；覆盖前自动存一份到「操作历史」，可恢复。`
+    return `${base}\n\n${local}。拉取会用云端覆盖本机；你的改动请用「提交变更」交给维护人。`
   }
 
   async function handleManualSync() {
     const treeId = treeListStore.activeTreeId
     if (!treeId) return
     const owner = isOwner(treeId)
+
+    // editor：同步 = 拉取云端最新正式版。改动不会因为拉取而丢失，
+    // 它已经提交成变更包；未提交的改动会提示先提交。
+    if (!owner) {
+      try {
+        const cloudTs = await getCloudUpdatedAt(treeId)
+        const localTs = getLocalCloudTs(treeId)
+        if (cloudTs && localTs && cloudTs === localTs) {
+          ElMessage.info('已是最新版本')
+          return
+        }
+        const choice = await chooseEditorPull(treeId, cloudTs, localTs)
+        if (choice === 'pull') await handlePullFromCloud(treeId)
+      } catch (e) {
+        ElMessage.error('拉取失败：' + (e?.message ?? ''))
+      }
+      return
+    }
+
     treeStore.saveTree(treeId)
     // 冲突检测
     try {
@@ -336,19 +380,13 @@ export function useCloudSync({ onTreeChanged } = {}) {
       const localTs = getLocalCloudTs(treeId)
       if (cloudTs && localTs && new Date(cloudTs) > new Date(localTs)) {
         const choice = await askSyncConflict({
-          message: conflictMessage(treeId, {
-            owner,
-            base: owner
-              ? '云端有更新的版本。'
-              : '其他协作者已更新云端。',
-          }),
+          message: conflictMessage(treeId, { owner, base: '云端有更新的版本。' }),
           pullText: '拉取云端',
-          pushText: owner ? '用本机覆盖' : undefined,
-          allowPush: owner,
+          pushText: '用本机覆盖',
         })
         if (choice === 'pull') {
           await handlePullFromCloud(treeId)
-        } else if (choice === 'push' && owner) {
+        } else if (choice === 'push') {
           await syncToCloud(treeId, true)
           if (authStore.syncStatus === 'success') ElMessage.success('已强制推送到云端')
           else if (authStore.syncStatus === 'error') ElMessage.error('同步失败：' + authStore.syncError)
@@ -359,26 +397,44 @@ export function useCloudSync({ onTreeChanged } = {}) {
         return
       }
     } catch { /* 网络问题，直接同步 */ }
-    await syncToCloud(treeId, owner)
+    await syncToCloud(treeId, false)
     if (authStore.syncStatus === 'success') ElMessage.success('已同步到云端')
     else if (authStore.syncStatus === 'error') ElMessage.error('同步失败：' + authStore.syncError)
     else if (authStore.syncStatus === 'conflict') {
       const choice = await askSyncConflict({
-        message: conflictMessage(treeId, {
-          owner,
-          base: owner
-            ? '云端又有更新，本次推送未生效。'
-            : '其他协作者刚更新了云端，本次推送未生效。',
-        }),
+        message: conflictMessage(treeId, { owner, base: '云端又有更新，本次推送未生效。' }),
         pullText: '拉取云端',
-        pushText: owner ? '用本机覆盖' : undefined,
-        allowPush: owner,
+        pushText: '用本机覆盖',
       })
       if (choice === 'pull') await handlePullFromCloud(treeId)
-      else if (choice === 'push' && owner) {
+      else if (choice === 'push') {
         await syncToCloud(treeId, true)
         if (authStore.syncStatus === 'success') ElMessage.success('已用本机覆盖云端')
       }
+    }
+  }
+
+  /** editor 的拉取确认：只有「用云端 / 稍后」两个出口 */
+  async function chooseEditorPull(treeId, cloudTs, localTs) {
+    const treeName = treeListStore.trees.find(t => t.id === treeId)?.name ?? '当前族谱'
+    const base = !localTs
+      ? `「${treeName}」云端已有数据，本机还没同步过。`
+      : '其他协作者或维护人已更新云端。'
+    try {
+      await ElMessageBox.confirm(
+        conflictMessage(treeId, { owner: false, base }),
+        '拉取云端最新版本',
+        {
+          confirmButtonText: '拉取云端',
+          showCancelButton: false,
+          distinguishCancelAndClose: true,
+          type: 'warning',
+          closeOnClickModal: false,
+        },
+      )
+      return 'pull'
+    } catch {
+      return 'defer'
     }
   }
 
@@ -417,26 +473,37 @@ export function useCloudSync({ onTreeChanged } = {}) {
 
         const treeName = treeListStore.trees.find(t => t.id === newId)?.name ?? '当前族谱'
         const owner = isOwner(newId)
+
+        // editor：切过来就提示可以拉取，不接受静默覆盖
+        if (!owner) {
+          const choice = await chooseEditorPull(newId, cloudTs, localTs)
+          if (choice === 'pull') {
+            const data = await pullTree(newId)
+            await applyCloudData(newId, data)
+          }
+          return
+        }
+
         const switchBase = localTs
           ? `「${treeName}」云端有更新。`
           : `「${treeName}」云端已有数据，本机还没同步过。`
         const choice = await askSyncConflict({
           message: conflictMessage(newId, { owner, base: switchBase }),
           pullText: '拉取云端',
-          pushText: owner ? '保留本机' : undefined,
-          allowPush: owner,
+          pushText: '保留本机',
         })
         if (choice === 'pull') {
           const data = await pullTree(newId)
-          await applyCloudData(newId, data)        } else if (choice === 'push' && owner && !localTs) {
-          // 从未同步：保留本地 → 推到云端（仅 owner）
+          await applyCloudData(newId, data)
+        } else if (choice === 'push' && !localTs) {
+          // 从未同步：保留本地 → 推到云端
           const fd = readFamilyData(newId)
           const res = await pushGuarded(newId, treeName, fd, null)
           if (res) ElMessage.success('已保留本机并上传')
-        } else if (choice === 'push' && owner) {
+        } else if (choice === 'push') {
           ElMessage.info('已保留本机数据，编辑后会尝试同步')
         }
-        // defer / 非 owner：稍后，保持本地视图
+        // defer：稍后，保持本地视图
       } catch (e) {
         console.warn('[pullTree on switch]', e)
       }
@@ -557,7 +624,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
           }
         }
 
-        // 4. 两边都有 → 按时间戳决定方向；非 owner 不允许 push / 强制保留本地
+        // 4. 两边都有 → 按时间戳决定方向；editor 只拉取，不推送
         for (const ct of cloudTrees) {
           if (!treeListStore.trees.some(t => t.id === ct.id)) continue
           const localTs = getLocalCloudTs(ct.id)
@@ -586,6 +653,14 @@ export function useCloudSync({ onTreeChanged } = {}) {
             continue
           }
 
+          // editor：登录同步不静默覆盖本机，只提示（切到这棵树时会再问）
+          if (!owner) {
+            if (ct.id === treeListStore.activeTreeId) {
+              ElMessage.info('云端有更新，请在顶部状态条点「先合并」')
+            }
+            continue
+          }
+
           if (!localTs) {
             const choice = await askSyncConflict({
               message: conflictMessage(ct.id, {
@@ -593,14 +668,13 @@ export function useCloudSync({ onTreeChanged } = {}) {
                 base: `「${treeName}」本机和云端都有数据，且从未同步过。`,
               }),
               pullText: '用云端',
-              pushText: owner ? '用本机' : undefined,
-              allowPush: owner,
-            })
+              pushText: '用本机',
+                })
             if (choice === 'pull') {
               const data = await pullTree(ct.id)
               persistPulledTree(ct.id, data)
               if (ct.id === treeListStore.activeTreeId) activeNeedsReload = true
-            } else if (choice === 'push' && owner) {
+            } else if (choice === 'push') {
               try {
                 const fd = readFamilyData(ct.id)
                 await pushGuarded(ct.id, ct.name, fd, null)
@@ -613,9 +687,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
                 base: `「${treeName}」云端比本机新。`,
               }),
               pullText: '用云端',
-              pushText: owner ? '用本机' : undefined,
-              allowPush: owner,
-            })
+              pushText: '用本机',
+                })
             if (choice === 'pull') {
               try {
                 const data = await pullTree(ct.id)
@@ -623,7 +696,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
                 if (ct.id === treeListStore.activeTreeId) activeNeedsReload = true
               } catch (e) { console.warn('[login sync] pull updated tree', ct.id, e) }
             }
-            // push/defer：保留本地，后续编辑再推（非 owner 不会走到 push）
+            // push/defer：保留本地，后续编辑再推
           }
         }
 
@@ -647,8 +720,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
   //              低频边界上（没有成员拖拽等高频路径），根本不需要合并。
   //              反过来，若把它也塞进防抖，刷新/关页就会丢掉最后一笔编辑。
   //
-  //   云同步   → 防抖合并。这里才是真正需要延后的：连续编辑若每次都发请求，
-  //              会把云端打出成串无意义往返。
+  //   云同步   → 防抖合并，且仅 owner。editor 每次编辑若都发请求，
+  //              会被服务端以 42501 拒掉（正式树只认 owner 发布）。
   //
   // 早先两者共用一个 500ms 定时器，导致「为了省一次网络请求，把持久化也推迟了」，
   // 并且定时器在页面卸载后仍会触发（跨生命周期泄漏，曾把一个已删除/已换账号的树
@@ -671,7 +744,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
   /**
    * 立即把当前激活树落盘。
    * 树可能已被移除（离开协作 / 被 owner 移除 / 换账号），此时不能再用旧 id 写，
-   * 否则会把刚清掉的本地三键重新写回。
+   * 否则会把刚清掉的本地数据键重新写回。
    * @returns {boolean} 是否真的写了
    */
   function saveLocalNow(treeId) {
@@ -689,6 +762,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
       if (_disposed) return
       // 防抖窗口内树可能被移除，再校验一次，避免把已删除的树推回云端
       if (!treeListStore.trees.some(t => t.id === treeId)) return
+      // editor 没有发布通道：编辑只落本地，等用户点「提交变更」
+      if (!isOwner(treeId)) return
       if (authStore.isLoggedIn) syncToCloud(treeId)
     }, SYNC_DEBOUNCE_MS)
   }
@@ -728,8 +803,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
       //    所以「立即」不会变成每个字段都写一次文件）
       const saved = saveLocalNow(treeId)
 
-      // 2. 云端：延迟合并
-      if (saved && authStore.isLoggedIn) scheduleCloudSync(treeId)
+      // 2. 云端：延迟合并（仅 owner）
+      if (saved && authStore.isLoggedIn && isOwner(treeId)) scheduleCloudSync(treeId)
     },
     { deep: true }
   )
@@ -763,5 +838,20 @@ export function useCloudSync({ onTreeChanged } = {}) {
   return {
     handleManualSync,
     refreshCloudTrees,
+    /** 供变更包流程复用：把本机图推成正式版，返回新的云端时间戳 */
+    publishTree: async (treeId) => {
+      const tree = treeListStore.trees.find(t => t.id === treeId)
+      if (!tree) return null
+      return pushGuarded(treeId, tree.name, {
+        members:        treeStore.members,
+        relationships:  treeStore.relationships,
+        titleAliases:   treeStore.titleAliases,
+        dateCalendar:   dateCalendarOf(treeId),
+        marriagePolicy: marriagePolicyOf(treeId),
+      }, getLocalCloudTs(treeId))
+    },
+    /** 用服务端返回的正式版覆盖本机（合并 / 拉取后） */
+    applyCloudData,
+    getLocalCloudTsFor: (treeId) => getLocalCloudTs(treeId),
   }
 }

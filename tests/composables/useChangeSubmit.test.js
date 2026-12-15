@@ -1,0 +1,257 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+/**
+ * 协作者提交链路：diff → 提交 → 基线推进。
+ *
+ * 关键回归点：
+ *   1. 基线时间戳必须字符串原样透传（微秒精度，一旦 Date 化就永久 BASE_STALE）
+ *   2. 提交成功后基线推进，已交内容不再出现在下次 diff
+ *   3. 基线落后于云端时禁止提交（提交按钮置灰 + 给出原因）
+ */
+
+const svc = vi.hoisted(() => ({
+  getCloudUpdatedAt: vi.fn(),
+  getLocalCloudTs: vi.fn(),
+  setLocalCloudTs: vi.fn(),
+}))
+
+const api = vi.hoisted(() => ({
+  submitChanges: vi.fn(),
+  listChanges: vi.fn(),
+  withdrawChange: vi.fn(),
+}))
+
+vi.mock('../../src/services/syncService.js', () => svc)
+vi.mock('../../src/services/changeSubmit.js', async () => {
+  const actual = await vi.importActual('../../src/services/changeSubmit.js')
+  return { ...actual, ...api }
+})
+
+import { useChangeSubmit, CHANGE_STATUS } from '../../src/composables/useChangeSubmit.js'
+import { getSubmittedBase } from '../../src/services/changeBase.js'
+import { useTreeStore } from '../../src/stores/treeStore.js'
+import { installLocalStorageMock } from '../helpers/localStorageMock.js'
+
+installLocalStorageMock()
+
+const TREE_ID = 'tree-1'
+const CLOUD_TS = '2026-12-15T06:47:31.123456+00:00'
+
+function seedTree(members = [], relationships = []) {
+  localStorage.setItem(
+    `zu_pu_tree_${TREE_ID}`,
+    JSON.stringify({ members, relationships, titleAliases: {} }),
+  )
+}
+
+function setup({ localTs = CLOUD_TS, cloudTs = CLOUD_TS } = {}) {
+  setActivePinia(createPinia())
+  const tree = useTreeStore()
+  const submit = useChangeSubmit(TREE_ID)
+
+  // 模拟「刚拉取完云端」：本机时间戳 = 云端
+  svc.getLocalCloudTs.mockReturnValue(localTs)
+  svc.getCloudUpdatedAt.mockResolvedValue(cloudTs)
+
+  return { tree, submit }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  api.submitChanges.mockResolvedValue({ submission: { id: 's1' } })
+  api.listChanges.mockResolvedValue({ submissions: [] })
+})
+
+describe('useChangeSubmit · 基线与 diff', () => {
+  it('首次编辑时用当前本机树建立基线，diff 只含本次改动', () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+
+    // 建基线：当前树 = 基线，此时无改动
+    submit.ensureBase()
+    expect(submit.pendingCount.value).toBe(0)
+
+    tree.members.push({ id: 2, name: '乙' })
+    expect(submit.pendingCount.value).toBe(1)
+    expect(submit.pendingItems.value[0].kind).toBe('member_add')
+  })
+
+  it('没有云端时间戳时不能建基线（必须先同步）', () => {
+    seedTree()
+    const { tree, submit } = setup({ localTs: null })
+    tree.loadTree(TREE_ID)
+
+    expect(submit.ensureBase()).toBeNull()
+    expect(submit.pendingCount.value).toBe(0)
+  })
+})
+
+describe('useChangeSubmit · 状态机', () => {
+  it('已对齐且无改动 → synced', () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    expect(submit.status.value).toBe(CHANGE_STATUS.SYNCED)
+  })
+
+  it('有未交改动 → dirty', () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+    expect(submit.status.value).toBe(CHANGE_STATUS.DIRTY)
+  })
+
+  it('云端比基线新 → stale，提交置灰并给出原因', () => {
+    seedTree()
+    const { tree, submit } = setup({ cloudTs: '2026-12-16T00:00:00.000000+00:00' })
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+    submit.cloudUpdatedAt.value = '2026-12-16T00:00:00.000000+00:00'
+
+    expect(submit.isStale.value).toBe(true)
+    expect(submit.status.value).toBe(CHANGE_STATUS.STALE)
+    expect(submit.canSubmit.value).toBe(false)
+    expect(submit.submitBlockedReason.value).toBe('云端已更新，请先合并')
+  })
+
+  it('有被拒绝的包 → rejected 优先于 dirty', () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    submit.rejectedCount.value = 2
+    expect(submit.status.value).toBe(CHANGE_STATUS.REJECTED)
+  })
+})
+
+describe('useChangeSubmit · 提交', () => {
+  it('时间戳字符串原样传给服务端', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+
+    await submit.submit()
+
+    expect(api.submitChanges).toHaveBeenCalledTimes(1)
+    expect(api.submitChanges.mock.calls[0][0].basedOnUpdatedAt).toBe(CLOUD_TS)
+  })
+
+  it('提交成功后基线推进：已交内容不再出现在下次 diff', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+
+    expect(submit.pendingCount.value).toBe(1)
+    await submit.submit()
+
+    // 基线 = 提交后的整树，云端版本号不变
+    expect(submit.pendingCount.value).toBe(0)
+    const base = getSubmittedBase(TREE_ID)
+    expect(base.cloudUpdatedAt).toBe(CLOUD_TS)
+    expect(base.members.map(m => m.id)).toEqual([2])
+  })
+
+  it('提交后再编辑，新 diff 只含新编辑', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+    await submit.submit()
+
+    tree.members.push({ id: 3, name: '丙' })
+    expect(submit.pendingCount.value).toBe(1)
+    expect(submit.pendingItems.value[0].targetMemberId).toBe(3)
+  })
+
+  it('没有改动时不允许提交，且不发请求', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+
+    await expect(submit.submit()).rejects.toThrow('暂无改动')
+    expect(api.submitChanges).not.toHaveBeenCalled()
+  })
+
+  it('没有基线时提示先同步', async () => {
+    seedTree()
+    const { tree, submit } = setup({ localTs: null })
+    tree.loadTree(TREE_ID)
+
+    await expect(submit.submit()).rejects.toThrow('还未拉取过云端版本')
+    expect(api.submitChanges).not.toHaveBeenCalled()
+  })
+
+  it('服务端拒绝时基线不推进（可重试）', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+    api.submitChanges.mockRejectedValue(new Error('云端已更新，请先合并再提交'))
+
+    await expect(submit.submit()).rejects.toThrow('云端已更新')
+    expect(submit.pendingCount.value).toBe(1)
+  })
+})
+
+describe('useChangeSubmit · 基线替换', () => {
+  it('拉取正式版后基线整体替换为云端快照', () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+
+    // 合并完成后：本机 = 云端 + 保留的我的改动，基线 = 云端
+    submit.adoptCloudAsBase(
+      { members: [{ id: 1, name: '甲' }], relationships: [], titleAliases: {} },
+      '2027-01-01T00:00:00.000000+00:00',
+    )
+
+    // 基线换成云端快照后，我保留的那条改动仍算「未提交」（diff 相对新基线）
+    expect(submit.base.value.cloudUpdatedAt).toBe('2027-01-01T00:00:00.000000+00:00')
+    expect(submit.pendingCount.value).toBe(1)
+    expect(submit.pendingItems.value[0].targetMemberId).toBe(2)
+  })
+
+  it('本机与云端一致时，替换基线后 diff 清空', () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+    expect(submit.pendingCount.value).toBe(1)
+
+    const cloudGraph = {
+      members: JSON.parse(JSON.stringify(tree.members)),
+      relationships: [],
+      titleAliases: {},
+    }
+    submit.adoptCloudAsBase(cloudGraph, '2027-01-01T00:00:00.000000+00:00')
+    expect(submit.pendingCount.value).toBe(0)
+  })
+
+  it('离开协作时清掉基线', () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+
+    submit.resetBase()
+    expect(submit.base.value).toBeNull()
+    expect(getSubmittedBase(TREE_ID)).toBeNull()
+  })
+})

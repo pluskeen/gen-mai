@@ -102,12 +102,13 @@ export const useTreeListStore = defineStore('tree-list', () => {
   )
 
   /**
-   * 清除族谱本地三键（数据 / 历史 / 云端时间戳）
+   * 清除族谱本地数据（数据 / 历史 / 云端时间戳 / 已提交基线）
    */
   function clearTreeLocalData(id) {
     localStorage.removeItem(`zu_pu_tree_${id}`)
     localStorage.removeItem(`zu_pu_history_${id}`)
     localStorage.removeItem(`zu_pu_cloud_ts_${id}`)
+    localStorage.removeItem(`zu_pu_submitted_base_${id}`)
   }
 
   /**

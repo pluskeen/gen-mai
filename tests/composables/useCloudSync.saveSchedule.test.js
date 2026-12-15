@@ -27,7 +27,6 @@ const svc = vi.hoisted(() => ({
 
 vi.mock('../../src/services/syncService.js', () => svc)
 vi.mock('../../src/services/historyService.js', () => ({
-  backupBeforeOverwrite: vi.fn(() => ({ backedUp: false, members: 0, relationships: 0 })),
   isHistoryPaused: vi.fn(() => false),
   localDataSummary: vi.fn(() => ({ members: 1, relationships: 0 })),
   pushSnapshot: vi.fn(),

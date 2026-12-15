@@ -1,0 +1,307 @@
+/**
+ * useChangeReview.js
+ * owner 侧：拉取待审合变更包 → 把条目写入本机正式副本 → 发布 → 记账。
+ *
+ * 两阶段（文档 §6.1 / §9.4）：
+ *   阶段一「写入本机」  applySelection：应用条目（含依赖闭包）到本机树，不推送
+ *   阶段二「立即发布」  publishPending：push_tree 成功后，才把对应 item 记为 accepted
+ *
+ * 为什么必须分两步而不是一步做完：
+ *   - 记账（resolveItem）要求 appliedUpdatedAt 等于云端 trees.updated_at，
+ *     只有 push 成功才能拿到；先记账再推送会出现「列表已接受、云端没变」。
+ *   - 分开后 owner 可以连续处理多个变更包，最后一次发布，减少无意义的整树推送。
+ *
+ * 回滚：第一次写入本机前拍快照，发布失败（GM409 / 22023 / 用户取消）时整批回滚，
+ * 云端零改动、item 保持 pending。
+ */
+import { ElMessage } from 'element-plus'
+import { computed, ref } from 'vue'
+import { applyItems, detectConflicts, planClosure } from '../services/changeApply'
+import {
+  ChangeSubmitError,
+  listChanges,
+  resolveAllChanges,
+  resolveChangeItem,
+} from '../services/changeSubmit'
+import { getLocalCloudTs } from '../services/syncService'
+import { useTreeStore } from '../stores/treeStore'
+
+export function useChangeReview(treeIdRef) {
+  const treeStore = useTreeStore()
+
+  /** [{ authorId, authorName, submissions: [...] }] */
+  const groups           = ref([])
+  const updatedAt        = ref(null)
+  const loading          = ref(false)
+  const publishing       = ref(false)
+  const lastError        = ref(null)
+
+  /**
+   * 已写入本机、待发布的记账清单。
+   * [{ submissionId, itemIds: [], titles: string[] }]
+   */
+  const pendingResolutions = ref([])
+  /** 第一次写入本机前的快照，发布失败时整批回滚 */
+  let rollbackSnapshot = null
+
+  function treeId() {
+    const raw = treeIdRef
+    if (typeof raw === 'function') return raw()
+    if (raw && typeof raw === 'object' && 'value' in raw) return raw.value
+    return raw
+  }
+
+  function snapshotLocal() {
+    return {
+      members:       JSON.parse(JSON.stringify(treeStore.members)),
+      relationships: JSON.parse(JSON.stringify(treeStore.relationships)),
+      titleAliases:  { ...treeStore.titleAliases },
+    }
+  }
+
+  function restoreLocal(snapshot) {
+    treeStore.members = JSON.parse(JSON.stringify(snapshot.members))
+    treeStore.relationships = JSON.parse(JSON.stringify(snapshot.relationships))
+    treeStore.titleAliases = { ...snapshot.titleAliases }
+  }
+
+  /** 待审合条目总数（pending + conflict），用于顶栏徽标 */
+  const pendingTotal = computed(() =>
+    groups.value.reduce((sum, g) =>
+      sum + g.submissions.reduce((s, sub) => s + sub.counts.pending + sub.counts.conflict, 0), 0),
+  )
+
+  const hasPending = computed(() => pendingTotal.value > 0)
+
+  /** 已写入本机、尚未发布的条目数 */
+  const unpublishedCount = computed(() =>
+    pendingResolutions.value.reduce((sum, entry) => sum + entry.itemIds.length, 0),
+  )
+
+  const hasUnpublished = computed(() => unpublishedCount.value > 0)
+
+  async function refresh() {
+    const id = treeId()
+    if (!id) return
+    loading.value = true
+    lastError.value = null
+    try {
+      const data = await listChanges({ treeId: id, limit: 50 })
+      groups.value = data?.groups ?? []
+      updatedAt.value = data?.updatedAt ?? null
+    } catch (e) {
+      lastError.value = e
+      groups.value = []
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * 阶段一：把所选条目写入本机。
+   *
+   * @param {object} params
+   * @param {string} params.submissionId
+   * @param {object[]} params.items 该包全部条目
+   * @param {Array<string|number>} params.selectedIds 要接受的条目 id
+   * @param {(graph: object) => { errors: any[] }} [params.validate]
+   * @returns {Promise<{
+   *   ok: boolean, appliedIds?: any[], conflicts?: any[], implied?: any[],
+   *   blocked?: any[], reason?: string
+   * }>}
+   */
+  async function applySelection({ submissionId, items, selectedIds, validate }) {
+    const id = treeId()
+    if (!id) return { ok: false, reason: '缺少族谱' }
+
+    // 0. 对齐检查：本机必须已是云端最新正式版。
+    //    落后时若照常写入，push 会把其他设备的改动整树回退掉。
+    if (!updatedAt.value) await refresh()
+    if (!updatedAt.value) {
+      return { ok: false, reason: '读取不到云端版本，请先同步' }
+    }
+    if (getLocalCloudTs(id) !== updatedAt.value) {
+      return { ok: false, reason: '本机版本落后，请先拉取云端最新版本' }
+    }
+
+    // 依赖闭包 + 冲突预判（都在写入前完成）
+    const before = snapshotLocal()
+    const { planIds, implied, blocked } = planClosure({ items, selectedIds, graph: before })
+    if (planIds.length === 0) {
+      return { ok: false, reason: blocked[0]?.reason ?? '没有可应用的条目', blocked, implied }
+    }
+
+    const planned = items.filter(it => planIds.includes(it.id))
+    const conflicted = new Set(detectConflicts(planned, before).map(p => p.itemId))
+    const clean = planned.filter(it => !conflicted.has(it.id))
+    if (clean.length === 0) {
+      return {
+        ok: false,
+        reason: '所选条目在正式版中已被改动，请先同步或标记为拒绝',
+        conflicts: planned,
+        blocked,
+        implied,
+      }
+    }
+
+    const result = applyItems(before, clean, { implied })
+
+    if (typeof validate === 'function') {
+      const { errors } = validate(result.graph) ?? { errors: [] }
+      if (errors?.length) {
+        return {
+          ok: false,
+          reason: `数据校验未通过：${errors[0]?.message ?? '存在结构问题'}`,
+          conflicts: result.conflicts,
+          blocked,
+          implied,
+        }
+      }
+    }
+
+    // 首次写入前拍快照（多包连续处理时共用最早的那份，保证能整批回滚）
+    if (!rollbackSnapshot) rollbackSnapshot = before
+
+    treeStore.members = result.graph.members
+    treeStore.relationships = result.graph.relationships
+    treeStore.titleAliases = { ...result.graph.titleAliases }
+
+    const appliedIds = result.applied.map(it => it.id)
+    if (appliedIds.length > 0) {
+      pendingResolutions.value = [
+        ...pendingResolutions.value,
+        { submissionId, itemIds: appliedIds },
+      ]
+    }
+
+    return {
+      ok: appliedIds.length > 0,
+      appliedIds,
+      conflicts: [...result.conflicts, ...planned.filter(it => conflicted.has(it.id))],
+      blocked,
+      implied,
+      reason: appliedIds.length > 0 ? undefined : '没有可写入的条目',
+    }
+  }
+
+  /**
+   * 阶段二：发布本机正式树，成功后批量记账。
+   *
+   * @param {(graph: object) => Promise<{ updatedAt: string } | null>} publish
+   * @returns {Promise<{ ok: boolean, count?: number, reason?: string }>}
+   */
+  async function publishPending(publish) {
+    if (!pendingResolutions.value.length) return { ok: false, reason: '没有待发布的变更' }
+
+    publishing.value = true
+    lastError.value = null
+    const entries = [...pendingResolutions.value]
+    try {
+      const pushed = await publish({
+        members:       treeStore.members,
+        relationships: treeStore.relationships,
+        titleAliases:  treeStore.titleAliases,
+      })
+      if (!pushed?.updatedAt) {
+        // 发布被取消（破坏性收缩拦截）或失败：整批回滚，item 保持 pending
+        if (rollbackSnapshot) restoreLocal(rollbackSnapshot)
+        rollbackSnapshot = null
+        pendingResolutions.value = []
+        return { ok: false, reason: '发布未完成，本机已回滚' }
+      }
+
+      // 记账：逐条 resolveItem，服务端校验 appliedUpdatedAt == trees.updated_at
+      let recorded = 0
+      for (const entry of entries) {
+        for (const itemId of entry.itemIds) {
+          try {
+            await resolveChangeItem({
+              submissionId: entry.submissionId,
+              itemId,
+              decision: 'accept',
+              appliedUpdatedAt: pushed.updatedAt,
+            })
+            recorded += 1
+          } catch (e) {
+            lastError.value = e
+            ElMessage.warning('已发布到云端，但部分条目记账失败，请稍后重试')
+          }
+        }
+      }
+
+      rollbackSnapshot = null
+      pendingResolutions.value = []
+      await refresh()
+      return { ok: true, count: recorded }
+    } catch (e) {
+      if (rollbackSnapshot) restoreLocal(rollbackSnapshot)
+      rollbackSnapshot = null
+      pendingResolutions.value = []
+      lastError.value = e
+      return { ok: false, reason: e?.message ?? '发布失败，本机已回滚' }
+    } finally {
+      publishing.value = false
+    }
+  }
+
+  /** 放弃本机已写入但未发布的改动（整批回滚） */
+  function discardPending() {
+    if (rollbackSnapshot) restoreLocal(rollbackSnapshot)
+    rollbackSnapshot = null
+    pendingResolutions.value = []
+  }
+
+  /** 拒绝单条（不动正式树，不需要发布） */
+  async function rejectItem({ submissionId, itemId, note }) {
+    try {
+      await resolveChangeItem({ submissionId, itemId, decision: 'reject', note })
+      await refresh()
+      return { ok: true }
+    } catch (e) {
+      lastError.value = e
+      return { ok: false, reason: e?.message ?? '拒绝失败' }
+    }
+  }
+
+  /** 整包拒绝 */
+  async function rejectAll({ submissionId }) {
+    try {
+      await resolveAllChanges({ submissionId, decision: 'reject' })
+      await refresh()
+      return { ok: true }
+    } catch (e) {
+      lastError.value = e
+      return { ok: false, reason: e?.message ?? '拒绝失败' }
+    }
+  }
+
+  /** 是否与云端正式版对齐（时间戳字符串比较） */
+  function isAligned() {
+    const id = treeId()
+    if (!id) return false
+    if (!updatedAt.value) return false
+    return getLocalCloudTs(id) === updatedAt.value
+  }
+
+  return {
+    groups,
+    updatedAt,
+    loading,
+    publishing,
+    lastError,
+    pendingTotal,
+    pendingResolutions,
+    unpublishedCount,
+    hasUnpublished,
+    hasPending,
+    refresh,
+    isAligned,
+    applySelection,
+    publishPending,
+    discardPending,
+    rejectItem,
+    rejectAll,
+  }
+}
+
+export { ChangeSubmitError }

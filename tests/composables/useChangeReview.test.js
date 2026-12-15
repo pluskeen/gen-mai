@@ -1,0 +1,308 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+/**
+ * owner 审合链路：写入本机 → 发布 → 记账。
+ *
+ * 关键回归点：
+ *   1. 记账必须在 push 成功之后（不允许「列表已接受、云端没变」）
+ *   2. 发布失败 / 被取消 → 整批回滚，item 保持 pending
+ *   3. 依赖闭包：接受删除成员时连带关系删除，避免 GT001
+ */
+
+const svc = vi.hoisted(() => ({
+  getLocalCloudTs: vi.fn(),
+}))
+
+const api = vi.hoisted(() => ({
+  listChanges: vi.fn(),
+  resolveChangeItem: vi.fn(),
+  resolveAllChanges: vi.fn(),
+}))
+
+const msg = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), info: vi.fn(), error: vi.fn() }))
+
+vi.mock('../../src/services/syncService.js', () => svc)
+vi.mock('../../src/services/changeSubmit.js', async () => {
+  const actual = await vi.importActual('../../src/services/changeSubmit.js')
+  return { ...actual, ...api }
+})
+vi.mock('element-plus', () => ({
+  ElMessage: msg,
+  ElMessageBox: { confirm: vi.fn() },
+}))
+
+import { useChangeReview } from '../../src/composables/useChangeReview.js'
+import { useTreeStore } from '../../src/stores/treeStore.js'
+import { installLocalStorageMock } from '../helpers/localStorageMock.js'
+
+installLocalStorageMock()
+
+const TREE_ID = 'tree-1'
+const CLOUD_TS = '2026-12-15T06:47:31.123456+00:00'
+const NEW_TS = '2026-12-15T07:00:00.654321+00:00'
+
+function seedTree(members = [], relationships = []) {
+  localStorage.setItem(
+    `zu_pu_tree_${TREE_ID}`,
+    JSON.stringify({ members, relationships, titleAliases: {} }),
+  )
+}
+
+function setup({ localTs = CLOUD_TS } = {}) {
+  setActivePinia(createPinia())
+  const tree = useTreeStore()
+  tree.loadTree(TREE_ID)
+  svc.getLocalCloudTs.mockReturnValue(localTs)
+  return { tree, review: useChangeReview(TREE_ID) }
+}
+
+const ITEM_ADD = {
+  id: 'i1',
+  kind: 'member_add',
+  targetMemberId: 9,
+  targetRelationId: null,
+  before: {},
+  after: { id: 9, name: '新人', gender: 'female' },
+  status: 'pending',
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  api.listChanges.mockResolvedValue({ groups: [], updatedAt: CLOUD_TS })
+  api.resolveChangeItem.mockResolvedValue({ status: 'partial' })
+  api.resolveAllChanges.mockResolvedValue({ status: 'rejected' })
+})
+
+describe('useChangeReview · 写入本机（阶段一）', () => {
+  it('应用条目到本机树，但不发布', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    const publish = vi.fn()
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+
+    expect(result.ok).toBe(true)
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+    expect(publish).not.toHaveBeenCalled()
+    expect(api.resolveChangeItem).not.toHaveBeenCalled()
+    expect(review.hasUnpublished.value).toBe(true)
+  })
+
+  it('本机落后于云端时拒绝写入（防止整树回退）', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup({ localTs: '2026-12-14T00:00:00.000000+00:00' })
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('落后')
+    expect(tree.members.map(m => m.id)).toEqual([1])
+  })
+
+  it('依赖闭包：接受删除成员时连带关系删除', async () => {
+    seedTree(
+      [{ id: 1, name: '甲' }, { id: 2, name: '乙' }],
+      [{ id: 10, memberId: 1, relatedId: 2, relationType: 'child', attrs: {} }],
+    )
+    const { tree, review } = setup()
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [{
+        id: 'i1',
+        kind: 'member_delete',
+        targetMemberId: 1,
+        targetRelationId: null,
+        before: { name: '甲' },
+        after: {},
+        status: 'pending',
+      }],
+      selectedIds: ['i1'],
+    })
+
+    expect(result.ok).toBe(true)
+    expect(tree.members.map(m => m.id)).toEqual([2])
+    // 关系被闭包连带删除，避免推送时 GT001
+    expect(tree.relationships).toEqual([])
+    expect(result.implied).toHaveLength(1)
+  })
+
+  it('before 与正式版不一致 → 冲突，不写入', async () => {
+    seedTree([{ id: 1, name: '已改名' }])
+    const { tree, review } = setup()
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [{
+        id: 'i1',
+        kind: 'member_update',
+        targetMemberId: 1,
+        targetRelationId: null,
+        before: { name: '甲' },
+        after: { name: '乙' },
+        status: 'pending',
+      }],
+      selectedIds: ['i1'],
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.conflicts).toHaveLength(1)
+    expect(tree.members[0].name).toBe('已改名')
+  })
+
+  it('数据校验报错时整批不写入', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+      validate: () => ({ errors: [{ message: '关系悬空' }] }),
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('关系悬空')
+    expect(tree.members.map(m => m.id)).toEqual([1])
+  })
+})
+
+describe('useChangeReview · 发布并记账（阶段二）', () => {
+  it('发布成功后才记账，且带 appliedUpdatedAt', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review } = setup()
+    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    expect(api.resolveChangeItem).not.toHaveBeenCalled()
+
+    const result = await review.publishPending(publish)
+
+    expect(result.ok).toBe(true)
+    expect(result.count).toBe(1)
+    expect(api.resolveChangeItem).toHaveBeenCalledWith({
+      submissionId: 's1',
+      itemId: 'i1',
+      decision: 'accept',
+      appliedUpdatedAt: NEW_TS,
+    })
+  })
+
+  it('发布被取消（收缩拦截）→ 整批回滚，不记账', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    const publish = vi.fn().mockResolvedValue(null)
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+
+    const result = await review.publishPending(publish)
+
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('已回滚')
+    // 本机回到写入前
+    expect(tree.members.map(m => m.id)).toEqual([1])
+    expect(api.resolveChangeItem).not.toHaveBeenCalled()
+    expect(review.hasUnpublished.value).toBe(false)
+  })
+
+  it('发布抛错 → 整批回滚，不记账', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    const publish = vi.fn().mockRejectedValue(new Error('GM409'))
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    const result = await review.publishPending(publish)
+
+    expect(result.ok).toBe(false)
+    expect(tree.members.map(m => m.id)).toEqual([1])
+    expect(api.resolveChangeItem).not.toHaveBeenCalled()
+  })
+
+  it('没有待发布内容时直接返回', async () => {
+    seedTree()
+    const { review } = setup()
+    const result = await review.publishPending(vi.fn())
+    expect(result.ok).toBe(false)
+    expect(result.reason).toBe('没有待发布的变更')
+  })
+
+  it('记账失败时提示，但不回滚已发布的本机内容', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
+    api.resolveChangeItem.mockRejectedValue(new Error('NOT_PUBLISHED'))
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    const result = await review.publishPending(publish)
+
+    expect(result.ok).toBe(true)
+    expect(result.count).toBe(0)
+    // 本机已发布，不能因为记账失败就回滚（那会让云端与本机不一致）
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+    expect(msg.warning).toHaveBeenCalledWith(
+      expect.stringContaining('部分条目记账失败'),
+    )
+  })
+})
+
+describe('useChangeReview · 撤回本机写入', () => {
+  it('discardPending 回到写入前快照', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+
+    review.discardPending()
+    expect(tree.members.map(m => m.id)).toEqual([1])
+    expect(review.hasUnpublished.value).toBe(false)
+  })
+})
+
+describe('useChangeReview · 拒绝', () => {
+  it('拒绝单条不需要发布', async () => {
+    seedTree()
+    const { review } = setup()
+    const result = await review.rejectItem({ submissionId: 's1', itemId: 'i1', note: '重复' })
+
+    expect(result.ok).toBe(true)
+    expect(api.resolveChangeItem).toHaveBeenCalledWith({
+      submissionId: 's1',
+      itemId: 'i1',
+      decision: 'reject',
+      note: '重复',
+    })
+  })
+
+  it('整包拒绝', async () => {
+    seedTree()
+    const { review } = setup()
+    const result = await review.rejectAll({ submissionId: 's1' })
+    expect(result.ok).toBe(true)
+    expect(api.resolveAllChanges).toHaveBeenCalledWith({ submissionId: 's1', decision: 'reject' })
+  })
+})
+
+describe('useChangeReview · 对齐判定', () => {
+  it('本机时间戳等于云端 updated_at 才算对齐', async () => {
+    seedTree()
+    const { review } = setup()
+    await review.refresh()
+    review.updatedAt.value = CLOUD_TS
+    expect(review.isAligned()).toBe(true)
+
+    svc.getLocalCloudTs.mockReturnValue('2026-12-14T00:00:00.000000+00:00')
+    expect(review.isAligned()).toBe(false)
+  })
+})

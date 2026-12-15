@@ -8,8 +8,13 @@ export const STORAGE_SCHEMA_KEY = "gm_storage_schema_version";
 /** 当前 schema 版本号 */
 export const STORAGE_SCHEMA_VERSION = 6;
 
-/** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 */
-const TREE_DATA_PREFIXES = ["zu_pu_tree_", "zu_pu_history_", "zu_pu_cloud_ts_"];
+/** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 / 已提交基线 */
+const TREE_DATA_PREFIXES = [
+  "zu_pu_tree_",
+  "zu_pu_history_",
+  "zu_pu_cloud_ts_",
+  "zu_pu_submitted_base_",
+];
 /** 族谱列表（treeListStore 持久化）及更早版本遗留的 key */
 const OBSOLETE_KEYS = [
   "tree-list",

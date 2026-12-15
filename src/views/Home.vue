@@ -95,6 +95,13 @@
 
     <BottomActions v-model:focus-mode="focusMode" />
 
+    <!-- 变更审合状态条：编辑页唯一入口，按角色切换形态 -->
+    <ChangeStatusBar
+      v-if="!focusMode && treeListStore.activeTreeId"
+      :publish="publishTree"
+      @reviewed="handleChangeReviewed"
+    />
+
     <HomeDialogs
       v-model:show-history="dialogs.showHistory"
       v-model:sample-dialog-visible="dialogs.sampleDialogVisible"
@@ -127,6 +134,7 @@ import FamilyTree from "../components/FamilyTree.vue";
 import HomeChrome from "../components/home/HomeChrome.vue";
 import HomeDialogs from "../components/home/HomeDialogs.vue";
 import BottomActions from "../components/panels/BottomActions.vue";
+import ChangeStatusBar from "../components/panels/ChangeStatusBar.vue";
 import { useCloudSync } from "../composables/useCloudSync";
 import { useDataValidation } from "../composables/useDataValidation";
 import { parentlessWarning, useHomeDialogs } from "../composables/useHomeDialogs";
@@ -166,7 +174,7 @@ const dialogs = reactive(
 const { validationResult, runFullValidation } = useDataValidation(treeStore, {
   getMarriagePolicy: () => treeListStore.activeMarriagePolicy,
 });
-const { handleManualSync } = useCloudSync({ onTreeChanged: focusFamilyTree });
+const { handleManualSync, publishTree } = useCloudSync({ onTreeChanged: focusFamilyTree });
 const { promptCreateTree, importFromFile } = useTreeActions();
 const { handleLocateIssue, handleEditIssueMember } = useIssueNavigation({
   treeStore,
@@ -268,6 +276,12 @@ function handleMemberClick(member) {
 function handleHistoryRestored() {
   const treeId = treeListStore.activeTreeId;
   if (treeId) treeStore.saveTree(treeId);
+}
+
+/** 审合后又改了本机树：重新跑校验并回到全图 */
+function handleChangeReviewed() {
+  runFullValidation();
+  focusFamilyTree();
 }
 
 async function handleBatchDelete() {
