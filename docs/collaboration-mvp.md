@@ -208,7 +208,12 @@ CREATE TABLE public.tree_change_items (
 | `resolveItem` | owner | 记账单条；**接受必须带 `appliedUpdatedAt`** |
 | `resolveAll` | owner | 同包内仍 `pending`/`conflict` 批量；接受同样必须带 `appliedUpdatedAt` |
 
-**接受必须证明「已发布」**：`appliedUpdatedAt` 是客户端 push 成功后拿到的云端 `updated_at`，服务端校验它等于 `trees.updated_at`，否则 `NOT_PUBLISHED`。这样从根上堵住「列表显示已接受、云端其实没变」。
+**接受必须证明「已发布」**：`appliedUpdatedAt` 是客户端 push 成功后拿到的云端 `updated_at`。服务端要同时满足两个条件才记账，否则 `NOT_PUBLISHED`：
+
+1. `appliedUpdatedAt == trees.updated_at`（客户端看到的版本就是当前版本）
+2. `trees.updated_at != submission.based_on_updated_at`（云端确实越过了该包的提交基线）
+
+只做第 1 条会被绕过：owner 接受时只改本机、云端不动，拿当前时间戳去记账两边天然相等。第 2 条利用 `push_tree` 每次严格推进 `updated_at` 的性质，把「真的发布过」变成可判定状态。这样才从根上堵住「列表显示已接受、云端其实没变」。
 
 错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `NOT_PUBLISHED` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_FOUND` / `ITEM_NOT_PENDING` / `DEPENDENCY_REJECTED`。
 
@@ -254,15 +259,22 @@ CREATE TABLE public.tree_change_items (
 4. 前端校验跑一遍，有 error → 回滚全部，保留 pending
 5. push_tree(treeId, ..., expectedTs = 对齐时的 updated_at)
 6. push 成功 → 拿到新 updatedAt → `resolveItem({ appliedUpdatedAt: 新 updatedAt })`
-   └─ 服务端校验它等于 trees.updated_at，否则 NOT_PUBLISHED（本地已写，需重试记账）
+   └─ 服务端校验两个条件，否则 NOT_PUBLISHED（本地已写，需重试记账）：
+      ① 传入的 appliedUpdatedAt == trees.updated_at
+      ② trees.updated_at != 该包的 based_on_updated_at（= 云端确实已越过提交基线）
 ```
 
-失败处理：
+   260|失败处理：
 
 - 步骤 3/4 失败 → 回滚到步骤 2 快照，失败项标 `conflict`，其余保持 `pending`。
 - 步骤 5 失败（GM409 / 22023 / 收缩拦截取消）→ **整批回滚**，全部回 `pending`。
 
 **不允许先标后推**：否则会出现「列表已接受、云端没变」。
+
+只做条件 ① 是不够的：owner 接受时只改本机，云端仍停在旧版本，此时拿当前云端时间戳去记账两边天然相等，
+检查会被直接绕过（实测可以在完全不发布的情况下把条目逐条标成 `accepted`）。
+条件 ② 利用 `push_tree`「每次严格推进 `updated_at`」的性质，把「真的发布过」变成可判定的状态。
+单条接受（`resolveItem`）与整包接受（`resolveAll`）两处都有这道检查。
 
 ### 6.2 整包接受
 
@@ -515,6 +527,11 @@ editor 看不到别人的包，因此不显示作者组头。只读面板底部�
 
 ## 11. 验收口径
 
+**验收方式**
+
+自动化的部分由 `scripts/e2e-collab.mjs` 覆盖：用两个真实账号的 token 直接调 Supabase 与 Edge Function，
+验证服务端契约与权限（32 项，全部通过）。UI 层仍需人工确认，见 §11.1。
+
 **权限与安全**
 
 - editor 任意 `push_tree` → `42501`；正式树人数不变
@@ -537,6 +554,27 @@ editor 看不到别人的包，因此不显示作者组头。只读面板底部�
 - 接受后未发布时，顶部有常驻提示与高亮 `立即发布`
 - 删除类条目为红色；红色未用于普通强调
 - 全部交互文案不含 `push_tree` / `乐观锁` / 基线 / diff 等术语
+
+### 11.1 端到端验证记录
+
+服务端契约已实测通过（`node scripts/e2e-collab.mjs`，32 项）。覆盖：
+
+| 组 | 结论 |
+|---|---|
+| 权限 | editor `push_tree` → `42501`；editor 直写 `members` → `403` |
+| 基线 | 旧基线提交 → `BASE_STALE`；正确基线 → 提交成功并返回 `item.id` |
+| 响应形状 | owner 只有 `groups`，editor 只有 `submissions`（两者互斥） |
+| 记账门槛 | 未发布就记账 → `NOT_PUBLISHED`，且条目仍 `pending` |
+| 两段式 | 发布后时间戳推进 → 记账成功 → item `accepted` |
+| 乐观锁 | 旧 `expected_updated_at` → `GM409` |
+| 结构校验 | 悬空关系 → `22023` |
+
+仍需人工确认的 UI 行为（无法用脚本覆盖）：
+
+1. 两个浏览器分别登录 owner 与 editor，editor 编辑后状态条显示 `N 处待提交`
+2. editor 提交 → owner 面板出现分组与条目；接受 → 本机变 → `立即发布` → 条目转 `accepted`
+3. editor 打开「我的提交」能看到自己的包与其状态（含拒绝原因）
+4. owner 在另一台设备改动后，editor 状态条转 `云端已更新，需先合并`，`提交` 置灰
 
 ---
 
@@ -587,6 +625,7 @@ tests/services/changeSummary.test.js  # 摘要重建 / 色彩语义
 tests/services/changeSubmit.test.js   # RPC 参数 / 错误归一
 tests/composables/useChangeSubmit.test.js
 tests/composables/useChangeReview.test.js
+scripts/e2e-collab.mjs                # 双账号端到端（真实后端，32 项）
 
 # 修改（收紧与减法）
 src/composables/useCloudSync.js        # 去 editor 自动 push；分工为「拉取 / 发布（仅 owner）」

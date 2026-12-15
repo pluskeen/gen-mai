@@ -381,7 +381,12 @@ async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number)
   if (subErr) throw subErr;
 
   const rows = items.map((it) => ({ ...it, submission_id: submission.id }));
-  const { error: itemErr } = await admin.from("tree_change_items").insert(rows);
+  // 必须 .select()：id 由数据库生成，不回传的话 shapeSubmission 里
+  // 每条 item 的 id 都是 undefined，前端拿到提交响应后无法再引用具体条目。
+  const { data: insertedItems, error: itemErr } = await admin
+    .from("tree_change_items")
+    .insert(rows)
+    .select("id, submission_id, sort_index, kind, target_member_id, target_relation_id, before, after, status, resolve_note, resolved_at");
   if (itemErr) {
     // 包与条目同生共死：条目失败就清掉残包，避免空包进审合列表
     await admin.from("tree_change_submissions").delete().eq("id", submission.id);
@@ -390,7 +395,10 @@ async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number)
 
   const nowIso = new Date().toISOString();
   return jsonResponse({
-    submission: shapeSubmission({ ...submission, resolved_at: null }, rows),
+    submission: shapeSubmission(
+      { ...submission, resolved_at: null },
+      (insertedItems ?? []).sort((a: any, b: any) => a.sort_index - b.sort_index),
+    ),
     createdAt: nowIso,
   });
 }
@@ -556,6 +564,15 @@ async function markResolved(admin: any, submissionId: string, updates: any[]) {
 /**
  * 接受的门槛：正式云端必须确实已被 owner 发布到 appliedUpdatedAt。
  * 这挡住「标记已接受但 push 其实失败」的假成功。
+ *
+ * 只比较 `tree.updated_at === appliedUpdatedAt` 是不够的：owner 接受时只写本机，
+ * 云端仍停在旧版本，此时拿当前时间戳来记账两边恰好相等，检查形同虚设
+ * （实测可以完全不发布就连环把条目标成 accepted）。
+ *
+ * 所以再加一条：云端版本必须已经越过协作者的提交基线。
+ * push_tree 每次都会把 updated_at 严格推进（GREATEST + 1 microsecond），
+ * 因此「越过基线」等价于「真的发布过」。
+ * 两个判断都用字符串：Postgres 时间戳是微秒精度，一旦经过 Date 就会被截断。
  */
 async function assertPublished(admin: any, treeId: string, appliedUpdatedAt: string) {
   const tree = await loadTree(admin, treeId);
@@ -570,6 +587,13 @@ async function assertPublished(admin: any, treeId: string, appliedUpdatedAt: str
     };
   }
   return { error: null };
+}
+
+/** 云端是否已经越过该包的提交基线（= 真的发布过） */
+async function hasPublishedPastBase(admin: any, submission: any) {
+  const tree = await loadTree(admin, submission.tree_id);
+  if (!tree) return false;
+  return tree.updated_at !== submission.based_on_updated_at;
 }
 
 async function handleResolveItem(admin: any, user: any, body: any) {
@@ -619,6 +643,10 @@ async function handleResolveItem(admin: any, user: any, body: any) {
   if (decision === "accept") {
     const { error } = await assertPublished(admin, submission.tree_id, appliedUpdatedAt);
     if (error) return error;
+    // 云端还停在协作者的基线上 = owner 从未发布过，就不能记账
+    if (!(await hasPublishedPastBase(admin, submission))) {
+      return errorResponse(409, "NOT_PUBLISHED", "云端版本未变化，请先发布本机改动再接受");
+    }
   }
 
   // 接受删除成员时：同包内该成员的关系改动若已被拒绝，应用后必然 GT001
@@ -694,6 +722,10 @@ async function handleResolveAll(admin: any, user: any, body: any) {
   if (decision === "accept") {
     const { error } = await assertPublished(admin, submission.tree_id, appliedUpdatedAt);
     if (error) return error;
+    // 整包接受同样要求「真的发布过」，否则会绕开单条检查
+    if (!(await hasPublishedPastBase(admin, submission))) {
+      return errorResponse(409, "NOT_PUBLISHED", "云端版本未变化，请先发布本机改动再接受");
+    }
   }
 
   const note = typeof body?.note === "string" ? body.note.trim() : null;
