@@ -38,8 +38,8 @@ supabase/.temp/
 .env.local
 .env.*.local
 
-# Local product requirement drafts
-requirements/
+# Local drafts
+scripts
 deploy.md
 
 .claude/
