@@ -31,10 +31,15 @@ export function useChangeReview(treeIdRef) {
 
   /** [{ authorId, authorName, submissions: [...] }] */
   const groups           = ref([])
+  /** owner | editor | null（来自 tree-changes，决定本面板是审合还是只读） */
+  const role             = ref(null)
   const updatedAt        = ref(null)
   const loading          = ref(false)
   const publishing       = ref(false)
   const lastError        = ref(null)
+
+  /** 只有 owner 能审合；editor 打开同一面板时是只读的「我的提交」 */
+  const canReview = computed(() => role.value === 'owner')
 
   /**
    * 已写入本机、待发布的记账清单。
@@ -87,7 +92,15 @@ export function useChangeReview(treeIdRef) {
     lastError.value = null
     try {
       const data = await listChanges({ treeId: id, limit: 50 })
-      groups.value = data?.groups ?? []
+      role.value = data?.role ?? null
+      // tree-changes 按角色返回两种形状：
+      //   owner  → { groups: [{ authorId, authorName, submissions }] }
+      //   editor → { submissions: [...] }（只有自己的，故作者名可省略）
+      // 之前只读 groups，协作者的「我的提交」永远是空列表。
+      const list = Array.isArray(data?.submissions)
+        ? [{ authorId: null, authorName: '', submissions: data.submissions }]
+        : (data?.groups ?? [])
+      groups.value = list.filter(g => g.submissions.length > 0)
       updatedAt.value = data?.updatedAt ?? null
     } catch (e) {
       lastError.value = e
@@ -187,21 +200,24 @@ export function useChangeReview(treeIdRef) {
   /**
    * 阶段二：发布本机正式树，成功后批量记账。
    *
-   * @param {(graph: object) => Promise<{ updatedAt: string } | null>} publish
+   * `publish` 的签名是 (treeId) —— 本机树已经在 applySelection 里改好，
+   * 发布方（useCloudSync.publishTree）直接读 store 推送。
+   * 早前这里按 (graph) 传参，treeId 收到的是对象，publishTree 找不到树返回 null，
+   * 表现为「发布未完成，本机已回滚」——审合的最后一步永远走不通。
+   *
+   * @param {(treeId: string) => Promise<{ updatedAt: string } | null>} publish
    * @returns {Promise<{ ok: boolean, count?: number, reason?: string }>}
    */
   async function publishPending(publish) {
     if (!pendingResolutions.value.length) return { ok: false, reason: '没有待发布的变更' }
+    const id = treeId()
+    if (!id) return { ok: false, reason: '缺少族谱' }
 
     publishing.value = true
     lastError.value = null
     const entries = [...pendingResolutions.value]
     try {
-      const pushed = await publish({
-        members:       treeStore.members,
-        relationships: treeStore.relationships,
-        titleAliases:  treeStore.titleAliases,
-      })
+      const pushed = await publish(id)
       if (!pushed?.updatedAt) {
         // 发布被取消（破坏性收缩拦截）或失败：整批回滚，item 保持 pending
         if (rollbackSnapshot) restoreLocal(rollbackSnapshot)
@@ -285,6 +301,8 @@ export function useChangeReview(treeIdRef) {
 
   return {
     groups,
+    role,
+    canReview,
     updatedAt,
     loading,
     publishing,

@@ -109,6 +109,13 @@
               <div class="item-actions">
                 <button
                   class="act-btn"
+                  title="我的提交"
+                  @click.stop="openSubmitHistory(tree.id)"
+                >
+                  <el-icon><Tickets /></el-icon>
+                </button>
+                <button
+                  class="act-btn"
                   title="导出（数据备份 / 海报）"
                   @click.stop="openExportDialog(tree.id, tree.name)"
                 >
@@ -178,6 +185,7 @@ import {
   Download,
   EditPen,
   Right,
+  Tickets,
 } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onMounted, onUnmounted, ref } from "vue";
@@ -196,6 +204,7 @@ import {
 } from "../../services/syncService";
 import { MarriagePolicy, normalizeMarriagePolicy } from "../../config/relationTypes";
 import { useAuthStore } from "../../stores/authStore";
+import { useChangeReviewStore } from "../../stores/changeReviewStore";
 import { useTreeListStore } from "../../stores/treeListStore";
 import { useTreeStore } from "../../stores/treeStore";
 
@@ -407,6 +416,17 @@ function openShareCollabDialog(treeId, treeName) {
   shareCollabTreeId.value = treeId;
   shareCollabTreeName.value = treeName;
   shareCollabVisible.value = true;
+  panelOpen.value = false;
+}
+
+/** 协作者看自己的提交（owner 也走同一入口，面板按角色切换文案） */
+const reviewStore = useChangeReviewStore();
+
+function openSubmitHistory(treeId) {
+  // 发布走 treeStore（只装当前激活树），非激活树必须先切过去，
+  // 否则审合写入的是 A 树、发布时推的是 B 树。
+  if (treeId !== treeListStore.activeTreeId) treeListStore.switchTree(treeId);
+  reviewStore.open(treeId);
   panelOpen.value = false;
 }
 

@@ -35,9 +35,13 @@
       </div>
 
       <div class="sc-section">
-        <div class="sc-section-title">变更审合</div>
-        <p class="sc-tip">协作者的提交按人分组，逐条接受后再发布到云端。</p>
-        <button class="sc-gen-btn" @click="openReview">审合变更</button>
+        <div class="sc-section-title">{{ isEditor ? '我的提交' : '变更审合' }}</div>
+        <p class="sc-tip">{{ isEditor
+          ? '你提交的变更由维护人审合；被拒绝的条目可以在此查看。'
+          : '协作者的提交按人分组，逐条接受后再发布到云端。' }}</p>
+        <button class="sc-gen-btn" @click="openReview">
+          {{ isEditor ? '查看我的提交' : '审合变更' }}
+        </button>
       </div>
 
       <div class="sc-section">
@@ -83,11 +87,6 @@
             </button>
           </li>
         </ul>
-      </div>
-      <div class="sc-section">
-        <div class="sc-section-title">我的提交</div>
-        <p class="sc-tip">你提交的变更由维护人审合；被拒绝的条目可以在此查看。</p>
-        <button class="sc-gen-btn sc-gen-btn--secondary" @click="openReview">查看我的提交</button>
       </div>
     </div>
 
@@ -209,6 +208,13 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const activeTab = ref('collab')
+
+/** 从列表取当前树角色：editor 只读自己的提交，owner 审合所有人的 */
+const treeListStore = useTreeListStore()
+const isEditor = computed(() => {
+  const tree = treeListStore.trees.find(t => t.id === props.treeId)
+  return tree?.myRole === 'editor'
+})
 
 const reviewStore = useChangeReviewStore()
 

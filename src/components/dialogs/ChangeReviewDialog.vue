@@ -1,7 +1,7 @@
 <template>
   <el-drawer
     :model-value="modelValue"
-    :title="`「${treeName}」变更审合`"
+    :title="`「${treeName}」${canReview ? '变更审合' : '我的提交'}`"
     direction="rtl"
     size="560px"
     @update:model-value="(v) => emit('update:modelValue', v)"
@@ -10,13 +10,13 @@
       <div v-if="loading" class="crd-muted">加载中…</div>
 
       <div v-else-if="!groups.length" class="crd-empty">
-        <p>暂无待审合的变更</p>
+        <p>{{ canReview ? '暂无待审合的变更' : '还没有提交过变更' }}</p>
       </div>
 
       <template v-else>
-        <!-- 按协作者分组：不同人的提交不糅合（§9.4） -->
-        <section v-for="group in groups" :key="group.authorId" class="crd-group">
-          <div class="crd-group-head">
+        <!-- 按协作者分组：不同人的提交不糅合（§9.4）。editor 只有自己，不显示组头 -->
+        <section v-for="group in groups" :key="group.authorId ?? 'mine'" class="crd-group">
+          <div v-if="canReview" class="crd-group-head">
             <span class="crd-author">{{ group.authorName }}</span>
             <span class="crd-group-meta">{{ group.submissions.length }} 次提交</span>
           </div>
@@ -48,7 +48,7 @@
                 :class="[`crd-item--${itemTone(item.kind)}`, { 'is-settled': !isOpen(item) }]"
               >
                 <el-checkbox
-                  v-if="isOpen(item)"
+                  v-if="isOpen(item) && canReview"
                   :model-value="selected[item.id] ?? false"
                   @update:model-value="(v) => toggle(item, v)"
                 />
@@ -67,6 +67,9 @@
                     </div>
                   </div>
                   <p v-if="item.status === 'conflict'" class="crd-conflict">正式版已改动</p>
+                  <p v-else-if="item.status === 'rejected' && item.resolveNote" class="crd-note">
+                    拒绝原因：{{ item.resolveNote }}
+                  </p>
                 </div>
 
                 <span v-if="!isOpen(item)" class="crd-item-status" :class="`is-${item.status}`">
@@ -78,8 +81,8 @@
             <!-- 依赖闭包提示：勾选删除成员时出现 -->
             <p v-if="closureHint(sub)" class="crd-closure">{{ closureHint(sub) }}</p>
 
-            <!-- 底部操作条：作用于本包的待处理条目 -->
-            <footer class="crd-sub-actions">
+            <!-- 底部操作条：作用于本包的待处理条目。editor 只读，不显示 -->
+            <footer v-if="canReview" class="crd-sub-actions">
               <span class="crd-picked">已选 {{ pickedCount(sub) }} 条</span>
               <el-button
                 size="small"
@@ -121,12 +124,38 @@
             立即发布
           </el-button>
         </template>
-        <template v-else>
+        <template v-else-if="canReview">
           <span class="crd-footer-hint">接受变更会先写入本机，确认无误后再发布</span>
+          <el-button size="small" @click="emit('update:modelValue', false)">关闭</el-button>
+        </template>
+        <template v-else>
+          <span class="crd-footer-hint">提交后由维护人审合，通过后才会进入正式版</span>
           <el-button size="small" @click="emit('update:modelValue', false)">关闭</el-button>
         </template>
       </div>
     </template>
+
+    <!-- 拒绝确认：理由可选，对方可见（§9.5） -->
+    <el-dialog
+      v-model="rejectVisible"
+      title="拒绝变更"
+      width="420px"
+      align-center
+      append-to-body
+    >
+      <p class="crd-confirm-line">将拒绝 {{ rejectCount }} 条变更</p>
+      <el-input
+        v-model="rejectNote"
+        type="textarea"
+        :rows="2"
+        maxlength="100"
+        placeholder="拒绝原因（可选，对方可见）"
+      />
+      <template #footer>
+        <el-button @click="rejectVisible = false">取消</el-button>
+        <el-button type="danger" :loading="busy" @click="confirmReject">拒绝 {{ rejectCount }} 条</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 危险确认：含删除时列出数量与红字（§9.4） -->
     <el-dialog
@@ -158,7 +187,7 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false },
   treeId: { type: String, default: '' },
   treeName: { type: String, default: '当前族谱' },
-  /** 发布本机正式树（由 Home 传入，避免第二个 useCloudSync 实例） */
+  /** 发布本机正式树：(treeId) => Promise<{updatedAt} | null>（由 Home 传入，避免第二个 useCloudSync 实例） */
   publish: { type: Function, required: true },
 })
 const emit = defineEmits(['update:modelValue', 'reviewed'])
@@ -167,6 +196,7 @@ const treeStore = useTreeStore()
 const review = useChangeReview(() => props.treeId)
 
 const groups = computed(() => review.groups.value)
+const canReview = computed(() => review.canReview.value)
 const loading = computed(() => review.loading.value)
 const busy = ref(false)
 
@@ -182,6 +212,11 @@ const confirmVisible = ref(false)
 const confirmCount = ref(0)
 const confirmDanger = ref('')
 let pendingConfirm = null
+
+const rejectVisible = ref(false)
+const rejectCount = ref(0)
+const rejectNote = ref('')
+let pendingReject = null
 
 const memberMap = computed(() => buildMemberMap(
   treeStore.members,
@@ -394,11 +429,23 @@ function handleAcceptAll(sub) {
 async function handleRejectPicked(sub) {
   const ids = sub.items.filter(it => isOpen(it) && selected[it.id]).map(it => it.id)
   if (!ids.length) return
+  pendingReject = { sub, ids }
+  rejectCount.value = ids.length
+  rejectNote.value = ''
+  rejectVisible.value = true
+}
+
+async function confirmReject() {
+  if (!pendingReject) return
+  const { sub, ids } = pendingReject
+  const note = rejectNote.value.trim() || undefined
   busy.value = true
   try {
     for (const itemId of ids) {
-      await review.rejectItem({ submissionId: sub.id, itemId })
+      await review.rejectItem({ submissionId: sub.id, itemId, note })
     }
+    rejectVisible.value = false
+    pendingReject = null
     ElMessage.success(`已拒绝 ${ids.length} 条`)
     emit('reviewed', { unpublished: false })
     await refresh()
@@ -584,6 +631,13 @@ function formatTime(ts) {
   margin: 0;
   font-size: 11px;
   color: #c0752e;
+}
+
+.crd-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--gm-text-muted);
+  line-height: 1.5;
 }
 
 .crd-item-status {

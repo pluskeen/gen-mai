@@ -409,7 +409,16 @@ editor 原先仍可直写 `trees.title_aliases`：`trees_update` 用 `can_edit_t
 
 ### 9.4 Owner 审合面板
 
-**入口**：协作面板 + 顶栏徽标 `N`（`pending` + `conflict` 条数）。0 时不显示徽标。
+**入口**：协作面板 + 顶栏徽标 `N`（`pending` + `conflict` 条数）+ 树列表「我的提交」。0 时不显示徽标。
+
+**同一面板，按角色分流**（`tree-changes` 的 `list` 返回两种形状，前端必须都认）：
+
+| 角色 | 响应 | 面板 |
+|---|---|---|
+| `owner` | `{ groups: [{ authorId, authorName, submissions }] }` | 审合：可勾选、接受、拒绝、发布 |
+| `editor` | `{ submissions: [...] }`（只有自己的） | 只读：标题「我的提交」，无勾选框、无操作条 |
+
+editor 看不到别人的包，因此不显示作者组头。只读面板底部只留一行 `提交后由维护人审合，通过后才会进入正式版`。
 
 **列表（按人分组）**
 
@@ -451,6 +460,15 @@ editor 原先仍可直写 `trees.title_aliases`：`trees_update` 用 `can_edit_t
 - 顶部常驻条：`已写入本机，尚未发布到云端` + 高亮主按钮 `立即发布`；
 - 未发布前，`待审合` 徽标旁加橙色小三角；
 - 发布成功后才显示 `已发布`，并把 item 标 `accepted`。
+
+**发布函数的契约（踩过的坑）**
+
+`publish` 必须是 `(treeId) => Promise<{ updatedAt }>`：本机树在阶段一已经写好，发布方自己从 store 读图推送。
+早前按 `(graph)` 传参，`publishTree` 拿对象去匹配 `tree.id` 永远找不到、返回 `null`，表现为「发布未完成，本机已回滚」——审合的最后一步因此从不生效。
+
+**跨树打开**
+
+从树列表点另一棵树的「我的提交」时，必须先切激活树：`publishTree` 读的是只装激活树的 `treeStore`，否则会把 A 树的审合结果推成 B 树的正式版。
 
 ### 9.5 通用文案（短、只讲事实与后果）
 
@@ -510,6 +528,8 @@ editor 原先仍可直写 `trees.title_aliases`：`trees_update` 用 `can_edit_t
 - 接受 `member_delete` → 关系被闭包连带 → 随后 `push_tree` 成功（不触发 GT001）
 - owner 落后时打开面板 → 强制先拉取，不会整树回退其他设备改动
 - 提交后再编辑 → 新 diff 只含新编辑
+- editor 打开同一面板 → 看到自己的提交（响应为 `submissions`，不是 `groups`），且无接受/拒绝按钮
+- `publish` 收到的是 `treeId` 字符串，不是树对象（否则发布的最后一步静默失效）
 
 **UI**
 

@@ -41,7 +41,7 @@
   <ChangeReviewDialog
     v-model="reviewVisible"
     :tree-id="reviewStore.treeId ?? activeTreeId"
-    :tree-name="treeName"
+    :tree-name="reviewTreeName"
     :publish="publish"
     @reviewed="handleReviewed"
   />
@@ -88,11 +88,18 @@ const { pendingTotal, refresh: refreshReview } = reviewState
 const submitDialogVisible = ref(false)
 const mergeDialogVisible = ref(false)
 
-/** 审合面板可被协作面板打开，用 store 做开关 */
+/** 审合面板可被协作面板 / 树列表打开，用 store 做开关 */
 const reviewStore = useChangeReviewStore()
 const reviewVisible = computed({
   get: () => reviewStore.visible,
   set: (v) => reviewStore.setVisible(v),
+})
+
+/** 抽屉标题跟随被打开的那棵树，而不是当前激活树（从列表点非激活树时会不一致） */
+const reviewTreeName = computed(() => {
+  const id = reviewStore.treeId
+  const tree = id ? treeListStore.trees.find(t => t.id === id) : null
+  return tree?.name ?? treeName.value
 })
 
 /** 已接受条目写入本机但还没发布：由审合面板置位 */

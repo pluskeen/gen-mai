@@ -190,6 +190,8 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
 
     expect(result.ok).toBe(true)
     expect(result.count).toBe(1)
+    // 回归：publish 的签名是 (treeId)，早前误传图对象会让 publishTree 返回 null
+    expect(publish).toHaveBeenCalledWith(TREE_ID)
     expect(api.resolveChangeItem).toHaveBeenCalledWith({
       submissionId: 's1',
       itemId: 'i1',
@@ -304,5 +306,88 @@ describe('useChangeReview · 对齐判定', () => {
 
     svc.getLocalCloudTs.mockReturnValue('2026-12-14T00:00:00.000000+00:00')
     expect(review.isAligned()).toBe(false)
+  })
+})
+
+/**
+ * 回归：tree-changes 按角色返回两种形状 ——
+ *   owner  → { groups: [...] }
+ *   editor → { submissions: [...] }
+ * 之前 refresh 只读 groups，协作者的「我的提交」永远是空列表。
+ */
+describe('useChangeReview · editor 视角的「我的提交」', () => {
+  const SUB = {
+    id: 's1',
+    authorId: 'editor-1',
+    basedOnUpdatedAt: CLOUD_TS,
+    status: 'pending',
+    createdAt: CLOUD_TS,
+    counts: { total: 1, pending: 1, accepted: 0, rejected: 0, conflict: 0 },
+    items: [ITEM_ADD],
+  }
+
+  it('editor 响应里的 submissions 被规整成一组', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    api.listChanges.mockResolvedValue({
+      role: 'editor',
+      updatedAt: CLOUD_TS,
+      submissions: [SUB],
+    })
+    const { review } = setup()
+
+    await review.refresh()
+
+    expect(review.groups.value).toHaveLength(1)
+    expect(review.groups.value[0].submissions).toEqual([SUB])
+    expect(review.canReview.value).toBe(false)
+  })
+
+  it('editor 没有提交时是空列表（不是一组空 submissions）', async () => {
+    seedTree()
+    api.listChanges.mockResolvedValue({ role: 'editor', updatedAt: CLOUD_TS, submissions: [] })
+    const { review } = setup()
+
+    await review.refresh()
+
+    expect(review.groups.value).toEqual([])
+  })
+
+  it('owner 响应仍按 groups 分组，并且可以审合', async () => {
+    seedTree()
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      updatedAt: CLOUD_TS,
+      groups: [{ authorId: 'editor-1', authorName: '李明', submissions: [SUB] }],
+    })
+    const { review } = setup()
+
+    await review.refresh()
+
+    expect(review.groups.value[0].authorName).toBe('李明')
+    expect(review.canReview.value).toBe(true)
+  })
+
+  it('owner 的空 groups 不显示（没有提交就没有组头）', async () => {
+    seedTree()
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      updatedAt: CLOUD_TS,
+      groups: [{ authorId: 'editor-1', authorName: '李明', submissions: [] }],
+    })
+    const { review } = setup()
+
+    await review.refresh()
+
+    expect(review.groups.value).toEqual([])
+  })
+
+  it('响应形状异常时不抛错，落到空列表', async () => {
+    seedTree()
+    api.listChanges.mockResolvedValue({ role: 'owner', updatedAt: CLOUD_TS })
+    const { review } = setup()
+
+    await review.refresh()
+
+    expect(review.groups.value).toEqual([])
   })
 })
