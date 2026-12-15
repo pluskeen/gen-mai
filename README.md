@@ -76,8 +76,6 @@ npm run dev
 | `npm run build` | 生产构建 |
 | `npm run test:watch` | 监听模式运行测试 |
 | `npm run test:kinship` | 运行称呼回归脚本 |
-| `npm run kinship:lint` | 词库结构体检（原子、排行、孪生、代数塌缩） |
-| `npm run kinship:format` | 规范化词库形态（一键一行，幂等） |
 
 ## 关系称呼说明
 
@@ -86,7 +84,7 @@ npm run dev
 - 运行时只查自有词库（`src/data/kinship-lexicon.json`，唯一手维资产），不调用外部库，也不存在第二份词表
 - 领养 / 继亲 / 离异 / 伴侣原子与词条同样存放在该词库内
 - 支持路径可读性规则重写（如直系链路压缩）
-- 词库维护有工具兜底：`npm run kinship:format` 保证「一键一行」形态，`npm run kinship:lint` 校验原子语法、排行完整性、孪生与代数塌缩
+- 词库维护有工具兜底：词库脚本（`kinship-lexicon-format` / `kinship-lexicon-lint`，本地保留、不入库）保证「一键一行」形态，并校验原子语法、排行完整性、孪生与代数塌缩
 - `relationship.js` 仅作开发期素材（`devDependencies`），可删可改，不构成约束：见 [`docs/kinship-lexicon-facts.md`](docs/kinship-lexicon-facts.md)
 
 ## 规划文档
