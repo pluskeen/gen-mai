@@ -20,20 +20,7 @@ migrations/20261204000001_init_schema.sql
 | `tree_change_items` | 变更包条目（一成员 / 一关系 / 一别名一条；`before` 用于应用前冲突判定） |
 | `feedback` | 意见反馈（anon / authenticated 可 INSERT，不可读） |
 
-主要 RPC / 辅助函数：
-
-- `push_tree(...)`：整树原子推送 + 乐观锁（`GM409`）；**写入前调用 `validate_tree_payload`**，非法数据以 `22023` + 结构化 DETAIL 拒绝；行归属一律写树 owner；**仅 owner 可发布**——非 owner 一律 `42501`，改动改走变更包
-- `validate_tree_payload(members, relationships)`：结构不变量校验，返回问题数组（`GT001` 引用缺失 / `GT002` 重复成员 id / `GT003` 重复关系 / `GT004` 自环）
-- `set_tree_share` / `get_tree_share` / `revoke_tree_share`：分享配置读写（仅 owner，`SECURITY DEFINER`）
-- `can_read_tree` / `is_tree_owner` / `tree_my_role`：协作权限（`SECURITY DEFINER`）
-- `can_edit_tree`：仅用于「能否打开编辑界面 / 提交变更」判断，**不得**作为 `trees` / `members` / `relationships` 的写策略
-
-### 列级权限（不可绕过）
-
-`trees` 对 `authenticated` 只开放公开列的 SELECT；UPDATE 限内容列（`name` / `title_aliases` / `date_calendar` / `marriage_policy`），且 RLS 策略已收紧为 **仅 owner**（`is_tree_owner`），
-`trees_force_owner` 触发器对非 owner 回退 `name` / `title_aliases` / `marriage_policy` / `date_calendar`，双保险防绕过审合直写。
-`updated_at`、`user_id`、`created_at` 及 `members` / `relationships` 的写权限全部收回 —— **唯一写入口是 `push_tree`（`SECURITY DEFINER`），且仅 owner 可调用成功**。
-`tree_share_settings` / `tree_change_submissions` / `tree_change_items` 整表 REVOKE：读分享走 Edge Function 的 service_role，变更包读写走 `tree-changes`。
+函数、触发器与列级权限以 SQL 为准，本文不复述。
 
 关系语义：亲子只存「父母 `member_id` → 子女 `related_id`」；兄弟姐妹一条 `sibling`（长者在 `attrs.elderId`）；婚姻为 `spouse` / `divorced` / `partner`。
 

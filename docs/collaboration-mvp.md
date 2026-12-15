@@ -537,7 +537,7 @@ editor 原先仍可直写 `trees.title_aliases`：`trees_update` 用 `can_edit_t
 # 已完成（SQL / Edge）
 supabase/migrations/20261204000001_init_schema.sql  # 两表 + RLS + push_tree 仅 owner + title_aliases 锁
 supabase/functions/tree-changes/index.ts            # submit / list / get / withdraw / resolveItem / resolveAll
-supabase/README.md                                  # 表、函数、部署与列级权限同步更新
+supabase/README.md                                  # 表、部署与密钥（函数与权限以 SQL 为准）
 
 # 已完成（前端 · 服务层）
 src/services/changeBase.js            # 基线读写（zu_pu_submitted_base_{treeId}）
