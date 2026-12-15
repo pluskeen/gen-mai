@@ -259,6 +259,16 @@ function applyOne(item, working, indexes) {
       const code = item.after?.code ?? item.before?.code
       if (!code) return 'skipped'
       const next = item.after?.value ?? null
+      // 与其他类型一致：先按 before 校验当前正式版，被改过就判冲突，
+      // 不能无条件覆盖 —— 否则 owner 刚改的称谓会被静默冲掉。
+      if (item.before && 'value' in item.before) {
+        const current = working.titleAliases?.[code] ?? null
+        if (stableKey(current) !== stableKey(item.before.value ?? null)) {
+          // 当前值已等于目标值 → 已生效，跳过
+          if (stableKey(current) === stableKey(next)) return 'skipped'
+          return 'conflict'
+        }
+      }
       if (next) working.titleAliases[code] = next
       else delete working.titleAliases[code]
       return 'applied'
@@ -376,6 +386,20 @@ export function detectConflicts(items, graph) {
     } else if (item.kind === 'member_add') {
       if (memberById.has(item.targetMemberId)) {
         problems.push({ itemId: item.id, reason: '正式版已有该成员' })
+      }
+    } else if (item.kind === 'alias_update') {
+      // 称谓别名此前没有任何冲突检测：applyItems 会无条件覆盖，
+      // owner 刚改过的称谓会被静默冲掉。这里补上与成员字段同样的判定。
+      const code = item.after?.code ?? item.before?.code
+      if (!code) continue
+      const currentValue = graph?.titleAliases?.[code] ?? null
+      const beforeValue = item.before?.value ?? null
+      if (stableKey(currentValue) !== stableKey(beforeValue)) {
+        const afterValue = item.after?.value ?? null
+        // 当前值已等于目标值 → 这一条其实已经生效，不算冲突
+        if (stableKey(currentValue) !== stableKey(afterValue)) {
+          problems.push({ itemId: item.id, reason: '正式版已改动' })
+        }
       }
     }
   }

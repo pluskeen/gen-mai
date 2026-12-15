@@ -72,7 +72,7 @@ async function invoke(body) {
  * @param {object[]} params.items
  * @returns {Promise<{ submission: object }>}
  */
-export function submitChanges({ treeId, basedOnUpdatedAt, items }) {
+export function submitChanges({ treeId, basedOnUpdatedAt, basedOnHash, items }) {
   if (!treeId) throw new ChangeSubmitError('INVALID_PARAMS', '缺少族谱')
   if (!basedOnUpdatedAt) {
     throw new ChangeSubmitError('BASE_STALE', '还未拉取过云端版本，请先同步')
@@ -95,7 +95,7 @@ export function submitChanges({ treeId, basedOnUpdatedAt, items }) {
     after:            item.after ?? {},
   }))
 
-  return invoke({ action: 'submit', treeId, basedOnUpdatedAt, items: payload })
+  return invoke({ action: 'submit', treeId, basedOnUpdatedAt, basedOnHash, items: payload })
 }
 
 /**

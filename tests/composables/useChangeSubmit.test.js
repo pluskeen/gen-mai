@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -13,6 +14,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const svc = vi.hoisted(() => ({
   getCloudUpdatedAt: vi.fn(),
   getLocalCloudTs: vi.fn(),
+  getLocalCloudHash: vi.fn(),
+  setLocalCloudHash: vi.fn(),
   setLocalCloudTs: vi.fn(),
 }))
 
@@ -37,6 +40,7 @@ installLocalStorageMock()
 
 const TREE_ID = 'tree-1'
 const CLOUD_TS = '2026-12-15T06:47:31.123456+00:00'
+const CLOUD_HASH = 'h-current'
 
 function seedTree(members = [], relationships = []) {
   localStorage.setItem(
@@ -45,13 +49,14 @@ function seedTree(members = [], relationships = []) {
   )
 }
 
-function setup({ localTs = CLOUD_TS, cloudTs = CLOUD_TS } = {}) {
+function setup({ localTs = CLOUD_TS, cloudTs = CLOUD_TS, localHash = CLOUD_HASH } = {}) {
   setActivePinia(createPinia())
   const tree = useTreeStore()
   const submit = useChangeSubmit(TREE_ID)
 
-  // 模拟「刚拉取完云端」：本机时间戳 = 云端
+  // 模拟「刚拉取完云端」：本机时间戳 / 指纹 = 云端
   svc.getLocalCloudTs.mockReturnValue(localTs)
+  svc.getLocalCloudHash.mockReturnValue(localHash)
   svc.getCloudUpdatedAt.mockResolvedValue(cloudTs)
 
   return { tree, submit }
@@ -61,7 +66,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   api.submitChanges.mockResolvedValue({ submission: { id: 's1' } })
-  api.listChanges.mockResolvedValue({ submissions: [] })
+  api.listChanges.mockResolvedValue({ submissions: [], contentHash: CLOUD_HASH })
 })
 
 describe('useChangeSubmit · 基线与 diff', () => {
@@ -87,6 +92,62 @@ describe('useChangeSubmit · 基线与 diff', () => {
     expect(submit.ensureBase()).toBeNull()
     expect(submit.pendingCount.value).toBe(0)
   })
+
+  /**
+   * 回归：接受邀请后进入 /app 就提示「27 处待提交」（实测 14 人 + 13 关系）。
+   *
+   * ChangeStatusBar 是常驻组件，immediate watcher 在子组件 setup 阶段就刷新，
+   * 那时父组件 Home.onMounted 的 treeStore.loadTree() 还没跑，内存里 members=[]。
+   * 若此时建基线，基线固化成空图 → 随后装载出的整棵树全被判成新增。
+   */
+  it('内存里还没装载这棵树时，不得建立基线（防整棵树被判成新增）', () => {
+    seedTree([{ id: 1, name: '甲' }, { id: 2, name: '乙' }])
+    const { tree, submit } = setup()
+
+    // 还没 loadTree：模拟 /app 刚挂载、Home.onMounted 未执行的瞬间
+    expect(tree.loadedTreeId).toBeNull()
+    expect(submit.ensureBase()).toBeNull()
+    expect(getSubmittedBase(TREE_ID)).toBeNull()
+
+    // 装载之后才允许建基线，且基线内容就是这棵树本身
+    tree.loadTree(TREE_ID)
+    const base = submit.ensureBase()
+    expect(base).not.toBeNull()
+    expect(base.members.map(m => m.id)).toEqual([1, 2])
+    expect(submit.pendingCount.value).toBe(0)
+  })
+
+  it('切换族谱后基线跟着换，不会拿上一棵树的基线算 diff', () => {
+    const OTHER = 'tree-2'
+    seedTree([{ id: 1, name: '甲' }])
+    localStorage.setItem(
+      `zu_pu_tree_${OTHER}`,
+      JSON.stringify({ members: [{ id: 9, name: '戊' }], relationships: [], titleAliases: {} }),
+    )
+    localStorage.setItem(`zu_pu_cloud_ts_${OTHER}`, CLOUD_TS)
+    svc.getLocalCloudTs.mockImplementation(id => localStorage.getItem(`zu_pu_cloud_ts_${id}`))
+
+    setActivePinia(createPinia())
+    const tree = useTreeStore()
+    // ChangeStatusBar 用的是 computed/ref 形式的 treeId，切树时同一个实例要跟着变
+    const activeId = ref(TREE_ID)
+    const submit = useChangeSubmit(activeId)
+
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    expect(submit.pendingCount.value).toBe(0)
+
+    // 切到另一棵树：若不重载基线，这棵树的 1 个成员会被算成新增
+    activeId.value = OTHER
+    tree.loadTree(OTHER)
+    submit.syncToCurrentTree()
+    expect(submit.base.value).toBeNull()          // 新树还没有基线
+    expect(submit.pendingCount.value).toBe(0)     // 未建基线时不算任何改动
+
+    const base = submit.ensureBase()
+    expect(base.members.map(m => m.id)).toEqual([9])
+    expect(submit.pendingCount.value).toBe(0)
+  })
 })
 
 describe('useChangeSubmit · 状态机', () => {
@@ -107,18 +168,37 @@ describe('useChangeSubmit · 状态机', () => {
     expect(submit.status.value).toBe(CHANGE_STATUS.DIRTY)
   })
 
-  it('云端比基线新 → stale，提交置灰并给出原因', () => {
+  it('云端内容已变（指纹不同）→ stale，提交置灰并给出原因', () => {
     seedTree()
-    const { tree, submit } = setup({ cloudTs: '2026-12-16T00:00:00.000000+00:00' })
+    const { tree, submit } = setup()
     tree.loadTree(TREE_ID)
     submit.ensureBase()
     tree.members.push({ id: 2, name: '乙' })
-    submit.cloudUpdatedAt.value = '2026-12-16T00:00:00.000000+00:00'
+    // 指纹变了 = 云端内容真的被改过，这才是「陈旧」的正确判据
+    submit.cloudHash.value = 'h-changed'
 
     expect(submit.isStale.value).toBe(true)
     expect(submit.status.value).toBe(CHANGE_STATUS.STALE)
     expect(submit.canSubmit.value).toBe(false)
     expect(submit.submitBlockedReason.value).toBe('云端已更新，请先合并')
+  })
+
+  /**
+   * 回归：时间戳前进但内容没变，不算陈旧。
+   * 旧实现只比时间戳，而 loadTree 触发的自动 push 会让时间戳在无人编辑时前进，
+   * 结果一切包都显示「基于旧版本」。
+   */
+  it('时间戳前进但内容指纹未变 → 不算陈旧', () => {
+    seedTree()
+    const { tree, submit } = setup({ cloudTs: '2026-12-16T00:00:00.000000+00:00' })
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+    // 时间戳变了，指纹没变
+    submit.cloudUpdatedAt.value = '2026-12-16T00:00:00.000000+00:00'
+
+    expect(submit.isStale.value).toBe(false)
+    expect(submit.status.value).toBe(CHANGE_STATUS.DIRTY)
   })
 
   it('有被拒绝的包 → rejected 优先于 dirty', () => {
@@ -128,6 +208,61 @@ describe('useChangeSubmit · 状态机', () => {
     submit.ensureBase()
     submit.rejectedCount.value = 2
     expect(submit.status.value).toBe(CHANGE_STATUS.REJECTED)
+  })
+
+  /**
+   * 提交后本机 diff 清零，但改动并没有生效（还躺在 owner 那里等审合）。
+   * 此时显示「与云端一致」会让用户以为已经改好了 —— 必须显示待审合。
+   */
+  it('提交成功、无新改动但有包在等审合 → submitted（不是 synced）', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })
+
+    await submit.submit()
+
+    expect(submit.pendingCount.value).toBe(0)   // 本机已无未交改动
+    expect(submit.awaitingCount.value).toBe(1)  // 但那一条还在等审合
+    expect(submit.status.value).toBe(CHANGE_STATUS.SUBMITTED)
+  })
+
+  it('refresh 从 editor 的 submissions 汇总待审合条数（pending + conflict）', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+
+    api.listChanges.mockResolvedValue({
+      submissions: [
+        { id: 's1', status: 'pending', counts: { pending: 3, conflict: 0, accepted: 0, rejected: 0 } },
+        { id: 's2', status: 'partial', counts: { pending: 1, conflict: 2, accepted: 4, rejected: 0 } },
+        // 已撤回的包不该算进「等审合」
+        { id: 's3', status: 'withdrawn', counts: { pending: 9, conflict: 0, accepted: 0, rejected: 0 } },
+      ],
+    })
+
+    await submit.refresh()
+    expect(submit.awaitingCount.value).toBe(6)
+    expect(submit.status.value).toBe(CHANGE_STATUS.SUBMITTED)
+  })
+
+  it('待审合的包被审完之后回到 synced', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+
+    api.listChanges.mockResolvedValue({
+      submissions: [
+        { id: 's1', status: 'accepted', counts: { pending: 0, conflict: 0, accepted: 2, rejected: 0 } },
+      ],
+    })
+    await submit.refresh()
+
+    expect(submit.awaitingCount.value).toBe(0)
+    expect(submit.status.value).toBe(CHANGE_STATUS.SYNCED)
   })
 })
 

@@ -188,11 +188,11 @@ export async function pushTree(treeId, treeName, familyData, expectedCloudTs = n
 
 /** trees 表对外可读列白名单（不含 share_* / hidden_fields 等敏感列） */
 const TREE_PUBLIC_COLUMNS =
-  'id, user_id, name, title_aliases, date_calendar, marriage_policy, created_at, updated_at'
+  'id, user_id, name, title_aliases, date_calendar, marriage_policy, created_at, updated_at, content_hash'
 
 /**
  * 从 Supabase 拉取族谱数据，返回本地格式。
- * @returns {{ name: string, titleAliases: Record<string, string>, dateCalendar: string, marriagePolicy: string, members: any[], relationships: any[], updatedAt: string }}
+ * @returns {{ name: string, titleAliases: Record<string, string>, dateCalendar: string, marriagePolicy: string, members: any[], relationships: any[], updatedAt: string, contentHash: string|null }}
  */
 export async function pullTree(treeId) {
   const [treeRes, membersRes, relsRes] = await Promise.all([
@@ -209,9 +209,24 @@ export async function pullTree(treeId) {
     dateCalendar:  normalizeDateCalendar(treeRes.data.date_calendar),
     marriagePolicy: normalizeMarriagePolicy(treeRes.data.marriage_policy),
     updatedAt:     treeRes.data.updated_at,
+    contentHash:   treeRes.data.content_hash ?? null,
     members:       (membersRes.data ?? []).map(rowToMember),
     relationships: (relsRes.data  ?? []).map(rowToRel),
   }
+}
+
+/**
+ * 读取云端当前内容指纹（轻量：只查一列）。
+ * 陈旧判定用它，而不是时间戳 —— 时间戳会被「无变化的推送」推进。
+ */
+export async function getCloudContentHash(treeId) {
+  const { data, error } = await supabase
+    .from('trees')
+    .select('content_hash')
+    .eq('id', treeId)
+    .maybeSingle()
+  if (error) return null
+  return data?.content_hash ?? null
 }
 
 // ── 获取用户所有云端族谱列表 ──────────────────────────────────
@@ -331,6 +346,21 @@ export function getLocalCloudTs(treeId) {
 /** 将云端时间戳存入本地（pull/push 成功后调用） */
 export function setLocalCloudTs(treeId, ts) {
   if (ts) localStorage.setItem(`zu_pu_cloud_ts_${treeId}`, ts)
+}
+
+/**
+ * 读取本地记录的上次云端内容指纹。
+ * 与时间戳不同，指纹只在内容真的变化时才变 —— 陈旧判定以此为准。
+ */
+export function getLocalCloudHash(treeId) {
+  return localStorage.getItem(`zu_pu_cloud_hash_${treeId}`) ?? null
+}
+
+/** 将云端内容指纹存入本地（pull/push / 读取云端版本后调用） */
+export function setLocalCloudHash(treeId, hash) {
+  if (typeof hash === 'string' && hash) {
+    localStorage.setItem(`zu_pu_cloud_hash_${treeId}`, hash)
+  }
 }
 
 // ── 只读分享 token ────────────────────────────────────────────

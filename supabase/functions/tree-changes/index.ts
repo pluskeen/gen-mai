@@ -121,7 +121,7 @@ function toMemberId(value: unknown): number | null {
 async function loadTree(admin: any, treeId: string) {
   const { data, error } = await admin
     .from("trees")
-    .select("id, user_id, name, updated_at")
+    .select("id, user_id, name, updated_at, content_hash")
     .eq("id", treeId)
     .maybeSingle();
   if (error) throw error;
@@ -147,7 +147,7 @@ async function resolveAccess(admin: any, treeId: string, userId: string) {
 async function loadSubmission(admin: any, submissionId: string) {
   const { data, error } = await admin
     .from("tree_change_submissions")
-    .select("id, tree_id, author_id, based_on_updated_at, status, created_at, resolved_at")
+    .select("id, tree_id, author_id, based_on_updated_at, based_on_hash, status, created_at, resolved_at")
     .eq("id", submissionId)
     .maybeSingle();
   if (error) throw error;
@@ -209,6 +209,8 @@ function shapeSubmission(row: any, items: any[]) {
     authorId: row.author_id,
     // 时间戳字符串原样透传：前端禁止 new Date()/toISOString()
     basedOnUpdatedAt: row.based_on_updated_at,
+    // 内容指纹：判定「是否陈旧」的正确依据（时间戳会被无变化的推送推进）
+    basedOnHash: row.based_on_hash ?? null,
     status: row.status,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at ?? null,
@@ -326,6 +328,7 @@ function checkDependencies(items: any[]) {
 async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number) {
   const treeId = trimmed(body?.treeId);
   const basedOn = trimmed(body?.basedOnUpdatedAt);
+  const basedOnHash = trimmed(body?.basedOnHash);
   const rawItems = Array.isArray(body?.items) ? body.items : null;
 
   if (bodyBytes > MAX_BODY_BYTES) {
@@ -351,8 +354,14 @@ async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number)
     return errorResponse(403, "NOT_COLLABORATOR", "仅该族谱的协作者可提交变更");
   }
 
-  // 基线必须是当前正式版：字符串比较，禁止日期化（微秒精度会被截断）
-  if (basedOn !== tree.updated_at) {
+  // 基线必须是当前正式版。
+  // 优先用内容指纹判定：时间戳会被「无变化的推送」推进（已修复为幂等，
+  // 但历史数据与新老客户端混跑时仍可能偏移），指纹只随内容变化。
+  // basedOnHash 缺省时回退到时间戳比较，兼容尚未升级的客户端。
+  const staleByHash = basedOnHash && tree.content_hash
+    ? basedOnHash !== tree.content_hash
+    : basedOn !== tree.updated_at;
+  if (staleByHash) {
     return errorResponse(409, "BASE_STALE", "云端已更新，请先合并再提交");
   }
 
@@ -374,9 +383,10 @@ async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number)
       tree_id: treeId,
       author_id: user.id,
       based_on_updated_at: basedOn,
+      based_on_hash: basedOnHash || tree.content_hash || null,
       status: "pending",
     })
-    .select("id, tree_id, author_id, based_on_updated_at, status, created_at")
+    .select("id, tree_id, author_id, based_on_updated_at, based_on_hash, status, created_at")
     .single();
   if (subErr) throw subErr;
 
@@ -419,7 +429,7 @@ async function handleList(admin: any, user: any, body: any) {
 
   let query = admin
     .from("tree_change_submissions")
-    .select("id, tree_id, author_id, based_on_updated_at, status, created_at, resolved_at")
+    .select("id, tree_id, author_id, based_on_updated_at, based_on_hash, status, created_at, resolved_at")
     .eq("tree_id", treeId)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -462,6 +472,8 @@ async function handleList(admin: any, user: any, body: any) {
       role,
       // 当前正式版时间戳：前端据此判断包是否陈旧（字符串比较）
       updatedAt: tree.updated_at,
+      // 当前正式版内容指纹：陈旧判定的正确依据
+      contentHash: tree.content_hash ?? null,
       groups,
       nextCursor: rows.length === limit ? rows[rows.length - 1].created_at : null,
     });
@@ -470,6 +482,7 @@ async function handleList(admin: any, user: any, body: any) {
   return jsonResponse({
     role,
     updatedAt: tree.updated_at,
+    contentHash: tree.content_hash ?? null,
     submissions: shaped,
     nextCursor: rows.length === limit ? rows[rows.length - 1].created_at : null,
   });
@@ -589,10 +602,21 @@ async function assertPublished(admin: any, treeId: string, appliedUpdatedAt: str
   return { error: null };
 }
 
-/** 云端是否已经越过该包的提交基线（= 真的发布过） */
+/**
+ * 云端是否已经越过该包的提交基线（= 真的发布过内容）。
+ *
+ * 用内容指纹判断，而不是时间戳：
+ *   push_tree 现已幂等（内容未变不推进 updated_at），但历史数据或未升级的
+ *   客户端仍可能留下「时间戳变了但内容没变」的痕迹。指纹只在内容真的
+ *   改变时才变，是「确实发布过」的硬证据。
+ *
+ * 任一侧缺少指纹时回退到时间戳比较，保持向后兼容。
+ */
 async function hasPublishedPastBase(admin: any, submission: any) {
   const tree = await loadTree(admin, submission.tree_id);
   if (!tree) return false;
+  const baseHash = submission.based_on_hash;
+  if (baseHash && tree.content_hash) return tree.content_hash !== baseHash;
   return tree.updated_at !== submission.based_on_updated_at;
 }
 

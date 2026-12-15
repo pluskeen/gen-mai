@@ -17,12 +17,25 @@
 
 const PREFIX = 'zu_pu_submitted_base_'
 
+/**
+ * 基线格式版本。
+ *
+ * v1 没有版本号，曾因「本机还没装载就先建基线」而固化成空图
+ * （表现为刚接受邀请就整棵树待提交，27 = 14 人 + 13 关系）。
+ * 那些基线数值上看着合法，无法从内容反推，只能靠版本号一次性作废。
+ * 递增此值 = 让所有旧基线在下一次读取时失效并重建。
+ *
+ * v3：增加 cloudHash。陈旧判定改用内容指纹（时间戳会被无变化的推送推进，
+ * 见 20261215000001_content_hash.sql），v2 基线没有该字段，需重建。
+ */
+const BASE_VERSION = 3
+
 function key(treeId) {
   return `${PREFIX}${treeId}`
 }
 
 /**
- * @returns {{ cloudUpdatedAt: string, members: any[], relationships: any[], titleAliases: Record<string,string> } | null}
+ * @returns {{ cloudUpdatedAt: string, cloudHash: string|null, members: any[], relationships: any[], titleAliases: Record<string,string> } | null}
  */
 export function getSubmittedBase(treeId) {
   if (!treeId) return null
@@ -31,8 +44,14 @@ export function getSubmittedBase(treeId) {
     if (!raw) return null
     const data = JSON.parse(raw)
     if (typeof data?.cloudUpdatedAt !== 'string') return null
+    // 旧版本基线：内容可能是被污染的空图，直接丢弃让它重建
+    if (data.version !== BASE_VERSION) {
+      localStorage.removeItem(key(treeId))
+      return null
+    }
     return {
       cloudUpdatedAt: data.cloudUpdatedAt,
+      cloudHash:      typeof data.cloudHash === 'string' ? data.cloudHash : null,
       members:        Array.isArray(data.members) ? data.members : [],
       relationships:  Array.isArray(data.relationships) ? data.relationships : [],
       titleAliases:   data.titleAliases && typeof data.titleAliases === 'object' && !Array.isArray(data.titleAliases)
@@ -46,12 +65,14 @@ export function getSubmittedBase(treeId) {
 
 /**
  * @param {string} treeId
- * @param {{ cloudUpdatedAt: string, members: any[], relationships: any[], titleAliases?: Record<string,string> }} base
+ * @param {{ cloudUpdatedAt: string, cloudHash?: string|null, members: any[], relationships: any[], titleAliases?: Record<string,string> }} base
  */
 export function saveSubmittedBase(treeId, base) {
   if (!treeId || typeof base?.cloudUpdatedAt !== 'string') return
   localStorage.setItem(key(treeId), JSON.stringify({
+    version:        BASE_VERSION,
     cloudUpdatedAt: base.cloudUpdatedAt,
+    cloudHash:      typeof base.cloudHash === 'string' ? base.cloudHash : null,
     members:        base.members ?? [],
     relationships:  base.relationships ?? [],
     titleAliases:   base.titleAliases ?? {},

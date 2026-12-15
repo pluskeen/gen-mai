@@ -64,6 +64,9 @@ const props = defineProps({
   publish: { type: Function, required: true },
 })
 
+/** 审合改了本机树之后，Home 需要重跑结构校验并刷新视图 */
+const emit = defineEmits(['reviewed'])
+
 const treeStore = useTreeStore()
 const treeListStore = useTreeListStore()
 
@@ -80,6 +83,7 @@ const {
   isStale,
   status,
   submitting,
+  awaitingCount,
   refresh: refreshSubmit,
 } = submitState
 
@@ -117,6 +121,7 @@ const tone = computed(() => {
   if (status.value === CHANGE_STATUS.STALE) return 'warn'
   if (status.value === CHANGE_STATUS.DIRTY) return 'dirty'
   if (status.value === CHANGE_STATUS.REJECTED) return 'muted'
+  if (status.value === CHANGE_STATUS.SUBMITTED) return 'submitted'
   return 'synced'
 })
 
@@ -126,10 +131,12 @@ const label = computed(() => {
     return pendingTotal.value > 0 ? `${pendingTotal.value} 条待审合` : '与云端一致'
   }
   switch (status.value) {
-    case CHANGE_STATUS.STALE:    return '云端已更新，需先合并'
-    case CHANGE_STATUS.DIRTY:    return `${pendingCount.value} 处待提交`
-    case CHANGE_STATUS.REJECTED: return '有变更被拒绝'
-    default:                     return '与云端一致'
+    case CHANGE_STATUS.STALE:     return '云端已更新，需先合并'
+    case CHANGE_STATUS.DIRTY:     return `${pendingCount.value} 处待提交`
+    case CHANGE_STATUS.REJECTED:  return '有变更被拒绝'
+    // 已提交但没生效：不能显示「与云端一致」，否则用户以为改动已经生效
+    case CHANGE_STATUS.SUBMITTED: return `${awaitingCount.value} 条待审合`
+    default:                      return '与云端一致'
   }
 })
 
@@ -147,6 +154,10 @@ const primaryAction = computed(() => {
   if (status.value === CHANGE_STATUS.REJECTED) {
     return { text: '查看', run: () => reviewStore.open(activeTreeId.value) }
   }
+  // 等审合时给一条出口：能看到自己交了什么、现在什么状态
+  if (status.value === CHANGE_STATUS.SUBMITTED) {
+    return { text: '查看', run: () => reviewStore.open(activeTreeId.value) }
+  }
   return null
 })
 
@@ -161,7 +172,11 @@ async function refreshAll() {
 }
 
 watch(
-  [activeTreeId, () => treeListStore.activeMyRole],
+  // loadedTreeId 必须一起观察：treeStore 不持久化，页面加载后 members 先是 []，
+  // 要等 loadTree() 才装载。immediate 这次刷新可能跑在装载之前，
+  // 那时建不了基线（见 useChangeSubmit.ensureBase 的硬前提）。
+  // 若只观察 activeTreeId，装载完成就再没机会建基线，用户真实编辑会被算成 0 改动。
+  [activeTreeId, () => treeListStore.activeMyRole, () => treeStore.loadedTreeId],
   () => {
     unpublished.value = false
     refreshAll()
@@ -188,6 +203,8 @@ function handleMerged() {
 async function handleReviewed({ unpublished: hasUnpublished } = {}) {
   unpublished.value = Boolean(hasUnpublished)
   await refreshAll()
+  // 向上转发：本机树已被审合改动，Home 要重跑校验并刷新视图
+  emit('reviewed')
 }
 
 async function publishNow() {
@@ -237,9 +254,13 @@ defineExpose({ refreshAll, openReview: () => reviewStore.open(activeTreeId.value
 .csb--warn .csb-dot    { background: #c0752e; }
 .csb--pending .csb-dot { background: #4a7c57; }
 .csb--muted .csb-dot   { background: #b3ada3; }
+/* 等审合：改动已交出但未生效，用主色（与「待审合」同族），
+   区别于灰点「与云端一致」，避免用户误以为已生效 */
+.csb--submitted .csb-dot { background: #4a7c57; }
 
 .csb--warn { border-color: rgba(192, 117, 46, 0.45); }
 .csb--pending { border-color: rgba(74, 124, 87, 0.4); }
+.csb--submitted { border-color: rgba(74, 124, 87, 0.4); }
 
 .csb-label {
   font-size: 12px;

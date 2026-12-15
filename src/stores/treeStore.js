@@ -254,9 +254,31 @@ export const useTreeStore = defineStore('tree', () => {
    */
   const loadedTreeId = ref(null)
 
+  /**
+   * 「当前这次数据替换由程序发起，不是用户编辑」的一次性标记。
+   *
+   * loadTree() 直接把 members/relationships 整个换掉，deep watcher 无法区分
+   * 「装载」与「用户编辑」。不标记的话，每次页面加载/切树都会被当成编辑，
+   * 触发自动 push_tree —— 无人改动却把 trees.updated_at 往前推，
+   * 顺带把整棵树所有行的 updated_at 刷成同一时刻（已实测）。
+   *
+   * 消费方（useCloudSync 的 watcher）读一次就应调用 consumeProgrammaticLoad()，
+   * 保证「只豁免紧随其后的那一次同步触发」。
+   */
+  const programmaticLoad = ref(false)
+
+  /** 读取并清除程序性装载标记 */
+  function consumeProgrammaticLoad() {
+    if (!programmaticLoad.value) return false
+    programmaticLoad.value = false
+    return true
+  }
+
   /** 从 localStorage 加载某棵族谱的数据，覆盖当前 state；不存在或解析失败时重置为空 */
   function loadTree(id) {
     loadedTreeId.value = id
+    // 先置位再改数据：watcher 在赋值后同步/微任务里触发，必须已能读到标记
+    programmaticLoad.value = true
     const raw = localStorage.getItem(`zu_pu_tree_${id}`)
     if (raw) {
       try {
@@ -308,6 +330,8 @@ export const useTreeStore = defineStore('tree', () => {
     currentMember,
     titleAliases,
     loadedTreeId,
+    programmaticLoad,
+    consumeProgrammaticLoad,
     memberMap,
     currentMemberHasChildren,
     addMember,

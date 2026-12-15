@@ -25,7 +25,6 @@
             v-for="sub in group.submissions"
             :key="sub.id"
             class="crd-sub"
-            :class="{ 'is-stale': isStaleSub(sub) }"
           >
             <header class="crd-sub-head">
               <span class="crd-time">{{ formatTime(sub.createdAt) }}</span>
@@ -35,7 +34,6 @@
               <span class="crd-pill" :class="`crd-pill--${statusTone(sub)}`">
                 {{ statusText(sub) }}
               </span>
-              <span v-if="isStaleSub(sub)" class="crd-stale-tag">基于旧版本</span>
             </header>
 
             <p class="crd-counts">{{ countsLine(sub) }}</p>
@@ -247,11 +245,6 @@ function toggle(item, value) {
 
 function toggleExpand(itemId) {
   expanded[itemId] = !expanded[itemId]
-}
-
-function isStaleSub(sub) {
-  if (!review.updatedAt.value) return false
-  return sub.basedOnUpdatedAt !== review.updatedAt.value
 }
 
 function statusTone(sub) {
@@ -516,11 +509,6 @@ function formatTime(ts) {
   border: 1px solid rgba(200, 196, 188, 0.55);
   background: rgba(255, 255, 255, 0.5);
 }
-.crd-sub.is-stale {
-  opacity: 0.72;
-  border-style: dashed;
-}
-
 .crd-sub-head {
   display: flex;
   align-items: center;
@@ -543,14 +531,6 @@ function formatTime(ts) {
 .crd-pill--muted   { color: #8a8479; background: rgba(138, 132, 121, 0.1); border-color: rgba(138, 132, 121, 0.22); }
 .crd-pill--partial { color: #7a6a4e; background: rgba(154, 107, 63, 0.1); border-color: rgba(154, 107, 63, 0.25); }
 
-.crd-stale-tag {
-  font-size: 10px;
-  color: #8a8479;
-  padding: 1px 5px;
-  border-radius: 6px;
-  background: rgba(138, 132, 121, 0.1);
-}
-
 .crd-counts {
   margin: 0;
   font-size: 11px;
@@ -572,10 +552,25 @@ function formatTime(ts) {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  padding: 6px 8px 6px 0;
+  /* 左侧色条占 3px，内边距若为 0，文字会直接贴着色条；
+     与右侧及 .crd-item-detail 的 8px 对齐 */
+  padding: 6px 8px;
   border-radius: 6px;
   background: rgba(245, 243, 238, 0.55);
   border: 1px solid rgba(200, 196, 188, 0.35);
+}
+
+/* 复选框与占位符只占一个 14px 的方形，且不参与撑高行：
+   el-checkbox 自带 height:32px，会把这一行拉到 32px 高，
+   而展开后 .crd-item-detail 是独立块，视觉上就"错行"了。
+   对齐靠下方 .crd-item-text 的首行高度，不靠 flex 居中。 */
+.crd-item > .el-checkbox {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  /* 与 .crd-item-text 首行（12px × 1.5 = 18px）垂直居中 */
+  margin-top: 2px;
+  margin-right: 0;
 }
 .crd-item.is-settled { opacity: 0.6; }
 
@@ -584,7 +579,13 @@ function formatTime(ts) {
 .crd-item--update { border-left: 3px solid #3f5c6e; }
 .crd-item--danger { border-left: 3px solid #a63d32; }
 
-.crd-item-placeholder { width: 14px; flex-shrink: 0; }
+/* 占位符与复选框同宽同高、同样上边距，保证有无勾选框时文字起点一致 */
+.crd-item-placeholder {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
 
 .crd-item-main {
   flex: 1;
@@ -684,5 +685,26 @@ function formatTime(ts) {
   font-size: 12px;
   color: #c0392b;
   line-height: 1.5;
+}
+
+/* 常驻发布条：提示文字在左、按钮在右，中间留白。
+   此前这两个类没有任何样式，提示与按钮直接挨在一起。 */
+.crd-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.crd-footer-hint {
+  /* 比正文小一档：它是说明性文字，不该和按钮抢视线 */
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--gm-text-muted);
+  /* 撑开剩余空间，把按钮推到右端，文字不再紧贴按钮 */
+  margin-right: auto;
+  /* el-drawer__footer 自带 text-align:right，这里覆盖掉：
+     文字换行时要从左起排，不能右对齐 */
+  text-align: left;
 }
 </style>

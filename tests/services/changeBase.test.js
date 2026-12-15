@@ -44,6 +44,7 @@ describe('getSubmittedBase', () => {
     saveSubmittedBase(TREE_A, { cloudUpdatedAt: '2026-12-15T06:47:31.123456+00:00' })
     expect(getSubmittedBase(TREE_A)).toEqual({
       cloudUpdatedAt: '2026-12-15T06:47:31.123456+00:00',
+      cloudHash: null,
       members: [],
       relationships: [],
       titleAliases: {},
@@ -51,11 +52,40 @@ describe('getSubmittedBase', () => {
   })
 
   it('titleAliases 是数组时按对象兜底', () => {
+    saveSubmittedBase(TREE_A, { cloudUpdatedAt: '2026-12-15T06:47:31.123456+00:00', titleAliases: ['a'] })
+    expect(getSubmittedBase(TREE_A).titleAliases).toEqual({})
+  })
+
+  /**
+   * v1 基线（无 version 字段）可能是「本机还没装载就建基线」留下的空图，
+   * 内容看不出异常，只能按版本号一次性作废。这里锁定「读到就丢弃并清键」。
+   */
+  it('旧版本基线读取时作废并清掉，避免整棵树被判成新增', () => {
+    const raw = JSON.stringify({ cloudUpdatedAt: 'ts', members: [], relationships: [] })
+    localStorage.setItem('zu_pu_submitted_base_' + TREE_A, raw)
+
+    expect(getSubmittedBase(TREE_A)).toBeNull()
+    expect(localStorage.getItem('zu_pu_submitted_base_' + TREE_A)).toBeNull()
+  })
+
+  it('新写入的基线带版本号，可被正常读回', () => {
+    saveSubmittedBase(TREE_A, { cloudUpdatedAt: 'ts' })
+    const raw = JSON.parse(localStorage.getItem('zu_pu_submitted_base_' + TREE_A))
+    expect(raw.version).toBe(3)
+    expect(getSubmittedBase(TREE_A)?.cloudUpdatedAt).toBe('ts')
+  })
+
+  it('云端内容指纹随基线一起持久化（v3 起，陈旧判定依赖它）', () => {
+    saveSubmittedBase(TREE_A, { cloudUpdatedAt: 'ts', cloudHash: 'abc123' })
+    expect(getSubmittedBase(TREE_A)?.cloudHash).toBe('abc123')
+  })
+
+  it('v2 基线（无 cloudHash）读取时作废重建', () => {
     localStorage.setItem(
       'zu_pu_submitted_base_' + TREE_A,
-      JSON.stringify({ cloudUpdatedAt: 'ts', titleAliases: ['a'] }),
+      JSON.stringify({ version: 2, cloudUpdatedAt: 'ts', members: [], relationships: [] }),
     )
-    expect(getSubmittedBase(TREE_A).titleAliases).toEqual({})
+    expect(getSubmittedBase(TREE_A)).toBeNull()
   })
 })
 

@@ -22,6 +22,9 @@ DROP TABLE IF EXISTS public.trees CASCADE;
 DROP TABLE IF EXISTS public.feedback CASCADE;
 
 DROP FUNCTION IF EXISTS public.push_tree(jsonb, jsonb, jsonb, timestamptz);
+DROP FUNCTION IF EXISTS public.push_tree_raw(jsonb, jsonb, jsonb, timestamptz);
+DROP FUNCTION IF EXISTS public.compute_tree_hash_from_db(text);
+DROP FUNCTION IF EXISTS public.compute_tree_content_hash(jsonb, jsonb, jsonb);
 DROP FUNCTION IF EXISTS public.validate_tree_payload(jsonb, jsonb);
 DROP FUNCTION IF EXISTS public.can_edit_tree(text);
 DROP FUNCTION IF EXISTS public.can_read_tree(text);
@@ -47,13 +50,16 @@ CREATE TABLE public.trees (
                           CONSTRAINT trees_marriage_policy_check
                           CHECK (marriage_policy IN ('plural', 'monogamy')),
   created_at              timestamptz NOT NULL DEFAULT now(),
-  updated_at              timestamptz NOT NULL DEFAULT now()
+  updated_at              timestamptz NOT NULL DEFAULT now(),
+  content_hash            text
 );
 
 COMMENT ON COLUMN public.trees.title_aliases IS '按 relationCode 的家谱称谓别名';
 COMMENT ON COLUMN public.trees.date_calendar IS '族谱日期显示/输入偏好：solar=公历，lunar=农历';
 COMMENT ON COLUMN public.trees.marriage_policy IS '婚姻制度：plural=允许多段并存，monogamy=严格一夫一妻';
 COMMENT ON COLUMN public.trees.updated_at IS '族谱数据版本时间戳；分享元数据变更不应抬高此值';
+COMMENT ON COLUMN public.trees.content_hash IS
+  '正式版内容指纹（md5 of 规范化 members/relationships/title_aliases）；push_tree 的幂等判据 —— 内容未变则不推进 updated_at。判据是「内容」而非「时间」，因为时间戳会被无变化的推送推进';
 
 CREATE INDEX trees_user_id_idx ON public.trees (user_id);
 
@@ -193,6 +199,7 @@ CREATE TABLE public.tree_change_submissions (
   tree_id             text        NOT NULL REFERENCES public.trees(id) ON DELETE CASCADE,
   author_id           uuid        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   based_on_updated_at timestamptz NOT NULL,
+  based_on_hash       text,
   status              text        NOT NULL DEFAULT 'pending'
                       CHECK (status IN ('pending', 'partial', 'accepted', 'rejected', 'withdrawn')),
   created_at          timestamptz NOT NULL DEFAULT now(),
@@ -223,7 +230,9 @@ CREATE INDEX tree_change_items_submission_idx
   ON public.tree_change_items (submission_id, sort_index);
 
 COMMENT ON TABLE public.tree_change_submissions IS
-  '协作者变更包：一次提交 = 相对某正式版（based_on_updated_at）的一组改动；正式树不因此变动';
+  '协作者变更包：一次提交 = 相对某正式版（based_on_updated_at / based_on_hash）的一组改动；正式树不因此变动';
+COMMENT ON COLUMN public.tree_change_submissions.based_on_hash IS
+  '提交时基于的正式版内容指纹；与 trees.content_hash 比较判断是否陈旧。时间戳仅作审计，不参与陈旧判定';
 COMMENT ON TABLE public.tree_change_items IS
   '变更包条目：最小可接受粒度（一成员/一关系/一别名）；before 用于应用前冲突判定';
 COMMENT ON COLUMN public.tree_change_items.before IS
@@ -532,6 +541,81 @@ CREATE TRIGGER relationships_force_owner
   FOR EACH ROW
   EXECUTE FUNCTION public.relationships_force_owner();
 
+-- ── 内容指纹（判定「版本是否真的变了」）─────────────────────
+-- 为什么需要：trees.updated_at 是时间戳，不含内容信息。push_tree 无论数据
+-- 是否变化都会推进它，于是「无人编辑但版本号前进」成为常态，变更包的
+-- based_on_updated_at 永远对不上当前值。指纹把判据从「时间」换成「内容」。
+--
+-- 算法：成员/关系按 id 升序、各取内容字段（不含 created_at / updated_at /
+-- user_id / tree_id），连同 title_aliases 组成一个对象后取 md5。
+-- jsonb 输出时 key 已排序，键顺序天然稳定；用内置 md5() 而非 pgcrypto
+-- 的 digest()，不依赖额外扩展。
+--
+-- 指纹只在服务端算：前端不参与计算，只比较两个字符串（基线值 vs 云端值），
+-- 避免 JS / plpgsql 两套实现必须逐字节一致的高风险要求。
+CREATE OR REPLACE FUNCTION public.compute_tree_content_hash(
+  p_members       jsonb,
+  p_relationships jsonb,
+  p_title_aliases jsonb
+)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public
+AS $$
+  SELECT md5(
+    jsonb_build_object(
+      'titleAliases', COALESCE(p_title_aliases, '{}'::jsonb),
+      'members', COALESCE(
+        (SELECT jsonb_agg(m ORDER BY (m->>'id')::bigint)
+           FROM jsonb_array_elements(COALESCE(p_members, '[]'::jsonb)) AS m),
+        '[]'::jsonb
+      ),
+      'relationships', COALESCE(
+        (SELECT jsonb_agg(r ORDER BY (r->>'id')::bigint)
+           FROM jsonb_array_elements(COALESCE(p_relationships, '[]'::jsonb)) AS r),
+        '[]'::jsonb
+      )
+    )::text
+  );
+$$;
+
+COMMENT ON FUNCTION public.compute_tree_content_hash(jsonb, jsonb, jsonb) IS
+  '族谱内容指纹；members/relationships 按 id 升序、仅取内容字段';
+
+-- 按库内实际行算指纹（push 之后调用，反映真实存储内容而非入参）
+CREATE OR REPLACE FUNCTION public.compute_tree_hash_from_db(p_tree_id text)
+RETURNS text
+LANGUAGE sql
+STABLE
+SET search_path = public
+AS $$
+  SELECT public.compute_tree_content_hash(
+    (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'id', m.id, 'name', m.name, 'gender', m.gender,
+        'birthDate', m.birth_date, 'deathDate', m.death_date,
+        'birthDateLunar', m.birth_date_lunar, 'deathDateLunar', m.death_date_lunar,
+        'isDeceased', m.is_deceased, 'avatar', m.avatar,
+        'phones', m.phones, 'notes', m.notes,
+        'isSpouseMember', m.is_spouse_member, 'attrs', m.attrs
+      ) ORDER BY m.id), '[]'::jsonb)
+      FROM public.members m WHERE m.tree_id = p_tree_id
+    ),
+    (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'id', r.id, 'memberId', r.member_id, 'relatedId', r.related_id,
+        'relationType', r.relation_type, 'attrs', r.attrs
+      ) ORDER BY r.id), '[]'::jsonb)
+      FROM public.relationships r WHERE r.tree_id = p_tree_id
+    ),
+    (SELECT t.title_aliases FROM public.trees t WHERE t.id = p_tree_id)
+  );
+$$;
+
+COMMENT ON FUNCTION public.compute_tree_hash_from_db(text) IS
+  '按库内实际行计算族谱内容指纹';
+
 -- ── push_tree：整棵族谱原子写入（正式树唯一写入口）──────────
 -- p_tree：{ id, name, title_aliases, date_calendar, marriage_policy }
 -- p_members / p_relationships：snake_case 行数组（不含 tree_id / user_id，由函数补齐）
@@ -656,7 +740,9 @@ COMMENT ON FUNCTION public.validate_tree_payload(jsonb, jsonb) IS
 REVOKE ALL ON FUNCTION public.validate_tree_payload(jsonb, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.validate_tree_payload(jsonb, jsonb) TO authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.push_tree(
+-- 原发布逻辑（鉴权 / 校验 / 写入 / 推进 updated_at）。
+-- 不直接对客户端暴露：外层 push_tree 负责指纹记账与幂等还原。
+CREATE OR REPLACE FUNCTION public.push_tree_raw(
   p_tree                jsonb,
   p_members             jsonb,
   p_relationships       jsonb,
@@ -822,6 +908,60 @@ BEGIN
 END;
 $$;
 
+-- raw 不对客户端开放：否则可直接绕过指纹记账与幂等还原
+REVOKE ALL ON FUNCTION public.push_tree_raw(jsonb, jsonb, jsonb, timestamptz)
+  FROM PUBLIC, anon, authenticated;
+
+-- ── push_tree：幂等包装（客户端唯一入口）─────────────────────
+-- 不重写上面 170 行主体（重写极易引入回归），只加一层记账与幂等还原：
+--   1. 调用 raw 完成鉴权、校验、写入、推进 updated_at
+--   2. 按库内实际行算指纹并落库到 trees.content_hash
+--   3. 若指纹与推送前完全一致 → 本次推送没改变任何数据，把 updated_at 还原
+--
+-- 返回类型仍是 timestamptz，前端 / Edge Function / e2e 的调用方式不变。
+CREATE OR REPLACE FUNCTION public.push_tree(
+  p_tree                jsonb,
+  p_members             jsonb,
+  p_relationships       jsonb,
+  p_expected_updated_at timestamptz DEFAULT NULL
+)
+RETURNS timestamptz
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_tree_id  text := p_tree->>'id';
+  v_old_ts   timestamptz;
+  v_old_hash text;
+  v_new_hash text;
+  v_ts       timestamptz;
+BEGIN
+  -- 推送前快照：旧版本号与旧指纹
+  SELECT updated_at, content_hash
+    INTO v_old_ts, v_old_hash
+    FROM public.trees
+   WHERE id = v_tree_id;
+
+  v_ts := public.push_tree_raw(p_tree, p_members, p_relationships, p_expected_updated_at);
+
+  v_new_hash := public.compute_tree_hash_from_db(v_tree_id);
+  UPDATE public.trees SET content_hash = v_new_hash WHERE id = v_tree_id;
+
+  -- 幂等还原的条件是「旧版本与旧指纹都已知」：
+  --   · 新树（v_old_ts IS NULL）没有旧版本可还原
+  --   · 迁移来的历史行 v_old_hash 为 NULL，按「有变化」处理，避免误判
+  IF v_old_ts IS NOT NULL
+     AND v_old_hash IS NOT NULL
+     AND v_new_hash IS NOT DISTINCT FROM v_old_hash THEN
+    UPDATE public.trees SET updated_at = v_old_ts WHERE id = v_tree_id;
+    v_ts := v_old_ts;
+  END IF;
+
+  RETURN v_ts;
+END;
+$$;
+
 REVOKE ALL ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz) TO authenticated;
 
@@ -840,7 +980,7 @@ REVOKE ALL ON public.tree_invites FROM anon;
 
 -- SELECT：只暴露不含分享密钥的公开列
 REVOKE SELECT ON public.trees FROM authenticated;
-GRANT  SELECT (id, user_id, name, title_aliases, date_calendar, marriage_policy, created_at, updated_at)
+GRANT  SELECT (id, user_id, name, title_aliases, date_calendar, marriage_policy, created_at, updated_at, content_hash)
   ON public.trees TO authenticated;
 
 -- UPDATE：只允许可编辑的内容列；updated_at / share_* / user_id / created_at 收回

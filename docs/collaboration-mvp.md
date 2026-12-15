@@ -378,7 +378,6 @@ editor 原先仍可直写 `trees.title_aliases`：`trees_update` 用 `can_edit_t
 | 修改 | 墨青（主色） | 条目色条、`→` 前后值 |
 | 删除 | 红 | 条目色条、`−` 前缀、删除专属危险按钮 |
 | 冲突 / 需处理 | 橙 | 条目色条、「需处理」徽标、顶部警示条 |
-| 过期 / 陈旧 | 灰 | 包状态、「基于旧版本」标签 |
 | 待审 | 主色实心 | 徽标数字、`待审合` 按钮 |
 | 已接受 / 已拒绝 | 绿 / 灰 | 状态胶囊，不再使用强调色 |
 
@@ -394,9 +393,14 @@ editor 原先仍可直写 `trees.title_aliases`：`trees_update` 用 `can_edit_t
 | 有未交改动 | 主色点 `N 处待提交` | `提交变更` |
 | 云端已更新 | 橙点 `云端已更新，需先合并` | `先合并`（主按钮，`提交` 置灰） |
 | 有被拒条目 | 灰点 `有 N 条被拒绝` | `查看` |
+| 已提交、等审合 | 主色点 `N 条待审合` | `查看`（我的提交） |
 
 - `提交变更` 与 `先合并` **互斥显示**，避免用户选错。
 - 云端落后时**提交按钮置灰**并带一行原因，不隐藏。
+- **「已提交、等审合」不能被显示成「与云端一致」**：提交成功后本机 diff 会清零
+  （基线已推进），但改动并未生效。两者语义完全不同，后者会让用户以为已经改好了。
+  计数取 `tree_change_items` 的 `pending + conflict`，已撤回的包不计入。
+- 优先级：被拒（需你处理）> 落后（需先合并）> 未交改动 > 等审合 > 一致。
 
 **提交确认弹框（不省步骤）**
 
@@ -493,7 +497,6 @@ editor 看不到别人的包，因此不显示作者组头。只读面板底部�
 | 接受后未发布 | 已写入本机，尚未发布 |
 | 发布成功 | 已发布到云端 |
 | 冲突条目 | 正式版已改动 |
-| 陈旧包 | 基于旧版本，建议让对方重提 |
 | 指定拒绝理由（可选） | 拒绝原因（对方可见） |
 
 ---
@@ -575,6 +578,60 @@ editor 看不到别人的包，因此不显示作者组头。只读面板底部�
 2. editor 提交 → owner 面板出现分组与条目；接受 → 本机变 → `立即发布` → 条目转 `accepted`
 3. editor 打开「我的提交」能看到自己的包与其状态（含拒绝原因）
 4. owner 在另一台设备改动后，editor 状态条转 `云端已更新，需先合并`，`提交` 置灰
+
+### 11.2 已修复：接受邀请后整棵树被判成「待提交」
+
+**现象**：editor 接受邀请进入 `/app`，立刻显示 `27 处待提交`，未做任何编辑。
+
+**定位**：实测该树 `14` 个成员 + `13` 条关系 = `27`，与数字完全一致 —— 整棵树都被当成了新增。
+说明基线（diff 参照物）被固化成了一张**空图**。
+
+**根因**（时序）：
+
+1. `treeStore` 不持久化，页面加载后 `members = []`，要等 `loadTree()` 才装载；
+2. `ChangeStatusBar` 的 `immediate` watcher 在**子组件 setup 阶段**就执行 `refreshAll()`；
+3. 此时父组件 `Home.onMounted` 里的 `treeStore.loadTree()` 还没跑；
+4. `ensureBase()` 拿空的 `treeStore.members` 建立基线并**写入 localStorage**；
+5. 随后装载出 14 + 13 条，diff 相对空基线计算 → 27 条全新增。
+
+**修复**（三处，缺一不可）：
+
+| 位置 | 改动 |
+|---|---|
+| `useChangeSubmit.ensureBase` | 硬前提：`treeStore.loadedTreeId === 当前树` 才允许建基线，否则返回 `null` |
+| `useChangeSubmit.syncToCurrentTree` | 切换族谱后重载基线。常驻组件只在 setup 读一次会一直停在最初那棵树，把 A 树的基线拿去 diff B 树 |
+| `changeBase.BASE_VERSION` | 基线加版本号；无版本号的旧基线读取时作废，让已污染的空图一次性失效 |
+
+**配套**：`ChangeStatusBar` 的 watcher 增加 `treeStore.loadedTreeId` 观察源 ——
+装载完成后必须再刷新一次来建基线，否则被门禁挡住后再无机会建立，用户真实编辑会被算成 0 改动、永远提交不了。
+
+**回归**：`tests/composables/useChangeSubmit.test.js` 两条（未装载不得建基线、切树基线要跟着换）
++ `tests/services/changeBase.test.js` 一条（旧版本基线作废）。已实测：撤掉门禁即失败。
+
+### 11.3 已修复：editor 提交后状态条误显示「与云端一致」
+
+**现象**：editor 提交变更包后，顶部状态条显示 `与云端一致`，像是改动已经生效。
+
+**根因**：`submit()` 成功后基线推进到提交后的整树，`pendingCount` 归零；
+`useChangeSubmit.status` 的兜底分支返回 `SYNCED`，于是文案落到「与云端一致」。
+但改动其实还躺在 owner 那里等审合，**diff 清空 ≠ 已生效**。
+
+文档 §9.3 原本就写了「顶部状态条同时切为 `N 条待审合`」，只是代码从未实现。
+
+**修复**：
+
+| 位置 | 改动 |
+|---|---|
+| `CHANGE_STATUS` | 新增 `SUBMITTED`（已提交、等审合），排在 `SYNCED` 之前 |
+| `refresh()` | 由 editor 的 `submissions` 汇总 `pending + conflict` 为 `awaitingCount`，`withdrawn` 不计 |
+| `submit()` | 成功后立即累加 `awaitingCount`，状态条不必等下一次 refresh 才改口 |
+| `ChangeStatusBar` | `N 条待审合` + 主色点 + `查看`（打开「我的提交」），与灰点「与云端一致」明确区分 |
+
+**优先级**：被拒 > 落后 > 未交改动 > 等审合 > 一致。
+
+**回归**：`tests/composables/useChangeSubmit.test.js` 三条 ——
+提交后应为 `submitted`（非 `synced`）、`refresh` 汇总口径（含 `withdrawn` 排除）、
+包被审完后回到 `synced`。
 
 ---
 

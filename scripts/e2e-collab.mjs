@@ -182,6 +182,15 @@ function memberRow(m) {
   }
 }
 
+/** 读云端当前内容指纹（陈旧判定用，替代时间戳） */
+async function contentHash(session, treeId) {
+  const res = await fetch(`${SUPA}/rest/v1/trees?select=content_hash&id=eq.${encodeURIComponent(treeId)}`, {
+    headers: { apikey: KEY, Authorization: `Bearer ${session.token}` },
+  })
+  const rows = await res.json()
+  return Array.isArray(rows) ? (rows[0]?.content_hash ?? null) : null
+}
+
 async function main() {
   console.log(`\n目标项目：${SUPA}`)
   console.log(`测试树 id：${TREE_ID}\n`)
@@ -205,6 +214,20 @@ async function main() {
   check('push_tree 成功', push1.status === 200, `status=${push1.status}`)
   const ts1 = push1.data
   check('返回新时间戳', typeof ts1 === 'string', ts1)
+  const hash1 = await contentHash(owner, TREE_ID)
+  check('push 后云端有内容指纹', typeof hash1 === 'string' && hash1.length === 32, String(hash1))
+
+  // 幂等：内容不变再 push 一次，版本号不得前进（旧模型会在这里白推一次）
+  const pushAgain = await rpc(owner, 'push_tree', {
+    p_tree: treePayload(),
+    p_members: [memberRow(MEMBER_A)],
+    p_relationships: [],
+    p_expected_updated_at: null,
+  })
+  check('重复 push 同一内容成功', pushAgain.status === 200, `status=${pushAgain.status}`)
+  check('内容未变 → 版本号不前进（幂等）', pushAgain.data === ts1, `${pushAgain.data} vs ${ts1}`)
+  const hashAgain = await contentHash(owner, TREE_ID)
+  check('内容未变 → 指纹不变', hashAgain === hash1, `${hashAgain} vs ${hash1}`)
 
   // ── 2. editor 无权写正式树 ──
   console.log('\n2. editor 直接写正式树必须被拒')
@@ -267,6 +290,7 @@ async function main() {
     action: 'submit',
     treeId: TREE_ID,
     basedOnUpdatedAt: ts1,
+    basedOnHash: hash1,
     items: [{
       kind: 'member_add',
       targetMemberId: 2,
@@ -299,6 +323,16 @@ async function main() {
   const editorList = await edge(editor, 'tree-changes', { action: 'list', treeId: TREE_ID })
   check('editor list 成功', editorList.status === 200, `status=${editorList.status}`)
   check('editor 响应含 submissions', Array.isArray(editorList.data?.submissions), `keys=${Object.keys(editorList.data ?? {}).join(',')}`)
+  check(
+    'editor 响应携带云端内容指纹',
+    typeof editorList.data?.contentHash === 'string' && editorList.data.contentHash.length === 32,
+    String(editorList.data?.contentHash),
+  )
+  check(
+    '提交的包记录了 basedOnHash',
+    editorList.data?.submissions?.[0]?.basedOnHash === hash1,
+    `${editorList.data?.submissions?.[0]?.basedOnHash} vs ${hash1}`,
+  )
   check(
     'editor 响应不含 groups',
     editorList.data?.groups === undefined,

@@ -11,7 +11,7 @@
  * 关键：时间戳一律字符串比较。`trees.updated_at` 是微秒精度，
  * 只要经过一次 new Date() 就永久 BASE_STALE。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { clearSubmittedBase, getSubmittedBase, saveSubmittedBase } from '../services/changeBase'
 import { diffGraphs } from '../services/changeDiff'
 import {
@@ -21,26 +21,35 @@ import {
   submitChanges,
   withdrawChange,
 } from '../services/changeSubmit'
-import { getCloudUpdatedAt, getLocalCloudTs } from '../services/syncService'
+import { getCloudUpdatedAt, getLocalCloudHash, getLocalCloudTs, setLocalCloudHash } from '../services/syncService'
 import { useTreeStore } from '../stores/treeStore'
 
-/** 编辑页顶部状态条的四种形态 */
+/** 编辑页顶部状态条的形态 */
 export const CHANGE_STATUS = Object.freeze({
-  SYNCED:    'synced',    // 与云端一致
+  SYNCED:    'synced',    // 与云端一致（无未交改动，也没有在等审合的包）
   DIRTY:     'dirty',     // 有未交改动
   STALE:     'stale',     // 云端已更新，需先合并
   REJECTED:  'rejected',  // 有被拒绝的条目
+  SUBMITTED: 'submitted', // 已提交，等维护人审合
 })
 
 export function useChangeSubmit(treeId) {
   const treeStore = useTreeStore()
 
-  const base          = ref(getSubmittedBase(treeId.value ?? treeId))
-  const cloudUpdatedAt = ref(getLocalCloudTs(treeId.value ?? treeId))
-  const loading       = ref(false)
-  const submitting    = ref(false)
-  const rejectedCount = ref(0)
-  const lastError     = ref(null)
+  const base           = ref(null)
+  const cloudUpdatedAt = ref(null)
+  /** 云端当前内容指纹；陈旧判定用它与基线里的 cloudHash 比较 */
+  const cloudHash      = ref(null)
+  const loading        = ref(false)
+  const submitting     = ref(false)
+  const rejectedCount  = ref(0)
+  /**
+   * 已提交、仍在等维护人审合的条目数。
+   * 提交后本机 diff 会清零（基线已推进），但对用户来说改动并没有生效，
+   * 这里若显示「与云端一致」是误导 —— 必须能看出「还在等审合」。
+   */
+  const awaitingCount  = ref(0)
+  const lastError      = ref(null)
 
   function currentTreeId() {
     const raw = treeId
@@ -48,6 +57,28 @@ export function useChangeSubmit(treeId) {
     if (raw && typeof raw === 'object' && 'value' in raw) return raw.value
     return raw
   }
+
+  /**
+   * 把 ref 对齐到「当前这棵树」。
+   * 切换族谱后必须重算：否则 A 树的基线会被拿去 diff B 树，
+   * B 树整棵都会被判成新增/删除。ChangeStatusBar 是常驻组件，
+   * 只在 setup 时读一次会一直停在最初那棵树上。
+   */
+  function syncToCurrentTree() {
+    const id = currentTreeId()
+    if (!id) {
+      base.value = null
+      cloudUpdatedAt.value = null
+      cloudHash.value = null
+      rejectedCount.value = 0
+      return
+    }
+    base.value = getSubmittedBase(id)
+    cloudUpdatedAt.value = getLocalCloudTs(id)
+    cloudHash.value = getLocalCloudHash(id)
+  }
+
+  syncToCurrentTree()
 
   /** 当前本机工作副本（不含时间戳，diff 不比较它们） */
   function workingGraph() {
@@ -61,16 +92,24 @@ export function useChangeSubmit(treeId) {
   /**
    * 没有基线时用「当前本机树 + 当前云端时间戳」初始化。
    * 语义上等价于「刚拉取完，还没改」，保证第一次编辑能算出一份完整 diff。
+   *
+   * ⚠ 硬前提：treeStore 内存里必须已经是这棵树的数据。
+   * treeStore 不持久化，页面刷新后 members 先是 []，要等 loadTree() 才装载。
+   * 若在装载前建基线，基线会固化成空图，随后装载出的整棵树全被判成「新增」
+   * ——表现为「刚接受邀请就 27 处待提交」（27 = 14 人 + 13 条关系，已实测复现）。
    */
   function ensureBase() {
     const id = currentTreeId()
     if (!id) return null
     if (base.value) return base.value
+    // 内存里还不是这棵树 → 拒绝建基线，等 loadTree 之后再说
+    if (treeStore.loadedTreeId !== id) return null
     const cloudTs = getLocalCloudTs(id)
     if (!cloudTs) return null
     const graph = workingGraph()
     const snapshot = {
       cloudUpdatedAt: cloudTs,
+      cloudHash:      getLocalCloudHash(id),
       members:        JSON.parse(JSON.stringify(graph.members)),
       relationships:  JSON.parse(JSON.stringify(graph.relationships)),
       titleAliases:   { ...graph.titleAliases },
@@ -88,9 +127,18 @@ export function useChangeSubmit(treeId) {
 
   const pendingCount = computed(() => pendingItems.value.length)
 
-  /** 基线落后于云端正式版：必须合并后才能提交 */
+  /**
+   * 基线落后于云端正式版：必须合并后才能提交。
+   *
+   * 判据是内容指纹，不是时间戳。时间戳曾被「无变化的推送」推进
+   * （loadTree 触发的自动 push），导致一切包都显得陈旧。
+   * 任一侧缺指纹时回退到时间戳，兼容迁移前的历史数据。
+   */
   const isStale = computed(() => {
     if (!base.value) return false
+    if (base.value.cloudHash && cloudHash.value) {
+      return base.value.cloudHash !== cloudHash.value
+    }
     if (!cloudUpdatedAt.value) return false
     return base.value.cloudUpdatedAt !== cloudUpdatedAt.value
   })
@@ -99,6 +147,8 @@ export function useChangeSubmit(treeId) {
     if (rejectedCount.value > 0) return CHANGE_STATUS.REJECTED
     if (isStale.value) return CHANGE_STATUS.STALE
     if (pendingCount.value > 0) return CHANGE_STATUS.DIRTY
+    // 无未交改动但还有包在等审合：改动尚未生效，不能说「与云端一致」
+    if (awaitingCount.value > 0) return CHANGE_STATUS.SUBMITTED
     return CHANGE_STATUS.SYNCED
   })
 
@@ -115,19 +165,42 @@ export function useChangeSubmit(treeId) {
     return ''
   })
 
-  /** 刷新云端版本与「被拒绝」数量 */
+  /**
+   * 已提交、尚未被审合的条目数（跨包累加）。
+   * tree_change_items 的 pending / conflict 都还没生效，都要算。
+   */
+  function countAwaiting(submissions) {
+    let sum = 0
+    for (const sub of submissions ?? []) {
+      if (sub?.status === 'withdrawn') continue
+      sum += (sub?.counts?.pending ?? 0) + (sub?.counts?.conflict ?? 0)
+    }
+    return sum
+  }
+
+  /** 刷新云端版本、在等审合的条数与「被拒绝」数量 */
   async function refresh() {
     const id = currentTreeId()
     if (!id) return
     loading.value = true
     lastError.value = null
     try {
+      // 切树后必须先对齐基线，否则会拿上一棵树的基线算这棵树的 diff
+      syncToCurrentTree()
       ensureBase()
       cloudUpdatedAt.value = await getCloudUpdatedAt(id)
 
       const data = await listChanges({ treeId: id, limit: 50 })
-      const submissions = data?.submissions ?? []
+      // 云端当前内容指纹：陈旧判定以此为准（tree-changes 两种形状都带）
+      if (typeof data?.contentHash === 'string' && data.contentHash) {
+        cloudHash.value = data.contentHash
+        setLocalCloudHash(id, data.contentHash)
+      }
+      // 按角色两种形状：editor 拿到自己的 submissions，owner 拿到按人分组的 groups。
+      // 这一段只服务 editor 的状态条，owner 侧由 useChangeReview 负责。
+      const submissions = Array.isArray(data?.submissions) ? data.submissions : []
       rejectedCount.value = submissions.filter(s => s.status === 'rejected').length
+      awaitingCount.value = countAwaiting(submissions)
     } catch (e) {
       lastError.value = e
     } finally {
@@ -156,10 +229,13 @@ export function useChangeSubmit(treeId) {
 
     submitting.value = true
     lastError.value = null
+    // 提交条数必须在推进基线之前取：基线一推进，pendingItems 立刻重算成 0
+    const submittedCount = pendingItems.value.length
     try {
       const result = await submitChanges({
         treeId:          id,
         basedOnUpdatedAt: snapshot.cloudUpdatedAt,
+        basedOnHash:     snapshot.cloudHash ?? cloudHash.value ?? null,
         items:           pendingItems.value,
       })
 
@@ -167,12 +243,16 @@ export function useChangeSubmit(treeId) {
       const graph = workingGraph()
       const nextBase = {
         cloudUpdatedAt: snapshot.cloudUpdatedAt,
+        // 提交不会改变云端内容，指纹沿用基线的那份
+        cloudHash:      snapshot.cloudHash ?? cloudHash.value ?? null,
         members:        JSON.parse(JSON.stringify(graph.members)),
         relationships:  JSON.parse(JSON.stringify(graph.relationships)),
         titleAliases:   { ...graph.titleAliases },
       }
       saveSubmittedBase(id, nextBase)
       base.value = nextBase
+      // 立刻把刚提交的条目算进「等审合」，状态条不必等下一次 refresh 才改口
+      awaitingCount.value += submittedCount
       return result
     } catch (e) {
       lastError.value = e
@@ -190,11 +270,12 @@ export function useChangeSubmit(treeId) {
   }
 
   /** 拉取正式版成功后调用：基线整体替换为云端快照 */
-  function adoptCloudAsBase(cloudGraph, cloudTs) {
+  function adoptCloudAsBase(cloudGraph, cloudTs, cloudContentHash = null) {
     const id = currentTreeId()
     if (!id) return
     const snapshot = {
       cloudUpdatedAt: cloudTs,
+      cloudHash:      cloudContentHash ?? null,
       members:        JSON.parse(JSON.stringify(cloudGraph?.members ?? [])),
       relationships:  JSON.parse(JSON.stringify(cloudGraph?.relationships ?? [])),
       titleAliases:   { ...(cloudGraph?.titleAliases ?? {}) },
@@ -202,6 +283,10 @@ export function useChangeSubmit(treeId) {
     saveSubmittedBase(id, snapshot)
     base.value = snapshot
     cloudUpdatedAt.value = cloudTs
+    if (cloudContentHash) {
+      cloudHash.value = cloudContentHash
+      setLocalCloudHash(id, cloudContentHash)
+    }
   }
 
   /** 清掉本地基线（离开协作 / 被移除时） */
@@ -215,6 +300,7 @@ export function useChangeSubmit(treeId) {
   return {
     base,
     cloudUpdatedAt,
+    cloudHash,
     pendingItems,
     pendingCount,
     isStale,
@@ -224,6 +310,7 @@ export function useChangeSubmit(treeId) {
     loading,
     submitting,
     rejectedCount,
+    awaitingCount,
     lastError,
     refresh,
     submit,
@@ -231,6 +318,7 @@ export function useChangeSubmit(treeId) {
     adoptCloudAsBase,
     resetBase,
     ensureBase,
+    syncToCurrentTree,
     getChange,
   }
 }

@@ -270,4 +270,55 @@ describe('detectConflicts · 勾选前的预判', () => {
       ),
     ).toEqual([{ itemId: 'i1', reason: '关系指向的成员不在正式树中' }])
   })
+
+  /**
+   * 回归：alias_update 此前完全没有冲突检测。
+   * applyItems 是无条件覆盖的，owner 刚改过的称谓会被静默冲掉。
+   */
+  it('称谓已被改过 → 提示正式版已改动', () => {
+    expect(
+      detectConflicts(
+        [{ id: 'i1', kind: 'alias_update', before: { code: 'a', value: '甲' }, after: { code: 'a', value: '乙' } }],
+        graph([], [], { a: '别的称谓' }),
+      ),
+    ).toEqual([{ itemId: 'i1', reason: '正式版已改动' }])
+  })
+
+  it('称谓与 before 一致 → 无冲突', () => {
+    expect(
+      detectConflicts(
+        [{ id: 'i1', kind: 'alias_update', before: { code: 'a', value: '甲' }, after: { code: 'a', value: '乙' } }],
+        graph([], [], { a: '甲' }),
+      ),
+    ).toEqual([])
+  })
+
+  it('称谓当前值已等于 after → 已应用，不算冲突', () => {
+    expect(
+      detectConflicts(
+        [{ id: 'i1', kind: 'alias_update', before: { code: 'a', value: '甲' }, after: { code: 'a', value: '乙' } }],
+        graph([], [], { a: '乙' }),
+      ),
+    ).toEqual([])
+  })
+})
+
+describe('applyItems · alias_update 冲突', () => {
+  it('正式版称谓已被改过 → 归入 conflicts，不覆盖', () => {
+    const source = graph([], [], { a: '别人改的' })
+    const next = applyItems(source, [
+      { id: 'i1', kind: 'alias_update', before: { code: 'a', value: '甲' }, after: { code: 'a', value: '乙' } },
+    ])
+    expect(next.conflicts).toHaveLength(1)
+    expect(next.applied).toHaveLength(0)
+    expect(next.graph.titleAliases.a).toBe('别人改的')
+  })
+
+  it('称谓与 before 一致 → 正常写入', () => {
+    const next = applyItems(graph([], [], { a: '甲' }), [
+      { id: 'i1', kind: 'alias_update', before: { code: 'a', value: '甲' }, after: { code: 'a', value: '乙' } },
+    ])
+    expect(next.applied).toHaveLength(1)
+    expect(next.graph.titleAliases.a).toBe('乙')
+  })
 })

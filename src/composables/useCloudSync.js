@@ -792,6 +792,15 @@ export function useCloudSync({ onTreeChanged } = {}) {
       const treeId = treeListStore.activeTreeId
       if (!treeId) return
 
+      // 程序性装载（loadTree）不是用户编辑：只落本地盘，绝不推云端。
+      // 否则每次刷新/切树都会 push_tree 一次，云端版本号在无人改动时自己前进。
+      const isLoad = treeStore.consumeProgrammaticLoad()
+      if (isLoad) {
+        baseline = cloneGraphState()
+        saveLocalNow(treeId)
+        return
+      }
+
       const desc = treeStore.consumeActionDesc()
       // 有操作描述时，立刻把「变更前」基线入栈；暂停记史（恢复/试跑）时只丢弃描述
       if (desc && !isHistoryPaused()) {
