@@ -7,19 +7,13 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
  *
  *   1. 任一步上传失败 → 本地一律不清理（断网退出不丢数据）
  *   2. 协作树 / 草稿 → 不参与退出上传
- *   3. 全成功才清「我的族谱」（含空树）；草稿始终保留
+ *   3. 全成功才清「我的族谱」（含空谱也上传）；草稿始终保留
  */
 
 const pushTree = vi.fn()
 const setLocalCloudTs = vi.fn()
 const getLocalCloudTs = vi.fn(() => null)
 const getCloudCounts = vi.fn(() => Promise.resolve({ members: 0, relationships: 0 }))
-const localDataSummary = vi.fn((treeId) => {
-  const raw = localStorage.getItem(`zu_pu_tree_${treeId}`)
-  if (!raw) return { members: 0, relationships: 0 }
-  const fd = JSON.parse(raw)
-  return { members: fd.members?.length ?? 0, relationships: fd.relationships?.length ?? 0 }
-})
 
 class SyncConflictError extends Error {}
 
@@ -30,7 +24,6 @@ vi.mock('../../src/services/syncService.js', () => ({
   getCloudCounts,
   SyncConflictError,
 }))
-vi.mock('../../src/services/historyService.js', () => ({ localDataSummary }))
 vi.mock('../../src/services/syncGuard.js', () => ({
   SHRINK_MIN_LOST: 5,
   SHRINK_RATIO: 0.3,
@@ -48,22 +41,19 @@ vi.mock('element-plus', () => ({
 
 /**
  * 复刻 SignOutConfirmDialog.flushOwnTrees 的判定：
- * 全成功才清本地；任一步失败则 cleared 为空。
+ * 全成功才清本地；任一步失败则 cleared 为空；空谱也走上传。
  */
 function flushOwnTrees(trees, { myUserId, pushImpl, shrinkBlockIds = [] }) {
-  pushImpl ??= () => Promise.resolve({ updatedAt: '2026-01-01T00:00:00.000Z' })
+  pushImpl ??= (id) => {
+    pushTree(id)
+    return Promise.resolve({ updatedAt: '2026-01-01T00:00:00.000Z' })
+  }
   const own = trees.filter((t) => (t.myRole || 'owner') === 'owner' && t.ownerUserId === myUserId)
 
   return (async () => {
     const toUpload = []
-    const emptyIds = []
 
     for (const t of own) {
-      const summary = localDataSummary(t.id)
-      if (summary.members === 0 && summary.relationships === 0) {
-        emptyIds.push(t.id)
-        continue
-      }
       if (shrinkBlockIds.includes(t.id)) {
         return { ok: false, reason: 'shrink', cleared: [], keptLocal: own.map((x) => x.id) }
       }
@@ -81,7 +71,7 @@ function flushOwnTrees(trees, { myUserId, pushImpl, shrinkBlockIds = [] }) {
     return {
       ok: true,
       reason: null,
-      cleared: [...emptyIds, ...toUpload.map((t) => t.id)],
+      cleared: toUpload.map((t) => t.id),
       keptLocal: [],
     }
   })()
@@ -172,7 +162,7 @@ describe('退出登录 · 数据安全契约', () => {
     expect(pushTree).not.toHaveBeenCalled()
   })
 
-  it('空树在全成功时清除，不做无意义的上传', async () => {
+  it('空谱也上传，成功后才从本机清除', async () => {
     localStorage.setItem('zu_pu_tree_t1', JSON.stringify({ members: [], relationships: [] }))
     const result = await flushOwnTrees([{ id: 't1', name: '空谱', myRole: 'owner', ownerUserId: ME }], {
       myUserId: ME,
@@ -180,7 +170,7 @@ describe('退出登录 · 数据安全契约', () => {
 
     expect(result.ok).toBe(true)
     expect(result.cleared).toEqual(['t1'])
-    expect(pushTree).not.toHaveBeenCalled()
+    expect(pushTree).toHaveBeenCalledWith('t1')
   })
 
   it('收缩拦截时本地一律不清理', async () => {

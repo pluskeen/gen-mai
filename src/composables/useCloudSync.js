@@ -485,9 +485,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
           if (owner && owner !== myId) {
             foreign.push(t)
           } else if (owner === myId) {
-            const summary = localDataSummary(t.id)
-            // 空族谱没有上传价值，静默留在本地即可
-            if (summary.members > 0 || summary.relationships > 0) toRestore.push({ tree: t, summary })
+            // 含空谱：与退出上传一致，保证本机与云端列表对齐
+            toRestore.push({ tree: t, summary: localDataSummary(t.id) })
           } else {
             drafts.push({ tree: t, summary: localDataSummary(t.id) })
           }

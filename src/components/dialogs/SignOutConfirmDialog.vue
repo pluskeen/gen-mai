@@ -46,7 +46,6 @@ import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
 import { getLocalCloudTs, getCloudCounts, pushTree, setLocalCloudTs, SyncConflictError } from '../../services/syncService'
 import { evaluateShrink, SHRINK_MIN_LOST, SHRINK_RATIO } from '../../services/syncGuard'
-import { localDataSummary } from '../../services/historyService'
 
 const props = defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])
@@ -62,12 +61,12 @@ const failKind = ref('upload')
 
 const failHint = computed(() => {
   if (failKind.value === 'shrink') {
-    return '本地数据看起来不完整，已中止上传以免覆盖云端。可先导出备份，或强制退出（将清除本机「我的族谱」和协作族谱）。'
+    return '本地数据看起来不完整，已中止上传以免覆盖云端。可先导出备份，或强制退出，将清除本机数据。'
   }
   if (failKind.value === 'retry') {
     return '同步仍未成功，本地数据未清理。可再次重试，或强制退出。'
   }
-  return '同步未成功，本地数据未清理。可重试，或强制退出（将清除本机「我的族谱」和协作族谱）。'
+  return '同步未成功，本地数据未清理。可重试，或强制退出，将清除本机数据。'
 })
 
 /** 待上传（归属本账号的 owner 树）数量 */
@@ -144,27 +143,20 @@ function clearOwnTrees() {
 }
 
 /**
- * 退出前把「我的族谱」推上云端。
+ * 退出前把「我的族谱」推上云端（含空谱，与日常同步一致）。
  *
- * 全成功才清本地；任一步失败则本地一律不动（含空树）。
- * 收缩拦截视为失败，避免用残缺数据覆盖云端。
+ * 全成功才清本地；任一步失败则本地一律不动。
+ * 收缩拦截视为失败，避免用残缺/空数据覆盖云端。
  *
  * @returns {{ ok: true, uploaded: number } | { ok: false, reason: 'upload' | 'shrink' }}
  */
 async function flushOwnTrees() {
   const own = listOwnTrees()
   const toUpload = []
-  const emptyIds = []
 
   for (const t of own) {
     const isActive = t.id === treeListStore.activeTreeId
     if (isActive) treeStore.saveTree(t.id)
-
-    const summary = localDataSummary(t.id)
-    if (summary.members === 0 && summary.relationships === 0) {
-      emptyIds.push(t.id)
-      continue
-    }
 
     const raw = localStorage.getItem(`zu_pu_tree_${t.id}`)
     const fd = raw ? JSON.parse(raw) : { members: [], relationships: [], titleAliases: {} }
@@ -214,9 +206,9 @@ async function flushOwnTrees() {
     }
   }
 
-  // 全成功：清我的族谱（含空树）+ 协作树；草稿保留
-  for (const id of [...emptyIds, ...toUpload.map(({ tree }) => tree.id)]) {
-    treeListStore.deleteTree(id)
+  // 全成功：清我的族谱 + 协作树；草稿保留
+  for (const { tree } of toUpload) {
+    treeListStore.deleteTree(tree.id)
   }
   clearCollaboratorTrees()
   if (!treeListStore.activeTreeId) clearCanvas()
@@ -274,7 +266,7 @@ async function retrySync() {
 async function forceSignOut() {
   try {
     await ElMessageBox.confirm(
-      '确定强制退出？本机的「我的族谱」和协作族谱将被清除，且不会上传到云端。如需保留，请先导出备份后再强制退出。',
+      '确定强制退出？本机数据将被清除，且不会尝试上传到云端。如需保留，请先导出备份后再强制退出。',
       '强制退出',
       {
         confirmButtonText: '强制退出',
