@@ -8,6 +8,7 @@
 -- 不含：members.bio / birth_year / death_year（已废弃，统一用 notes + birth_date/death_date）
 --
 -- 含协作：tree_collaborators / tree_invites、can_*、归属触发器、协作版 push_tree
+-- 协作者不可改 trees.name / date_calendar / marriage_policy（触发器 + push_tree 双保险）
 -- 协作写路径另需部署 Edge Function invite-tree
 -- ============================================================
 
@@ -406,8 +407,9 @@ BEGIN
   ELSIF TG_OP = 'UPDATE' THEN
     NEW.user_id := OLD.user_id;
     IF auth.uid() IS NOT NULL AND auth.uid() IS DISTINCT FROM OLD.user_id THEN
-      -- 非 owner：婚姻 / 日期一律保留（分享配置已拆到 tree_share_settings，
+      -- 非 owner：名称 / 婚姻 / 日期一律保留（分享配置已拆到 tree_share_settings，
       -- 由 SECURITY DEFINER RPC 独占写入，此处不再涉及 share_* 列）
+      NEW.name                   := OLD.name;
       NEW.marriage_policy        := OLD.marriage_policy;
       NEW.date_calendar          := OLD.date_calendar;
     END IF;
@@ -617,6 +619,7 @@ DECLARE
   v_title_aliases    jsonb;
   v_date_calendar    text;
   v_marriage_policy  text;
+  v_old_name         text;
   v_old_date         text;
   v_old_marriage     text;
   v_problems         jsonb;
@@ -638,8 +641,8 @@ BEGIN
             HINT    = '前端应先修正校验问题再同步';
   END IF;
 
-  SELECT user_id, date_calendar, marriage_policy
-    INTO v_owner, v_old_date, v_old_marriage
+  SELECT user_id, name, date_calendar, marriage_policy
+    INTO v_owner, v_old_name, v_old_date, v_old_marriage
   FROM public.trees
   WHERE id = v_tree_id;
 
@@ -657,16 +660,18 @@ BEGIN
     END IF;
   END IF;
 
-  v_name := NULLIF(btrim(COALESCE(p_tree->>'name', '')), '');
-  IF v_name IS NULL THEN
-    RAISE EXCEPTION 'tree name is required' USING ERRCODE = '22023';
-  END IF;
   v_title_aliases := COALESCE(p_tree->'title_aliases', '{}'::jsonb);
 
   IF v_is_owner THEN
+    v_name := NULLIF(btrim(COALESCE(p_tree->>'name', '')), '');
+    IF v_name IS NULL THEN
+      RAISE EXCEPTION 'tree name is required' USING ERRCODE = '22023';
+    END IF;
     v_date_calendar := COALESCE(p_tree->>'date_calendar', COALESCE(v_old_date, 'solar'));
     v_marriage_policy := COALESCE(p_tree->>'marriage_policy', COALESCE(v_old_marriage, 'plural'));
   ELSE
+    -- 协作者不可改族谱名称 / 日期偏好 / 婚姻制度
+    v_name := v_old_name;
     v_date_calendar := COALESCE(v_old_date, 'solar');
     v_marriage_policy := COALESCE(v_old_marriage, 'plural');
   END IF;

@@ -48,7 +48,7 @@ export function createInvite(treeId) {
   return invokeInvite({ action: 'create', treeId })
 }
 
-/** @param {string} token */
+/** 预览邀请：树名 + 邀请人展示名等（可匿名） @param {string} token */
 export function previewInvite(token) {
   return invokeInvite({ action: 'preview', token })
 }
@@ -71,6 +71,11 @@ export function removeCollaborator(treeId, userId) {
 /** @param {string} treeId */
 export function leaveCollaborator(treeId) {
   return invokeInvite({ action: 'leave', treeId })
+}
+
+/** 查族谱创建者展示名（离开确认文案） @param {string} treeId @returns {Promise<{ ownerName: string, treeName: string }>} */
+export function getTreeOwner(treeId) {
+  return invokeInvite({ action: 'getTreeOwner', treeId })
 }
 
 /** @param {string} treeId */

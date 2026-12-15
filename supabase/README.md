@@ -20,7 +20,7 @@ migrations/20261204000001_init_schema.sql
 
 主要 RPC / 辅助函数：
 
-- `push_tree(...)`：整树原子推送 + 乐观锁（`GM409`）；**写入前调用 `validate_tree_payload`**，非法数据以 `22023` + 结构化 DETAIL 拒绝；行归属一律写树 owner；非 owner 不可 `expected=null` 强推，且不可改婚姻/日期
+- `push_tree(...)`：整树原子推送 + 乐观锁（`GM409`）；**写入前调用 `validate_tree_payload`**，非法数据以 `22023` + 结构化 DETAIL 拒绝；行归属一律写树 owner；非 owner 不可 `expected=null` 强推，且不可改名称 / 婚姻 / 日期
 - `validate_tree_payload(members, relationships)`：结构不变量校验，返回问题数组（`GT001` 引用缺失 / `GT002` 重复成员 id / `GT003` 重复关系 / `GT004` 自环）
 - `set_tree_share` / `get_tree_share` / `revoke_tree_share`：分享配置读写（仅 owner，`SECURITY DEFINER`）
 - `can_read_tree` / `can_edit_tree` / `is_tree_owner` / `tree_my_role`：协作权限（`SECURITY DEFINER`）
@@ -52,7 +52,7 @@ migrations/20261204000001_init_schema.sql
 | Function | 用途 |
 |----------|------|
 | `share-tree` | 只读分享读路径 |
-| `invite-tree` | 协作邀请（创建 / 预览 / 接受 / 撤销 / 离开 / 列表） |
+| `invite-tree` | 协作邀请（创建 / 预览含邀请人 / 接受 / 撤销 / 离开 / 查创建者 / 列表） |
 | `delete-account` | 注销账号（清树 + 删 Auth 用户） |
 | `verify-turnstile` | 登录/注册人机校验 |
 

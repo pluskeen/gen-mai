@@ -261,22 +261,17 @@ export async function fetchCloudTrees(userId) {
 /**
  * 仅更新族谱元数据（名称 / 日期偏好 / 婚姻制度），不触碰 members / relationships。
  * 用于设置弹框保存，避免用可能不完整的本地成员数据整树覆盖云端。
- * owner 全字段；协作者（editor）只允许改名称。
- * @param {{ myRole?: 'owner'|'editor' }} [opts]
+ * 仅所有者可改；协作者不可改名称或其它元数据。
  * @returns {{ updatedAt: string }}
  */
-export async function updateTreeMeta(treeId, { name, dateCalendar, marriagePolicy }, { myRole } = {}) {
-  const role = myRole || 'owner'
+export async function updateTreeMeta(treeId, { name, dateCalendar, marriagePolicy }) {
   // updated_at 已收回写权限：版本号由数据库触发器按内容变更单调推进
   const patch = {}
   if (typeof name === 'string' && name.trim()) patch.name = name.trim()
-  // 协作者仅允许改名称；婚姻/日期仅 owner
-  if (role === 'owner') {
-    if (dateCalendar === 'lunar' || dateCalendar === 'solar') {
-      patch.date_calendar = dateCalendar
-    }
-    if (marriagePolicy) patch.marriage_policy = normalizeMarriagePolicy(marriagePolicy)
+  if (dateCalendar === 'lunar' || dateCalendar === 'solar') {
+    patch.date_calendar = dateCalendar
   }
+  if (marriagePolicy) patch.marriage_policy = normalizeMarriagePolicy(marriagePolicy)
   const { data, error } = await supabase
     .from('trees')
     .update(patch)

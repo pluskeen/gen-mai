@@ -15,9 +15,9 @@
     <div v-else class="share-center">
       <LogoIcon class="invite-logo" aria-hidden="true" />
       <p class="share-error-title">协作邀请</p>
-      <p class="invite-tree-name">「{{ preview.treeName }}」</p>
-      <p class="share-error-sub">
-        邀请你加入此族谱一起维护，可编辑成员与关系
+      <p class="share-error-sub invite-copy">
+        <strong>{{ preview.inviterName }}</strong>
+        创建了「{{ preview.treeName }}」，邀请你一起维护
       </p>
 
       <template v-if="!authStore.isLoggedIn">
@@ -63,16 +63,20 @@ const treeListStore = useTreeListStore()
 async function refreshAfterAccept(preferredTreeId) {
   if (!authStore.userId) return
   const cloudTrees = await fetchCloudTrees(authStore.userId)
+  const acceptedOwnerName = preferredTreeId ? (preview.value.inviterName || '') : ''
   for (const ct of cloudTrees) {
     const myRole = ct.my_role || 'owner'
+    const ownerName = preferredTreeId && ct.id === preferredTreeId ? acceptedOwnerName : ''
     const existed = treeListStore.trees.some(t => t.id === ct.id)
     if (existed) {
       treeListStore.setTreeRole(ct.id, myRole)
+      if (ownerName) treeListStore.setOwnerName(ct.id, ownerName)
     } else {
       treeListStore.addTreeIfAbsent(ct.id, ct.name, ct.created_at, {
         dateCalendar: ct.date_calendar === 'lunar' ? 'lunar' : 'solar',
         marriagePolicy: ct.marriage_policy,
         myRole,
+        ...(ownerName ? { ownerName } : {}),
       })
       try {
         const data = await pullTree(ct.id)
@@ -99,7 +103,7 @@ async function refreshAfterAccept(preferredTreeId) {
 }
 
 const state = ref('loading') // loading | ready | error
-const preview = ref({ treeName: '', role: '', valid: false, reason: null })
+const preview = ref({ treeName: '', inviterName: '', role: '', valid: false, reason: null })
 const loginVisible = ref(false)
 const accepting = ref(false)
 const acceptError = ref('')
@@ -128,6 +132,7 @@ async function loadPreview() {
     const data = await previewInvite(token)
     preview.value = {
       treeName: data.treeName || '未知族谱',
+      inviterName: data.inviterName || '族谱所有者',
       role: data.role || '',
       valid: Boolean(data.valid),
       reason: data.reason || null,
@@ -136,6 +141,7 @@ async function loadPreview() {
   } catch (e) {
     preview.value = {
       treeName: '',
+      inviterName: '',
       role: '',
       valid: false,
       reason: e?.code || 'INVITE_NOT_FOUND',
@@ -252,11 +258,10 @@ watch(
   font-weight: 600;
 }
 
-.invite-tree-name {
-  font-size: 18px;
-  font-weight: 600;
+.invite-copy {
+  font-size: 14px;
   color: var(--gm-ink, #3a3832);
-  margin: 4px 0 0;
+  max-width: 360px;
 }
 
 .invite-hint {

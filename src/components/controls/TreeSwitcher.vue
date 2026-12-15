@@ -115,17 +115,9 @@
                   <el-icon><Download /></el-icon>
                 </button>
                 <button
-                  v-if="tree.myRole === 'editor'"
-                  class="act-btn"
-                  title="编辑族谱"
-                  @click.stop="openSettingsDialog(tree)"
-                >
-                  <el-icon><EditPen /></el-icon>
-                </button>
-                <button
                   class="act-btn del-btn"
                   title="离开协作"
-                  @click.stop="handleLeave(tree.id, tree.name)"
+                  @click.stop="handleLeave(tree)"
                 >
                   <el-icon><Right /></el-icon>
                 </button>
@@ -168,14 +160,13 @@
     :tree-id="shareCollabTreeId"
     :tree-name="shareCollabTreeName"
   />
-  <!-- 编辑族谱（名称 / 日期偏好） -->
+  <!-- 编辑族谱（仅 owner：名称 / 日期偏好 / 婚姻制度） -->
   <TreeSettingsDialog
     v-model="settingsDialogVisible"
     :tree-id="settingsTreeId"
     :tree-name="settingsTreeName"
     :date-calendar="settingsDateCalendar"
     :marriage-policy="settingsMarriagePolicy"
-    :my-role="settingsMyRole"
     @save="handleSettingsSave"
   />
 </template>
@@ -197,7 +188,7 @@ import {
   exportTrees,
 } from "../../services/treeDataExportService";
 import { useTreeActions } from "../../composables/useTreeActions";
-import { leaveCollaborator } from "../../services/collabService";
+import { getTreeOwner, leaveCollaborator } from "../../services/collabService";
 import {
   deleteCloudTree,
   setLocalCloudTs,
@@ -232,10 +223,6 @@ function togglePanel() {
 
 const emit = defineEmits(["switch", "export-poster"]);
 
-function treeRole(tree) {
-  return tree?.myRole || "owner";
-}
-
 function handleSwitch(id) {
   if (id === activeTreeId.value) {
     panelOpen.value = false;
@@ -260,31 +247,22 @@ const settingsTreeId = ref("");
 const settingsTreeName = ref("");
 const settingsDateCalendar = ref("solar");
 const settingsMarriagePolicy = ref("plural");
-const settingsMyRole = ref("owner");
 
 function openSettingsDialog(tree) {
   settingsTreeId.value = tree.id;
   settingsTreeName.value = tree.name;
   settingsDateCalendar.value = tree.dateCalendar === "lunar" ? "lunar" : "solar";
   settingsMarriagePolicy.value = normalizeMarriagePolicy(tree.marriagePolicy);
-  settingsMyRole.value = treeRole(tree);
   settingsDialogVisible.value = true;
   panelOpen.value = false;
 }
 
 async function handleSettingsSave({ treeId, name, dateCalendar, marriagePolicy }) {
-  const role = settingsMyRole.value || "owner";
   const prevPolicy = normalizeMarriagePolicy(
     treeListStore.trees.find((t) => t.id === treeId)?.marriagePolicy,
   );
-  const patch = { name };
-  if (role === "owner") {
-    patch.dateCalendar = dateCalendar;
-    patch.marriagePolicy = marriagePolicy;
-  }
-  treeListStore.updateTreeSettings(treeId, patch);
+  treeListStore.updateTreeSettings(treeId, { name, dateCalendar, marriagePolicy });
   if (
-    role === "owner" &&
     marriagePolicy === MarriagePolicy.MONOGAMY &&
     prevPolicy !== MarriagePolicy.MONOGAMY
   ) {
@@ -295,11 +273,11 @@ async function handleSettingsSave({ treeId, name, dateCalendar, marriagePolicy }
     return;
   }
   try {
-    const { updatedAt } = await updateTreeMeta(
-      treeId,
-      { name, dateCalendar, marriagePolicy },
-      { myRole: role },
-    );
+    const { updatedAt } = await updateTreeMeta(treeId, {
+      name,
+      dateCalendar,
+      marriagePolicy,
+    });
     setLocalCloudTs(treeId, updatedAt);
     ElMessage.success("族谱设置已保存并同步");
   } catch (e) {
@@ -352,11 +330,24 @@ async function handleDelete(id, name) {
   }
 }
 
-async function handleLeave(id, name) {
+async function handleLeave(tree) {
+  const id = tree.id;
+  const name = tree.name;
   try {
     modalOpen.value = true;
+    let ownerName = tree.ownerName || "";
+    if (!ownerName && authStore.isLoggedIn) {
+      try {
+        const data = await getTreeOwner(id);
+        ownerName = data?.ownerName || "";
+        if (ownerName) treeListStore.setOwnerName(id, ownerName);
+      } catch {
+        // 忽略：文案回退为「对方」
+      }
+    }
+    const who = ownerName || "对方";
     await ElMessageBox.confirm(
-      `确认离开「${name}」？将从本机移除该族谱，云端数据不受影响。`,
+      `确认离开 ${who} 创建的「${name}」？`,
       "离开协作",
       {
         confirmButtonText: "离开",

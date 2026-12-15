@@ -8,17 +8,17 @@
 
     <div v-if="!treeListStore.activeTreeId" class="empty-tree-state">
       <div class="empty-tree-card">
-        <div class="empty-tree-main">
-          <LogoSvg class="empty-tree-logo" />
+        <LogoSvg class="empty-tree-logo" />
+        <div class="empty-tree-content">
           <p class="empty-tree-desc">
-            新建一棵开始记录，或导入已有的备份文件。接受协作邀请后，族谱也会出现在这里。
+            新建族谱开始记录，或导入已有的备份文件。接受协作邀请后，族谱也会出现在这里。
           </p>
-        </div>
-        <div class="empty-tree-actions">
-          <button class="empty-tree-btn empty-tree-btn--primary" @click="handleCreateTree">
-            新建族谱
-          </button>
-          <button class="empty-tree-btn" @click="triggerImport">导入备份</button>
+          <div class="empty-tree-actions">
+            <button class="empty-tree-btn empty-tree-btn--primary" @click="handleCreateTree">
+              新建族谱
+            </button>
+            <button class="empty-tree-btn" @click="triggerImport">导入备份</button>
+          </div>
         </div>
         <input
           ref="emptyImportInput"
@@ -370,22 +370,16 @@ async function handleExportPoster({ resolution, hideAvatars, includeSensitiveTag
 }
 
 /* 不做弹框外观：直接置于画布上，无背景/边框/阴影/圆角 */
+/* logo 在左，文案+按钮成组在右 */
 .empty-tree-card {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 22px;
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
   width: calc(100% - 48px);
-  max-width: 400px;
+  max-width: 460px;
   box-sizing: border-box;
   text-align: left;
-}
-
-/* logo 在左、文字在右，整行左对齐 */
-.empty-tree-main {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
 }
 
 .empty-tree-logo {
@@ -395,9 +389,16 @@ async function handleExportPoster({ resolution, hideAvatars, includeSensitiveTag
   color: rgba(40, 60, 90, 0.16);
 }
 
+.empty-tree-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .empty-tree-desc {
   margin: 0;
-  align-self: center;
   font-size: 13px;
   line-height: 1.7;
   color: var(--gm-ink-muted);
@@ -406,7 +407,6 @@ async function handleExportPoster({ resolution, hideAvatars, includeSensitiveTag
 .empty-tree-actions {
   display: flex;
   gap: 8px;
-  padding-left: 93px; /* 与文字起始位置对齐（logo 75 + gap 18） */
 }
 
 .empty-tree-btn {

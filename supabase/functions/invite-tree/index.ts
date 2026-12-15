@@ -128,13 +128,14 @@ async function handlePreview(admin: any, body: any) {
 
   const { data: invite, error } = await admin
     .from("tree_invites")
-    .select("token, role, expires_at, revoked_at, tree_id")
+    .select("token, role, expires_at, revoked_at, tree_id, created_by")
     .eq("token", token)
     .maybeSingle();
   if (error) throw error;
   if (!invite) {
     return jsonResponse({
       treeName: null,
+      inviterName: null,
       role: null,
       valid: false,
       reason: "INVITE_NOT_FOUND",
@@ -148,8 +149,13 @@ async function handlePreview(admin: any, body: any) {
     .eq("id", invite.tree_id)
     .maybeSingle();
 
+  const inviterName = invite.created_by
+    ? await resolveUserDisplayName(admin, invite.created_by)
+    : null;
+
   return jsonResponse({
     treeName: tree?.name ?? "未知族谱",
+    inviterName: inviterName ?? "族谱所有者",
     role: invite.role,
     valid,
     ...(valid ? {} : { reason }),
@@ -277,6 +283,44 @@ async function handleLeave(admin: any, user: any, body: any) {
   return jsonResponse({ success: true });
 }
 
+/** 协作者/所有者：查族谱创建者展示名（离开确认文案用） */
+async function handleGetTreeOwner(admin: any, user: any, body: any) {
+  const treeId = typeof body?.treeId === "string" ? body.treeId.trim() : "";
+  if (!treeId) {
+    return errorResponse(400, "INVALID_PARAMS", "缺少 treeId");
+  }
+
+  const { data: tree, error: treeErr } = await admin
+    .from("trees")
+    .select("id, user_id, name")
+    .eq("id", treeId)
+    .maybeSingle();
+  if (treeErr) throw treeErr;
+  if (!tree) {
+    return errorResponse(404, "TREE_NOT_FOUND", "族谱不存在");
+  }
+
+  const isOwner = tree.user_id === user.id;
+  if (!isOwner) {
+    const { data: collab, error: collabErr } = await admin
+      .from("tree_collaborators")
+      .select("user_id")
+      .eq("tree_id", treeId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (collabErr) throw collabErr;
+    if (!collab) {
+      return errorResponse(403, "FORBIDDEN", "无权查看");
+    }
+  }
+
+  const ownerName = await resolveUserDisplayName(admin, tree.user_id);
+  return jsonResponse({
+    ownerName: ownerName ?? "族谱所有者",
+    treeName: tree.name ?? "未知族谱",
+  });
+}
+
 async function handleListInvites(admin: any, user: any, body: any) {
   const treeId = typeof body?.treeId === "string" ? body.treeId.trim() : "";
   if (!treeId) {
@@ -307,14 +351,32 @@ async function handleListInvites(admin: any, user: any, body: any) {
   });
 }
 
-async function resolveUserEmail(admin: any, userId: string): Promise<string | null> {
+async function resolveAuthUser(admin: any, userId: string) {
   try {
     const { data, error } = await admin.auth.admin.getUserById(userId);
     if (error) return null;
-    return data?.user?.email ?? null;
+    return data?.user ?? null;
   } catch {
     return null;
   }
+}
+
+async function resolveUserEmail(admin: any, userId: string): Promise<string | null> {
+  const user = await resolveAuthUser(admin, userId);
+  return user?.email ?? null;
+}
+
+/** 昵称优先，否则邮箱 @ 前一段 */
+async function resolveUserDisplayName(admin: any, userId: string): Promise<string | null> {
+  const user = await resolveAuthUser(admin, userId);
+  if (!user) return null;
+  const nickname = typeof user.user_metadata?.nickname === "string"
+    ? user.user_metadata.nickname.trim()
+    : "";
+  if (nickname) return nickname;
+  const email = typeof user.email === "string" ? user.email : "";
+  if (email.includes("@")) return email.split("@")[0];
+  return email || null;
 }
 
 async function handleListCollaborators(admin: any, user: any, body: any) {
@@ -415,6 +477,8 @@ Deno.serve(async (req) => {
         return await handleRemoveCollaborator(admin, user, body);
       case "leave":
         return await handleLeave(admin, user, body);
+      case "getTreeOwner":
+        return await handleGetTreeOwner(admin, user, body);
       case "listInvites":
         return await handleListInvites(admin, user, body);
       case "listCollaborators":

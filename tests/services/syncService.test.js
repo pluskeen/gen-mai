@@ -291,11 +291,11 @@ describe("syncService", () => {
         data: [{ id: "t1", updated_at: "2026-01-02T00:00:00.000Z" }],
         error: null,
       });
-      const { updatedAt } = await updateTreeMeta(
-        "t1",
-        { name: "新名", dateCalendar: "lunar", marriagePolicy: "monogamy" },
-        { myRole: "owner" }
-      );
+      const { updatedAt } = await updateTreeMeta("t1", {
+        name: "新名",
+        dateCalendar: "lunar",
+        marriagePolicy: "monogamy",
+      });
 
       expect(updatedAt).toBe("2026-01-02T00:00:00.000Z");
       const updateCall = mock.calls.find((c) => c.table === "trees" && c.name === "update");
@@ -307,21 +307,13 @@ describe("syncService", () => {
       expect(updateCall.args[0]).not.toHaveProperty("updated_at");
     });
 
-    it("editor 只提交 name，不触碰婚姻制度 / 日期", async () => {
-      mock.setResponse("trees", "update", { data: [{ id: "t1", updated_at: "x" }], error: null });
-      await updateTreeMeta("t1", { name: "改名", dateCalendar: "lunar" }, { myRole: "editor" });
-
-      const patch = mock.calls.find((c) => c.table === "trees" && c.name === "update").args[0];
-      expect(patch).toEqual({ name: "改名" });
-    });
-
     it("owner 可同时改名称、日期与婚姻制度", async () => {
       mock.setResponse("trees", "update", { data: [{ id: "t1", updated_at: "x" }], error: null });
-      await updateTreeMeta(
-        "t1",
-        { name: "改名", dateCalendar: "lunar", marriagePolicy: "monogamy" },
-        { myRole: "owner" }
-      );
+      await updateTreeMeta("t1", {
+        name: "改名",
+        dateCalendar: "lunar",
+        marriagePolicy: "monogamy",
+      });
 
       const patch = mock.calls.find((c) => c.table === "trees" && c.name === "update").args[0];
       expect(patch).toEqual({ name: "改名", date_calendar: "lunar", marriage_policy: "monogamy" });

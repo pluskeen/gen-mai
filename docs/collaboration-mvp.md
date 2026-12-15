@@ -1,10 +1,10 @@
 # 协作能力分步实现计划（MVP）
 
-> **状态：仅文档规划，代码尚未开工**  
+> **状态：MVP 已落地**（见文末勾选与 [collaboration-self-test.md](./collaboration-self-test.md)）  
 > **目标：** 从「单所有者同步 + 只读分享」升级为「邀请已注册用户协作」  
 > **产品优先级：** 见 [`product-roadmap.md`](./product-roadmap.md)（P0）
 
-本文档是协作 MVP 的**唯一实现说明书**。实现时按本文步骤改代码；改完后回填文末「实现勾选」。
+本文档是协作 MVP 的**实现说明书与决策存档**。后续改协作行为时先改本文再改代码，避免漂移。
 
 ---
 
@@ -15,7 +15,7 @@
 | # | 议题 | 决定 |
 |---|---|---|
 | 1 | 邀请链接 | **一链多人**：同一 token 可被多名已注册用户接受，直到过期或撤销；同人重复接受幂等成功 |
-| 2 | editor 树级设置 | **成员关系 + 显示名 + 称谓别名**；**婚姻制度 / 日期偏好 / 只读分享**仅 owner（须在 `push_tree` 强制，不只藏 UI） |
+| 2 | editor 树级设置 | **成员关系 + 称谓别名**；**族谱名称 / 婚姻制度 / 日期偏好 / 只读分享**仅 owner（须在触发器 + `push_tree` 强制，不只藏 UI） |
 | 3 | 离开 / 被移除 | **清本地**：列表移除 + 清 `zu_pu_tree_*` / `zu_pu_history_*` / `zu_pu_cloud_ts_*`；当前树则切换 |
 | 4 | 协作树「删除」 | **只显示「离开」**；真正删云端族谱仅 owner |
 | 5 | 过期与多邀请 | 默认 **5 天**；**无「不过期」选项**；同一树 **允许多条**未用邀请（可分别撤销） |
@@ -80,7 +80,7 @@
 1. 协作者 `push_tree` 若仍写 `auth.uid()`，会污染 `members.user_id` / `relationships.user_id` 归属。
 2. `SECURITY INVOKER` 下写 `v_owner` 却不改 RLS → 协作者推送必败；**RPC 与 RLS 必须同迁**。
 3. 只改 RLS 不改 `fetchCloudTrees`，协作者登录后树列表仍看不到协作树。
-4. 仅限制 `updateTreeMeta` 不够：editor 整树 sync 仍会经 `push_tree` 覆盖婚姻/日期；须在 RPC 内对非 owner **保留** `marriage_policy` / `date_calendar` / `share_*` / `user_id`。
+4. 仅限制 `updateTreeMeta` 不够：editor 整树 sync 仍会经 `push_tree` 覆盖名称/婚姻/日期；须在 RPC 与 `trees_force_owner` 触发器内对非 owner **保留** `name` / `marriage_policy` / `date_calendar` / `user_id`。
 5. `generateShareToken` / `deleteCloudTree` 应 **仅 owner**；协作树 UI 不得把「删除」当成删云端。
 6. 本地键：`zu_pu_tree_*`、`zu_pu_history_*`、`zu_pu_cloud_ts_*`。离开/被移除必须同款清理。
 7. 协作树 id 来自所有者；协作者的 `createTree` 只建自己的树，不可在别人名下「新建」。
@@ -93,9 +93,9 @@
 14. **`/app` 曾会给协作者凭空造「默认家谱」**：`Home.onMounted` 里 `trees.length === 0` 就建一棵，协作者被移除后进 `/app` 即复现。**已彻底移除自动建树**（见 §0 决策 20）：空列表一律进入空状态引导页，由用户显式点击「新建族谱 / 导入备份」。同时 `deleteTree` / 退出登录 / 注销账号都不再补建空树。
 15. **离开最后一棵树后是空白页**：`deleteTree` 在列表空时把 `activeTreeId` 置 `null`。现在由空状态卡片承载，并在 `mergeCloudTreeList` 里补了「有树但无激活 → 切到第一棵」，避免清本地后明明云端有树却停在空页。
 16. **`nextId()` 在多写者下会同号**：`max(last+1, Date.now())`，两人同毫秒各生成一个 id 会撞，`push_tree` 的 `DISTINCT ON (m.id)` 会静默合并成一个成员。已改为「毫秒 * 1000 + 会话内单调低位」。
-17. **`TreeSettingsDialog` 需按角色裁字段**：`openSettingsDialog` 直接传 `dateCalendar` / `marriagePolicy`，editor 一保存就撞触发器报错，必须按 `myRole` 隐藏。
+17. **协作者无「编辑族谱」入口**：共享树菜单只有导出 / 离开；族谱名称与树级设置仅 owner。服务端：`trees_force_owner` 锁 `name`，`push_tree` 对非 owner 保留原名。
 18. **测试 mock 缺方法**：`tests/services/syncService.test.js` 只覆盖 `select/eq/upsert/update/delete/in/order/single`，缺 `maybeSingle` / `limit` / `or`。
-19. **匿名 preview 会泄露树名**：任何拿到 token 的人都能看到「XX 家族谱」。UUID 不可猜但链接可转发，确认接受即可（不做额外脱敏）。
+19. **匿名 preview 会泄露树名与邀请人展示名**：任何拿到 token 的人都能看到「xxx 创建了「XX」」。UUID 不可猜但链接可转发，确认接受即可（不做额外脱敏）。
 
 ---
 
@@ -105,7 +105,7 @@
 
 - 所有者邀请**已注册用户**（复制链接 → 对方登录 → 接受）；**一链多人**，默认 **5 天**过期，可一键撤销
 - 角色：`owner`（即 `trees.user_id`，不进 collaborators 表）/ `editor`（协作者）
-- `editor`：可编辑成员与关系并 `push_tree`；可改族谱显示名与称谓别名
+- `editor`：可编辑成员与关系并 `push_tree`；可改称谓别名；**不可**改族谱名称 / 婚姻制度 / 日期偏好
 - 冲突：继续用树级 `updated_at` + `askSyncConflict`。**owner** 三选一（使用云端 / 使用本地 / 稍后）；**editor 只有两选一**（使用云端 / 稍后），不提供「强制推送」——否则 editor 能整树覆盖 owner 的最新改动且不报冲突。
 - 树列表：**「我的」/「共享给我」分组 + 协作徽标**
 
@@ -119,9 +119,9 @@ Realtime 共编、OT/CRDT、支系/成员级分权、邮件发送、匿名协作
 |---|---|---|
 | 读树 / pull | 是 | 是 |
 | 编辑成员关系并 push | 是 | 是 |
-| 改族谱名称 | 是 | 是 |
+| 改族谱名称 | 是 | 否 |
 | 改称谓别名 | 是 | 是 |
-| 改婚姻制度 / 日期偏好 | 是 | 否（MVP 收紧） |
+| 改婚姻制度 / 日期偏好 | 是 | 否 |
 | 生成/撤销只读分享 | 是 | 否 |
 | 邀请/移除协作者、撤销邀请 | 是 | 否 |
 | 删除云端族谱 | 是 | 否 |
@@ -247,7 +247,8 @@ members/relationships 鉴权改为按 **`tree_id` 的 `can_*`**，不要再要�
 
 | 列 | owner | editor |
 |---|---|---|
-| `name` / `title_aliases` | 可写 | 可写 |
+| `name` | 可写 | **保留库内值**（`trees_force_owner` + `push_tree`） |
+| `title_aliases` | 可写 | 可写 |
 | `marriage_policy` / `date_calendar` | 可写 | **保留库内值** |
 | `share_*` / `user_id` | 按现有分享逻辑；`user_id` 不可被更新改掉 | **不可改** |
 
@@ -262,7 +263,7 @@ RLS 的 `WITH CHECK` 只看 `can_edit_tree(tree_id)`，**不校验行上的 `use
 
 | 表 | 触发器 | 语义 |
 |---|---|---|
-| `trees` | `trees_force_owner` | `BEFORE INSERT` 强制 `NEW.user_id = auth.uid()`；`BEFORE UPDATE` 强制 `NEW.user_id = OLD.user_id` |
+| `trees` | `trees_force_owner` | `BEFORE INSERT` 强制 `NEW.user_id = auth.uid()`；`BEFORE UPDATE` 强制 `NEW.user_id = OLD.user_id`；非 owner 另锁 `name` / `marriage_policy` / `date_calendar` |
 | `members` | `members_force_owner` | `BEFORE INSERT/UPDATE` 强制 `NEW.user_id = (SELECT user_id FROM trees WHERE id = NEW.tree_id)` |
 | `relationships` | `relationships_force_owner` | 同上 |
 
@@ -303,7 +304,7 @@ RLS 的 `WITH CHECK` 只看 `can_edit_tree(tree_id)`，**不校验行上的 `use
 2. `v_owner := (SELECT user_id FROM trees WHERE id = v_tree_id)`；若树尚不存在，则仅允许「首次创建且 owner = auth.uid()」，此时 `v_owner := auth.uid()`
 3. members / relationships 的 `user_id` **一律写 `v_owner`**，禁止写协作者自己的 uid（触发器兜底，见 §4.3.1）
 4. `ON CONFLICT` / `UPDATE` 时 **不要**改 `trees.user_id`；**不要**改 `share_*`
-5. 若调用者 **不是** owner：`marriage_policy` / `date_calendar` **保留库内旧值**（忽略 payload）；`name` / `title_aliases` 仍可更新
+5. 若调用者 **不是** owner：`name` / `marriage_policy` / `date_calendar` **保留库内旧值**（忽略 payload）；`title_aliases` 仍可更新
 6. `p_expected_updated_at` 乐观锁与 `GM409` **保持不变**（前端 `SYNC_CONFLICT_CODE` / `SyncConflictError` 继续可用）
 7. **非 owner 传 `p_expected_updated_at = null` 时直接抛 `GM409`**：`null` 原本是「强制覆盖」语义，若不拦，editor 选「使用本地」就能整树覆盖 owner 的最新改动且不报冲突。见 §0 决策 8
 
@@ -341,14 +342,14 @@ const TREE_PUBLIC_COLUMNS =
 
 | API（`syncService.js`） | 策略 |
 |---|---|
-| `updateTreeMeta` | owner：name + date_calendar + marriage_policy；editor：仅 name |
+| `updateTreeMeta` | 仅 owner：name + date_calendar + marriage_policy；协作者无入口 |
 | `generateShareToken` / `revokeShareToken` | 仅 owner（RLS/触发器兜底） |
 | `deleteCloudTree` | 仅 owner |
 
 ### 5.4 本步验收
 
 - editor 执行 `pushTree` 后，DB 中 `members.user_id` / `relationships.user_id` 仍等于 owner
-- editor push 携带不同的 `marriage_policy` / `date_calendar` 时，库内值不变（**两个分支都验**：带 `p_expected_updated_at` 与不带）
+- editor push 携带不同的 `name` / `marriage_policy` / `date_calendar` 时，库内值不变（**两个分支都验**：带 `p_expected_updated_at` 与不带）
 - editor 的 `fetchCloudTrees` 含该树且 `my_role = 'editor'`
 - editor 抛 `p_expected_updated_at = null` 强制推送 → 抛 `GM409`
 - 两设备/两人交错推送仍能触发 `GM409` → 前端冲突框
@@ -370,11 +371,12 @@ const TREE_PUBLIC_COLUMNS =
 | 动作 | 建议 | 鉴权 | 行为 |
 |---|---|---|---|
 | 创建邀请 | `POST` `{ action: 'create', treeId, role }` | 用户 JWT，且为 owner | 写 `tree_invites`，`expires_at = now()+5d`；返回 `{ token, url, role, expiresAt }`；不自动作废同树其它邀请 |
-| 预览 | `POST` `{ action: 'preview', token }` | 可匿名 | 返回树名、角色、是否有效（未过期且未撤销）；**不**返回成员数据 |
+| 预览 | `POST` `{ action: 'preview', token }` | 可匿名 | 返回树名、`inviterName`（邀请人展示名）、角色、是否有效；**不**返回成员数据 |
 | 接受 | `POST` `{ action: 'accept', token }` | 用户 JWT | 见下方「accept 语义」 |
 | 撤销邀请 | `POST` `{ action: 'revokeInvite', inviteId }` | owner JWT | 置 `revoked_at`（该 token 立即失效） |
 | 移除协作者 | `POST` `{ action: 'removeCollaborator', treeId, userId }` | owner JWT | 删 `tree_collaborators` 行 |
 | 离开 | `POST` `{ action: 'leave', treeId }` | 协作者 JWT | 删自己的 collaborator 行 |
+| 查创建者 | `POST` `{ action: 'getTreeOwner', treeId }` | owner 或该树协作者 | 返回 `{ ownerName, treeName }`，离开确认文案用 |
 | 列出邀请 | `POST` `{ action: 'listInvites', treeId }` | owner JWT | 返回未撤销且未过期的邀请（`CollabDialog` 需要展示「撤销」按钮） |
 | 列出协作者 | `POST` `{ action: 'listCollaborators', treeId }` | owner 或该树协作者 | 返回 `{ userId, role, email/nickname }`，供成员列表展示 |
 
@@ -421,11 +423,11 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 | 文件 | 动作 | 说明 |
 |---|---|---|
 | `src/router/index.js` | 改 | 增加 `/invite/:token` |
-| `src/views/InviteView.vue` | 新建 | preview + 未登录引导登录 + accept |
+| `src/views/InviteView.vue` | 新建 | preview（含邀请人文案）+ 未登录引导登录 + accept |
 | `src/components/dialogs/CollabDialog.vue` | 新建 | 创建邀请、协作者列表、移除、撤销未用邀请（可多条） |
 | `src/components/dialogs/ShareDialog.vue` | 不动逻辑 | 文案上与「协作」区分清楚即可 |
-| `src/components/controls/TreeSwitcher.vue` | 改 | owner：「协作」入口；列表分组 + 角色徽标；协作树操作为「离开」而非「删除」；`openSettingsDialog` 需传 `myRole` 并隐藏婚姻/日期两项 |
-| `src/components/dialogs/TreeSettingsDialog.vue` | 改 | 新增 `myRole` prop；editor 隐藏 `dateCalendar` / `marriagePolicy`（否则保存即撞触发器） |
+| `src/components/controls/TreeSwitcher.vue` | 改 | owner：「协作」入口；列表分组 + 角色徽标；协作树仅「导出 / 离开」（无「编辑族谱」）；离开确认含创建者名 |
+| `src/components/dialogs/TreeSettingsDialog.vue` | 改 | 仅 owner 打开；名称 / 日期偏好 / 婚姻制度 |
 | `src/stores/treeListStore.js` | 改 | `myRole?: 'owner'\|'editor'`；缺省视为 `owner` 兼容旧 persist；新增 `clearTreeLocalData(id)` 统一三键清理 |
 | `src/composables/useCloudSync.js` | 改 | **先**合并带 `myRole` 的云端列表，**再**判「本地独有」；`myRole !== 'owner'` 禁止上传；失去权限时清本地 |
 | `src/composables/askSyncConflict.js` | 改 | 支持「无 push 选项」模式（非 owner 只有 使用云端 / 稍后） |
@@ -452,10 +454,9 @@ Token：`crypto.randomUUID()`（与分享同级强度即可）。
 ### 7.3 本步验收
 
 - owner / editor 界面符合权限矩阵
-- 未登录打开 `/invite/:token` → 登录 → **回到邀请页**可接受
-- 协作者具备完整编辑能力，无只读视角
-- editor 打开「编辑族谱」看不到婚姻/日期两项
-- 协作者「离开」后树从列表消失且本地三键已清
+- 未登录打开 `/invite/:token` → 登录 → **回到邀请页**可接受；文案为「xxx 创建了「树名」，邀请你一起维护」
+- 协作者可编辑成员与关系，无只读视角；**无**「编辑族谱」入口
+- 协作者「离开」确认为「确认离开 xxx 创建的「树名」？」；离开后树从列表消失且本地三键已清
 - 协作者离开最后一棵树后有明确去向（空状态或落地页），不是白屏
 - 新用户 accept 后进入 `/app` **没有**多余的「默认家谱」
 
@@ -641,7 +642,7 @@ ElMessage：「已拉取；原本地 N 人 / M 条关系已存为「操作历史
 
 - `tests/services/syncGuard.test.js`：12 例，覆盖阈值边界、空库特判、关系减少、入参缺失。
 - `tests/services/historyService.backup.test.js`：覆盖前备份、一致时不备份、空本地不备份。
-- `tests/services/syncService.test.js`：分享设置 RPC、`updateTreeMeta` 不含 `updated_at`、owner/editor 元数据字段差异。
+- `tests/services/syncService.test.js`：分享设置 RPC、`updateTreeMeta` 不含 `updated_at`（仅 owner 改元数据）。
 - `tests/composables/useCloudSync.loginSync.test.js`：登录同步提示口径（空族谱不提示 / 逐棵标注人数 / 只上传有数据的树）+ 上传后同步状态刷新（success / error）。
 - 双账号手工验收：owner 注入 1 人 → 弹拦截且取消后云端仍 39/39；owner 删 2 人 → 直接同步成功不弹窗。
 
@@ -773,12 +774,10 @@ Git 能自动合并是因为：文本有**行**这个天然切分单位、冲突
 1. Migration + RLS + 归属触发器 + `push_tree`（无 UI 也可用 SQL 验收）
 2. `syncService`（列白名单 + `my_role`）/ `treeListStore`（`myRole` + `clearTreeLocalData`）/ `useCloudSync`（合并顺序）/ `idGen` / `authStore.init()` 上移 `App.vue` + `AuthLoginDialog` 回跳
 3. `invite-tree` Edge + `collabService`
-4. `InviteView` + `CollabDialog` + TreeSwitcher 分组/离开 + `TreeSettingsDialog` 角色裁剪 + Home 门禁
+4. `InviteView` + `CollabDialog` + TreeSwitcher 分组/离开 + `TreeSettingsDialog`（仅 owner）+ Home 门禁
 5. 冲突文案、清理（含 `signOut`）、测试、文档勾选
 
 > 第 2 步里的 `init()` 上移是第 4 步的前置：不做的话 `/invite/:token` 全新加载时 `isLoggedIn` 恒为 `false`，邀请页会误判未登录。
-
-**实现阶段才改业务代码与部署；当前仓库仅有本规划文档。**
 
 ---
 
@@ -805,7 +804,7 @@ Git 能自动合并是因为：文本有**行**这个天然切分单位、冲突
 - [x] 数据安全：覆盖前本地快照 + 破坏性收缩拦截（owner 与协作者均生效）
 - [x] 服务端结构校验：`validate_tree_payload`（GT001–GT004）已并入 `init_schema.sql`
 - [x] 交互文案统一：标题说事实、按钮写动词、危险操作标红、去掉冗余解释
-- [x] 双账号完整自测报告：[collaboration-self-test.md](./collaboration-self-test.md)（2026-12-14）
+- [x] 双账号完整自测报告：[collaboration-self-test.md](./collaboration-self-test.md)（2026-12-14；文案/权限以本会话后续修订为准）
 
 ---
 
@@ -830,7 +829,7 @@ src/router/index.js
 src/views/InviteView.vue
 src/views/ShareView.vue                         # 对照只读体验
 src/components/dialogs/ShareCollabDialog.vue    # 邀请协作 + 分享家谱合并弹框
-src/components/dialogs/TreeSettingsDialog.vue   # myRole 裁剪
+src/components/dialogs/TreeSettingsDialog.vue   # 仅 owner 编辑族谱元数据
 src/components/dialogs/AuthLoginDialog.vue      # 登录回跳
 src/components/dialogs/SignOutConfirmDialog.vue # 退出清协作树
 src/components/controls/TreeSwitcher.vue

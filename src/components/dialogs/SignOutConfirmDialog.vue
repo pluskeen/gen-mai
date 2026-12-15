@@ -1,25 +1,45 @@
 <template>
+  <!-- 弹框 1：退出登录 -->
   <el-dialog
     :model-value="modelValue"
     title="退出登录"
     width="380px"
     align-center
-    @update:model-value="$emit('update:modelValue', $event)"
+    :close-on-click-modal="!busy"
+    :close-on-press-escape="!busy"
+    :show-close="!busy"
+    @update:model-value="onMainVisible"
   >
     <p class="signout-hint">
-      退出时会先把「我的族谱」同步到云端，上传成功后再从本机清除。
-      未上传成功的会留在本机，下次登录自动补传。协作中的族谱会从本机移除；未登录时创建的草稿族谱保留。
+      退出时会把本地数据同步到云端，成功后清理本地数据。
     </p>
     <p v-if="pendingSummary" class="signout-count">{{ pendingSummary }}</p>
     <template #footer>
-      <el-button :disabled="busy" @click="$emit('update:modelValue', false)">取消</el-button>
-      <el-button type="primary" :loading="busy" @click="confirmSignOut">确认退出</el-button>
+      <el-button :disabled="busy" @click="closeMain">取消</el-button>
+      <el-button type="primary" :loading="busy" @click="syncAndSignOut">同步并退出</el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 弹框 2：同步失败（可关闭，回到弹框 1） -->
+  <el-dialog
+    v-model="failDialogVisible"
+    title="同步失败"
+    width="380px"
+    align-center
+    :close-on-click-modal="!busy"
+    :close-on-press-escape="!busy"
+    :show-close="!busy"
+  >
+    <p class="signout-hint">{{ failHint }}</p>
+    <template #footer>
+      <el-button type="primary" :loading="busy" @click="retrySync">重试</el-button>
+      <el-button type="danger" :disabled="busy" @click="forceSignOut">强制退出</el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup>
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '../../stores/authStore'
 import { useTreeListStore } from '../../stores/treeListStore'
@@ -36,12 +56,23 @@ const treeListStore = useTreeListStore()
 const treeStore     = useTreeStore()
 
 const busy = ref(false)
+const failDialogVisible = ref(false)
+/** @type {import('vue').Ref<'upload' | 'shrink' | 'retry'>} */
+const failKind = ref('upload')
 
-/** 待上传（归属本账号的 owner 树）数量，用于退出前告知用户会发生什么 */
+const failHint = computed(() => {
+  if (failKind.value === 'shrink') {
+    return '本地数据看起来不完整，已中止上传以免覆盖云端。可先导出备份，或强制退出（将清除本机「我的族谱」和协作族谱）。'
+  }
+  if (failKind.value === 'retry') {
+    return '同步仍未成功，本地数据未清理。可再次重试，或强制退出。'
+  }
+  return '同步未成功，本地数据未清理。可重试，或强制退出（将清除本机「我的族谱」和协作族谱）。'
+})
+
+/** 待上传（归属本账号的 owner 树）数量 */
 const pendingSummary = computed(() => {
-  const own = treeListStore.trees.filter(
-    (t) => (t.myRole || 'owner') === 'owner' && t.ownerUserId === authStore.userId,
-  )
+  const own = listOwnTrees()
   if (own.length === 0) return ''
   return `将同步 ${own.length} 个「我的族谱」到云端`
 })
@@ -49,11 +80,40 @@ const pendingSummary = computed(() => {
 watch(
   () => props.modelValue,
   (visible) => {
-    if (visible) busy.value = false
+    if (visible) {
+      busy.value = false
+      failDialogVisible.value = false
+      failKind.value = 'upload'
+    } else {
+      failDialogVisible.value = false
+    }
   },
 )
 
-/** 非 owner 协作树一律清本地并从列表移除 */
+function listOwnTrees() {
+  return treeListStore.trees.filter(
+    (t) => (t.myRole || 'owner') === 'owner' && t.ownerUserId === authStore.userId,
+  )
+}
+
+function onMainVisible(v) {
+  // 上传中不可关闭
+  if (busy.value && !v) return
+  emit('update:modelValue', v)
+}
+
+function closeMain() {
+  if (busy.value) return
+  emit('update:modelValue', false)
+}
+
+function clearCanvas() {
+  treeStore.members.splice(0)
+  treeStore.relationships.splice(0)
+  treeStore.currentMember = null
+}
+
+/** 非 owner 协作树一律清本地 */
 function clearCollaboratorTrees() {
   const collabIds = treeListStore.trees
     .filter((t) => t.myRole === 'editor')
@@ -73,64 +133,63 @@ function clearCollaboratorTrees() {
   }
 }
 
-function clearCanvas() {
-  treeStore.members.splice(0)
-  treeStore.relationships.splice(0)
-  treeStore.currentMember = null
+/** 清「我的族谱」（不含草稿） */
+function clearOwnTrees() {
+  const ids = listOwnTrees().map((t) => t.id)
+  const activeWasOwn = ids.includes(treeListStore.activeTreeId)
+  for (const id of ids) {
+    treeListStore.deleteTree(id)
+  }
+  if (activeWasOwn && !treeListStore.activeTreeId) clearCanvas()
 }
 
 /**
  * 退出前把「我的族谱」推上云端。
  *
- * 为什么必须先上传成功才清本地：退出是高频操作，如果先清后传，
- * 断网/超时一次就等于把用户没上云的编辑直接抹掉。宁可保留在本地，
- * 下次登录由登录同步按 ownerUserId 静默补传。
+ * 全成功才清本地；任一步失败则本地一律不动（含空树）。
+ * 收缩拦截视为失败，避免用残缺数据覆盖云端。
  *
- * @returns {{ uploaded: number, keptLocal: number }}
+ * @returns {{ ok: true, uploaded: number } | { ok: false, reason: 'upload' | 'shrink' }}
  */
 async function flushOwnTrees() {
-  const own = treeListStore.trees.filter(
-    (t) => (t.myRole || 'owner') === 'owner' && t.ownerUserId === authStore.userId,
-  )
-
-  let uploaded = 0
-  let keptLocal = 0
+  const own = listOwnTrees()
+  const toUpload = []
+  const emptyIds = []
 
   for (const t of own) {
     const isActive = t.id === treeListStore.activeTreeId
-    // 激活树先落盘，保证推的是最新内容
     if (isActive) treeStore.saveTree(t.id)
 
     const summary = localDataSummary(t.id)
-    // 空树没有上传价值，也不该占着本地：直接清掉
     if (summary.members === 0 && summary.relationships === 0) {
-      treeListStore.deleteTree(t.id)
+      emptyIds.push(t.id)
       continue
     }
 
+    const raw = localStorage.getItem(`zu_pu_tree_${t.id}`)
+    const fd = raw ? JSON.parse(raw) : { members: [], relationships: [], titleAliases: {} }
+
     try {
-      const raw = localStorage.getItem(`zu_pu_tree_${t.id}`)
-      const fd = raw ? JSON.parse(raw) : { members: [], relationships: [], titleAliases: {} }
-
-      // 退出时会推整树（替换语义）。若本地数据看起来不完整，宁可不上传：
-      // 把树留在本机（ownerUserId 明确），下次登录会再补传一次，
-      // 也不会用残缺数据把云端全量覆盖掉。
-      try {
-        const cloud = await getCloudCounts(t.id)
-        const verdict = evaluateShrink(
-          cloud,
-          { members: fd.members?.length ?? 0, relationships: fd.relationships?.length ?? 0 },
-          { minLost: SHRINK_MIN_LOST, ratio: SHRINK_RATIO },
-        )
-        if (verdict.block) {
-          keptLocal += 1
-          console.warn('[signout] local looks incomplete, keep local instead of overwriting cloud', t.id)
-          continue
-        }
-      } catch {
-        // 拉不到云端计数就不拦，交给 RPC 乐观锁兜底
+      const cloud = await getCloudCounts(t.id)
+      const verdict = evaluateShrink(
+        cloud,
+        { members: fd.members?.length ?? 0, relationships: fd.relationships?.length ?? 0 },
+        { minLost: SHRINK_MIN_LOST, ratio: SHRINK_RATIO },
+      )
+      if (verdict.block) {
+        console.warn('[signout] local looks incomplete, abort upload', t.id)
+        return { ok: false, reason: 'shrink' }
       }
+    } catch {
+      // 拉不到云端计数就不拦，交给 RPC 乐观锁兜底
+    }
 
+    toUpload.push({ tree: t, fd })
+  }
+
+  let uploaded = 0
+  for (const { tree: t, fd } of toUpload) {
+    try {
       const res = await pushTree(
         t.id,
         t.name,
@@ -145,45 +204,97 @@ async function flushOwnTrees() {
       )
       setLocalCloudTs(t.id, res.updatedAt)
       uploaded += 1
-      treeListStore.deleteTree(t.id)
     } catch (e) {
-      // 上传失败：保留本地，下次登录自动补传（ownerUserId 仍在，属主明确）
-      keptLocal += 1
       if (e instanceof SyncConflictError) {
-        console.warn('[signout] tree has newer cloud version, keep local', t.id)
+        console.warn('[signout] tree has newer cloud version, abort', t.id)
       } else {
-        console.warn('[signout] upload failed, keep local', t.id, e)
+        console.warn('[signout] upload failed, abort', t.id, e)
       }
+      return { ok: false, reason: 'upload' }
     }
   }
 
-  if (uploaded > 0) treeStore.members.splice(0)
-  return { uploaded, keptLocal }
+  // 全成功：清我的族谱（含空树）+ 协作树；草稿保留
+  for (const id of [...emptyIds, ...toUpload.map(({ tree }) => tree.id)]) {
+    treeListStore.deleteTree(id)
+  }
+  clearCollaboratorTrees()
+  if (!treeListStore.activeTreeId) clearCanvas()
+
+  return { ok: true, uploaded }
 }
 
-async function confirmSignOut() {
+async function finishSignOut(uploaded) {
+  await authStore.signOut()
+  failDialogVisible.value = false
+  emit('update:modelValue', false)
+  if (uploaded > 0) {
+    ElMessage.success(`${uploaded} 个族谱已同步到云端，本机数据已清理`)
+  } else {
+    ElMessage.info('已退出登录')
+  }
+}
+
+function openFailDialog(reason) {
+  failKind.value = reason
+  failDialogVisible.value = true
+}
+
+async function syncAndSignOut() {
   busy.value = true
   try {
-    const { uploaded, keptLocal } = await flushOwnTrees()
-
-    // 协作树总从本机移除（云端 owner 是别人，绝不能推）
-    clearCollaboratorTrees()
-
-    if (!treeListStore.activeTreeId) clearCanvas()
-
-    await authStore.signOut()
-
-    if (keptLocal > 0) {
-      ElMessage.warning(
-        `${uploaded} 个族谱已同步；${keptLocal} 个上传失败，已保留在本机，下次登录会自动补传`,
-      )
-    } else if (uploaded > 0) {
-      ElMessage.success(`${uploaded} 个族谱已同步到云端，本机数据已清理`)
+    ElMessage.info('上传中')
+    const result = await flushOwnTrees()
+    if (result.ok) {
+      await finishSignOut(result.uploaded)
     } else {
-      ElMessage.info('已退出登录')
+      openFailDialog(result.reason)
     }
+  } finally {
+    busy.value = false
+  }
+}
 
+async function retrySync() {
+  busy.value = true
+  try {
+    ElMessage.info('上传中')
+    const result = await flushOwnTrees()
+    if (result.ok) {
+      await finishSignOut(result.uploaded)
+    } else {
+      // 仍留在弹框 2，文案改为「仍未成功」
+      failKind.value = result.reason === 'shrink' ? 'shrink' : 'retry'
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+async function forceSignOut() {
+  try {
+    await ElMessageBox.confirm(
+      '确定强制退出？本机的「我的族谱」和协作族谱将被清除，且不会上传到云端。如需保留，请先导出备份后再强制退出。',
+      '强制退出',
+      {
+        confirmButtonText: '强制退出',
+        cancelButtonText: '取消',
+        type: 'warning',
+      },
+    )
+  } catch {
+    return
+  }
+
+  busy.value = true
+  try {
+    clearOwnTrees()
+    clearCollaboratorTrees()
+    if (!treeListStore.activeTreeId) clearCanvas()
+    await authStore.signOut()
+    failDialogVisible.value = false
     emit('update:modelValue', false)
+    ElMessage.info('已强制退出登录')
   } finally {
     busy.value = false
   }

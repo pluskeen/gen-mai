@@ -576,7 +576,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
                   name: treeName,
                   dateCalendar: localCal,
                   marriagePolicy: localPolicy,
-                }, { myRole: 'owner' })
+                })
                 setLocalCloudTs(ct.id, updatedAt)
               } catch (e) {
                 console.warn('[login sync] align tree meta', ct.id, e)
