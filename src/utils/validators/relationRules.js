@@ -122,6 +122,8 @@ export function checkRelationRules(ctx, members, relationships) {
   }
 
   // ── E0：重复关系（同向同类型） ──────────────────────────
+  // 一组重复关系只报一条：对组内每条都报会让「N 个错误」虚高（同一处问题被数成 N 个），
+  // 且邀请清单 / 健康中心里出现多条一模一样的行。定位仍指向组内第一条关系。
   const relDupMap = new Map()
   for (const r of relationships) {
     const key = `${r.memberId}->${r.relatedId}::${r.relationType}`
@@ -130,19 +132,18 @@ export function checkRelationRules(ctx, members, relationships) {
   }
   for (const list of relDupMap.values()) {
     if (list.length <= 1) continue
-    for (const r of list) {
-      pushIssue({
-        code: 'E0',
-        severity: 'error',
-        category: 'relationship',
-        memberId: r.memberId,
-        relatedMemberId: r.relatedId,
-        relationId: r.id,
-        message: `重复关系：${memberName(r.relatedId)}（${r.relationType}）`,
-        detail: `该关系重复 ${list.length} 次。`,
-        suggestion: '保留一条关系，删除其余重复项。',
-      })
-    }
+    const r = list[0]
+    pushIssue({
+      code: 'E0',
+      severity: 'error',
+      category: 'relationship',
+      memberId: r.memberId,
+      relatedMemberId: r.relatedId,
+      relationId: r.id,
+      message: `重复关系：${memberName(r.relatedId)}（${r.relationType}）`,
+      detail: `该关系重复 ${list.length} 次。`,
+      suggestion: '保留一条关系，删除其余重复项。',
+    })
   }
 
   // ── E2/E3：同一人有两位或以上亲生（或领养）父亲 / 母亲 ────

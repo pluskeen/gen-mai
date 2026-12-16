@@ -31,6 +31,23 @@ describe("dataValidator registry", () => {
     const { errors } = validateFamilyData(members, relationships);
     expect(errors.some((e) => e.code === "E4")).toBe(true);
   });
+
+  it("同一条重复关系只报一次 E0（不按关系条数放大错误数）", () => {
+    const members = [
+      { id: "a", name: "甲", gender: "male" },
+      { id: "b", name: "乙", gender: "female" },
+    ];
+    // 同一对父子关系存了 3 条
+    const relationships = [
+      { id: "r1", memberId: "a", relatedId: "b", relationType: "child" },
+      { id: "r2", memberId: "a", relatedId: "b", relationType: "child" },
+      { id: "r3", memberId: "a", relatedId: "b", relationType: "child" },
+    ];
+    const { errors } = validateFamilyData(members, relationships);
+    const e0 = errors.filter((e) => e.code === "E0");
+    expect(e0).toHaveLength(1);
+    expect(e0[0].message).toContain("乙");
+  });
 });
 
 describe("婚姻制度相关校验", () => {

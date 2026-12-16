@@ -51,7 +51,7 @@
 
           <div class="dvd-main">
             <div class="dvd-line1">
-              <span class="dvd-name">{{ issue.memberName || '未知成员' }}</span>
+              <span class="dvd-name">{{ memberLabel(issue) }}</span>
               <span class="dvd-code">{{ issue.code }}</span>
               <span class="dvd-msg">{{ issue.message }}</span>
             </div>
@@ -59,7 +59,7 @@
             <div v-if="issue.detail" class="dvd-detail">{{ issue.detail }}</div>
             <div v-if="issue.suggestion" class="dvd-suggestion">修复建议：{{ issue.suggestion }}</div>
 
-            <div class="dvd-actions">
+            <div v-if="!readonly" class="dvd-actions">
               <el-button size="small" link @click="$emit('locate-member', issue)">定位到画布</el-button>
               <el-button size="small" link @click="$emit('edit-member', issue)">打开成员编辑</el-button>
             </div>
@@ -91,6 +91,8 @@ import { computed, ref, watch } from 'vue'
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   issues: { type: Array, default: () => [] },
+  /** 只读查看：不提供「定位到画布 / 打开成员编辑」——被查看的那棵树可能不是当前画布里的树 */
+  readonly: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:modelValue', 'refresh', 'locate-member', 'edit-member', 'ignore-issues'])
 
@@ -149,6 +151,14 @@ function ignoreSelected() {
   if (!selectedIssueIds.value.length) return
   emit('ignore-issues', selectedIssueIds.value)
   selectedSet.value = new Set()
+}
+
+/** 成员名可能是空串（N1 本身就是「姓名为空」），此时给出带 id 的占位，便于对照定位 */
+function memberLabel(issue) {
+  const name = String(issue?.memberName ?? '').trim()
+  if (name) return name
+  if (issue?.memberId != null) return `成员 ${issue.memberId}（无名）`
+  return '未知成员'
 }
 
 function groupLabel(group) {

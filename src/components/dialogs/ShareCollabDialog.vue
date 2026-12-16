@@ -25,6 +25,18 @@
 
       <div v-if="!isEditor" class="sc-section">
         <div class="sc-section-title">创建邀请链接</div>
+
+        <div v-if="inviteBlockedIssues.length" class="sc-blocked">
+          <div class="sc-blocked-row">
+            <span class="sc-blocked-icon" aria-hidden="true">!</span>
+            <span class="sc-blocked-text">
+              有 {{ inviteBlockedIssues.length }} 个错误需要先修正
+            </span>
+            <button class="sc-blocked-link" @click="openHealthChecks">查看详情</button>
+          </div>
+          <p class="sc-blocked-hint">修正后即可邀请，协作者不会继承有误的基础数据。</p>
+        </div>
+
         <button
           class="sc-gen-btn"
           :disabled="creating || inviteBlockedIssues.length > 0"
@@ -32,21 +44,7 @@
         >
           {{ creating ? '创建中…' : '生成邀请链接（5 天有效）' }}
         </button>
-        <div v-if="inviteBlockedIssues.length" class="sc-blocked">
-          <p class="sc-blocked-title">
-            族谱有 {{ inviteBlockedIssues.length }} 个错误，修正后才能邀请协作
-          </p>
-          <ul class="sc-blocked-list">
-            <li v-for="issue in inviteBlockedIssues" :key="issue.id">
-              <span class="sc-blocked-code">{{ issue.code }}</span>
-              <span class="sc-blocked-name">{{ issue.memberName }}</span>
-              <span class="sc-blocked-msg">{{ issue.message }}</span>
-            </li>
-          </ul>
-          <p class="sc-blocked-hint">
-            协作者会继承这棵树的基础数据；带着错误邀请，对方一进来就无法提交。
-          </p>
-        </div>
+
         <div v-if="lastCreatedUrl" class="sc-url-row">
           <input
             class="sc-url-input"
@@ -212,6 +210,13 @@
       <el-button @click="emit('update:modelValue', false)">关闭</el-button>
     </template>
   </el-dialog>
+
+  <!-- 邀请被错误拦住时，明细在这里查看：复用数据健康中心，不再另写一套列表 -->
+  <DataValidationDialog
+    v-model="healthVisible"
+    :issues="inviteBlockedIssues"
+    readonly
+  />
 </template>
 
 <script setup>
@@ -228,6 +233,7 @@ import { generateShareToken, getShareToken, revokeShareToken } from '../../servi
 import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeValidation } from '../../composables/useTreeValidation'
+import DataValidationDialog from './DataValidationDialog.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -253,10 +259,12 @@ const { validateTree } = useTreeValidation()
 /**
  * 邀请前拦截：树里有 error 就不能邀请。
  *
- * 只在打开弹窗 / 关闭弹窗后计算，不在渲染函数里反复跑规则——
- * 校验会遍历整棵树，且规则只应当在一处维护（validateFamilyData）。
+ * 规则只在一处维护（validateFamilyData）。这里只算错误数量并禁按钮，
+ * 明细不铺在邀请面板里——点「查看详情」复用数据健康中心，
+ * 避免同一套问题在两处各写一份排版。
  */
 const inviteBlockedIssues = ref([])
+const healthVisible = ref(false)
 
 function refreshInviteGuard() {
   if (isEditor.value || !props.treeId) {
@@ -265,6 +273,16 @@ function refreshInviteGuard() {
   }
   inviteBlockedIssues.value = validateTree(props.treeId).errors
 }
+
+/** 打开数据健康中心查看明细（只读：被查看的树未必是当前画布里的树） */
+function openHealthChecks() {
+  healthVisible.value = true
+}
+
+// 健康中心关掉后重算一次：用户可能顺手改了数据，回到面板应看到最新错误数
+watch(healthVisible, (visible) => {
+  if (!visible) refreshInviteGuard()
+})
 
 /** 打开审合面板：先关掉本弹窗，避免两层遮罩叠加 */
 function openReview() {
@@ -647,55 +665,58 @@ watch(
 .sc-blocked {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 9px 11px;
+  gap: 5px;
+  padding: 10px 12px;
+  margin-bottom: 2px;
   border-radius: 8px;
   background: rgba(253, 232, 232, 0.7);
   border: 1px solid rgba(192, 57, 43, 0.28);
 }
-.sc-blocked-title {
-  margin: 0;
+.sc-blocked-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sc-blocked-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(192, 57, 43, 0.14);
+  color: #c0392b;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.sc-blocked-text {
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
   font-weight: 600;
   color: #c0392b;
   line-height: 1.5;
 }
-.sc-blocked-list {
-  list-style: none;
-  margin: 0;
+.sc-blocked-link {
+  flex-shrink: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: 132px;
-  overflow-y: auto;
-}
-.sc-blocked-list li {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
+  border: none;
+  background: none;
+  cursor: pointer;
   font-size: 12px;
-  line-height: 1.5;
-  color: var(--gm-text-primary);
-}
-.sc-blocked-code {
-  flex-shrink: 0;
-  font-size: 11px;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: rgba(192, 57, 43, 0.12);
+  font-weight: 600;
   color: #c0392b;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
-.sc-blocked-name {
-  flex-shrink: 0;
-  color: var(--gm-text-muted);
-}
-.sc-blocked-msg {
-  min-width: 0;
-  word-break: break-word;
+.sc-blocked-link:hover {
+  opacity: 0.75;
 }
 .sc-blocked-hint {
   margin: 0;
+  padding-left: 23px;
   font-size: 11px;
   line-height: 1.5;
   color: var(--gm-text-muted);
