@@ -175,16 +175,31 @@ describe('useChangeReview · 写入本机（阶段一）', () => {
     expect(result.reason).toContain('关系悬空')
     expect(tree.members.map(m => m.id)).toEqual([1])
   })
+
+  it('同一提交已写入本机后不可再写', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review } = setup()
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    const again = await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+
+    expect(again.ok).toBe(false)
+    expect(again.reason).toContain('已写入本机')
+  })
 })
 
 describe('useChangeReview · 发布并记账（阶段二）', () => {
-  it('发布成功后才记账，且带 appliedUpdatedAt', async () => {
+  it('发布成功后才整包记账，且带 appliedUpdatedAt', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { review } = setup()
     const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
 
     await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
-    expect(api.resolveChangeItem).not.toHaveBeenCalled()
+    expect(api.resolveAllChanges).not.toHaveBeenCalled()
 
     const result = await review.publishPending(publish)
 
@@ -192,9 +207,8 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
     expect(result.count).toBe(1)
     // 回归：publish 的签名是 (treeId)，早前误传图对象会让 publishTree 返回 null
     expect(publish).toHaveBeenCalledWith(TREE_ID)
-    expect(api.resolveChangeItem).toHaveBeenCalledWith({
+    expect(api.resolveAllChanges).toHaveBeenCalledWith({
       submissionId: 's1',
-      itemId: 'i1',
       decision: 'accept',
       appliedUpdatedAt: NEW_TS,
     })
@@ -214,7 +228,7 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
     expect(result.reason).toContain('已回滚')
     // 本机回到写入前
     expect(tree.members.map(m => m.id)).toEqual([1])
-    expect(api.resolveChangeItem).not.toHaveBeenCalled()
+    expect(api.resolveAllChanges).not.toHaveBeenCalled()
     expect(review.hasUnpublished.value).toBe(false)
   })
 
@@ -228,7 +242,7 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
 
     expect(result.ok).toBe(false)
     expect(tree.members.map(m => m.id)).toEqual([1])
-    expect(api.resolveChangeItem).not.toHaveBeenCalled()
+    expect(api.resolveAllChanges).not.toHaveBeenCalled()
   })
 
   it('没有待发布内容时直接返回', async () => {
@@ -243,7 +257,7 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
     seedTree([{ id: 1, name: '甲' }])
     const { tree, review } = setup()
     const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
-    api.resolveChangeItem.mockRejectedValue(new Error('NOT_PUBLISHED'))
+    api.resolveAllChanges.mockRejectedValue(new Error('NOT_PUBLISHED'))
 
     await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
     const result = await review.publishPending(publish)
@@ -253,7 +267,7 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
     // 本机已发布，不能因为记账失败就回滚（那会让云端与本机不一致）
     expect(tree.members.map(m => m.id)).toEqual([1, 9])
     expect(msg.warning).toHaveBeenCalledWith(
-      expect.stringContaining('部分条目记账失败'),
+      expect.stringContaining('部分提交记账失败'),
     )
   })
 })
@@ -290,9 +304,13 @@ describe('useChangeReview · 拒绝', () => {
   it('整包拒绝', async () => {
     seedTree()
     const { review } = setup()
-    const result = await review.rejectAll({ submissionId: 's1' })
+    const result = await review.rejectAll({ submissionId: 's1', note: '不合适' })
     expect(result.ok).toBe(true)
-    expect(api.resolveAllChanges).toHaveBeenCalledWith({ submissionId: 's1', decision: 'reject' })
+    expect(api.resolveAllChanges).toHaveBeenCalledWith({
+      submissionId: 's1',
+      decision: 'reject',
+      note: '不合适',
+    })
   })
 })
 
@@ -350,6 +368,32 @@ describe('useChangeReview · editor 视角的「我的提交」', () => {
     await review.refresh()
 
     expect(review.groups.value).toEqual([])
+  })
+
+  it('owner 组内提交按时间正序排列', async () => {
+    seedTree()
+    const later = {
+      ...SUB,
+      id: 's2',
+      createdAt: '2026-12-16T12:00:00.000Z',
+    }
+    const earlier = {
+      ...SUB,
+      id: 's1',
+      createdAt: '2026-12-16T10:00:00.000Z',
+    }
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      updatedAt: CLOUD_TS,
+      groups: [{
+        authorId: 'editor-1',
+        authorName: '李明',
+        submissions: [later, earlier],
+      }],
+    })
+    const { review } = setup()
+    await review.refresh()
+    expect(review.groups.value[0].submissions.map(s => s.id)).toEqual(['s1', 's2'])
   })
 
   it('owner 响应仍按 groups 分组，并且可以审合', async () => {

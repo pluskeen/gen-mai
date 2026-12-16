@@ -1,13 +1,15 @@
 /**
  * useChangeReview.js
- * owner 侧：拉取待审合变更包 → 把条目写入本机正式副本 → 发布 → 记账。
+ * owner 侧：拉取待审合变更包 → 整包写入本机正式副本 → 发布 → 记账。
  *
- * 两阶段（文档 §6.1 / §9.4）：
- *   阶段一「写入本机」  applySelection：应用条目（含依赖闭包）到本机树，不推送
- *   阶段二「立即发布」  publishPending：push_tree 成功后，才把对应 item 记为 accepted
+ * 两阶段：
+ *   阶段一「写入本机」  applySelection：整包应用（含依赖闭包）到本机树，不推送
+ *   阶段二「立即发布」  publishPending：push_tree 成功后，才把对应包记为 accepted
+ *
+ * 审合粒度：整包，不可勾选单条。同作者多次提交须按时间正序处理（见 changeReviewOrder）。
  *
  * 为什么必须分两步而不是一步做完：
- *   - 记账（resolveItem）要求 appliedUpdatedAt 等于云端 trees.updated_at，
+ *   - 记账（resolveAll）要求 appliedUpdatedAt 等于云端 trees.updated_at，
  *     只有 push 成功才能拿到；先记账再推送会出现「列表已接受、云端没变」。
  *   - 分开后 owner 可以连续处理多个变更包，最后一次发布，减少无意义的整树推送。
  *
@@ -17,6 +19,7 @@
 import { ElMessage } from 'element-plus'
 import { computed, ref } from 'vue'
 import { applyItems, detectConflicts, planClosure } from '../services/changeApply'
+import { isOpenItem, sortSubmissionsAsc } from '../services/changeReviewOrder'
 import {
   ChangeSubmitError,
   listChanges,
@@ -103,7 +106,10 @@ export function useChangeReview(treeIdRef) {
       const list = Array.isArray(data?.submissions)
         ? [{ authorId: null, authorName: '', submissions: data.submissions }]
         : (data?.groups ?? [])
-      groups.value = list.filter(g => g.submissions.length > 0)
+      // 组内按提交时间正序：最早的待合并包排在最前，方便按序处理
+      groups.value = list
+        .map(g => ({ ...g, submissions: sortSubmissionsAsc(g.submissions ?? []) }))
+        .filter(g => g.submissions.length > 0)
       updatedAt.value = data?.updatedAt ?? null
     } catch (e) {
       lastError.value = e
@@ -114,12 +120,12 @@ export function useChangeReview(treeIdRef) {
   }
 
   /**
-   * 阶段一：把所选条目写入本机。
+   * 阶段一：把整包待处理条目写入本机（全有或全无，不可部分接受）。
    *
    * @param {object} params
    * @param {string} params.submissionId
    * @param {object[]} params.items 该包全部条目
-   * @param {Array<string|number>} params.selectedIds 要接受的条目 id
+   * @param {Array<string|number>} [params.selectedIds] 要接受的条目 id；缺省 = 全部 pending/conflict
    * @param {(graph: object) => { errors: any[] }} [params.validate]
    * @returns {Promise<{
    *   ok: boolean, appliedIds?: any[], conflicts?: any[], implied?: any[],
@@ -129,6 +135,10 @@ export function useChangeReview(treeIdRef) {
   async function applySelection({ submissionId, items, selectedIds, validate }) {
     const id = treeId()
     if (!id) return { ok: false, reason: '缺少族谱' }
+
+    if (pendingResolutions.value.some(e => e.submissionId === submissionId)) {
+      return { ok: false, reason: '该提交已写入本机，请先发布或撤回' }
+    }
 
     // 0. 对齐检查：本机必须已是云端最新正式版。
     //    落后时若照常写入，push 会把其他设备的改动整树回退掉。
@@ -140,27 +150,41 @@ export function useChangeReview(treeIdRef) {
       return { ok: false, reason: '本机版本落后，请先拉取云端最新版本' }
     }
 
-    // 依赖闭包 + 冲突预判（都在写入前完成）
+    const ids = selectedIds?.length
+      ? selectedIds
+      : (items ?? []).filter(isOpenItem).map(it => it.id)
+    if (!ids.length) return { ok: false, reason: '没有可应用的条目' }
+
+    // 依赖闭包 + 冲突预判（都在写入前完成）；整包要求所选条目全部可写
     const before = snapshotLocal()
-    const { planIds, implied, blocked } = planClosure({ items, selectedIds, graph: before })
+    const { planIds, implied, blocked } = planClosure({ items, selectedIds: ids, graph: before })
+    const missing = ids.filter(itemId => !planIds.includes(itemId))
+    if (missing.length) {
+      const hit = blocked.find(b => missing.includes(b.itemId))
+      return {
+        ok: false,
+        reason: hit?.reason ?? '本包存在无法一并应用的条目，请整包拒绝或先处理依赖',
+        blocked,
+        implied,
+      }
+    }
     if (planIds.length === 0) {
       return { ok: false, reason: blocked[0]?.reason ?? '没有可应用的条目', blocked, implied }
     }
 
     const planned = items.filter(it => planIds.includes(it.id))
-    const conflicted = new Set(detectConflicts(planned, before).map(p => p.itemId))
-    const clean = planned.filter(it => !conflicted.has(it.id))
-    if (clean.length === 0) {
+    const conflicted = detectConflicts(planned, before)
+    if (conflicted.length > 0) {
       return {
         ok: false,
-        reason: '所选条目在正式版中已被改动，请先同步或标记为拒绝',
-        conflicts: planned,
+        reason: '本包在正式版中已有改动冲突，请先同步或整包拒绝',
+        conflicts: conflicted,
         blocked,
         implied,
       }
     }
 
-    const result = applyItems(before, clean, { implied })
+    const result = applyItems(before, planned, { implied })
 
     if (typeof validate === 'function') {
       const { errors } = validate(result.graph) ?? { errors: [] }
@@ -193,7 +217,7 @@ export function useChangeReview(treeIdRef) {
     return {
       ok: appliedIds.length > 0,
       appliedIds,
-      conflicts: [...result.conflicts, ...planned.filter(it => conflicted.has(it.id))],
+      conflicts: result.conflicts,
       blocked,
       implied,
       reason: appliedIds.length > 0 ? undefined : '没有可写入的条目',
@@ -229,22 +253,19 @@ export function useChangeReview(treeIdRef) {
         return { ok: false, reason: '发布未完成，本机已回滚' }
       }
 
-      // 记账：逐条 resolveItem，服务端校验 appliedUpdatedAt == trees.updated_at
+      // 记账：整包 resolveAll，服务端校验 appliedUpdatedAt == trees.updated_at
       let recorded = 0
       for (const entry of entries) {
-        for (const itemId of entry.itemIds) {
-          try {
-            await resolveChangeItem({
-              submissionId: entry.submissionId,
-              itemId,
-              decision: 'accept',
-              appliedUpdatedAt: pushed.updatedAt,
-            })
-            recorded += 1
-          } catch (e) {
-            lastError.value = e
-            ElMessage.warning('已发布到云端，但部分条目记账失败，请稍后重试')
-          }
+        try {
+          await resolveAllChanges({
+            submissionId: entry.submissionId,
+            decision: 'accept',
+            appliedUpdatedAt: pushed.updatedAt,
+          })
+          recorded += entry.itemIds.length
+        } catch (e) {
+          lastError.value = e
+          ElMessage.warning('已发布到云端，但部分提交记账失败，请稍后重试')
         }
       }
 
@@ -283,9 +304,9 @@ export function useChangeReview(treeIdRef) {
   }
 
   /** 整包拒绝 */
-  async function rejectAll({ submissionId }) {
+  async function rejectAll({ submissionId, note }) {
     try {
-      await resolveAllChanges({ submissionId, decision: 'reject' })
+      await resolveAllChanges({ submissionId, decision: 'reject', note })
       await refresh()
       return { ok: true }
     } catch (e) {

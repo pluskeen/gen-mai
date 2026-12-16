@@ -705,7 +705,6 @@ onBeforeUnmount(() => {
 .ft-badge-partner {
   border-color: #b9ad94;
   color: #6b5d3d;
-  border-style: dashed;
 }
 .ft-card.is-current .ft-badge-deceased {
   right: calc(7px + var(--ft-seal-size, 16px));

@@ -43,7 +43,7 @@
         <div class="sc-section-title">{{ isEditor ? '我的提交' : '变更合并' }}</div>
         <p class="sc-tip">{{ isEditor
           ? '你提交的变更由维护人合并；被拒绝的条目可以在此查看。'
-          : '协作者的提交按人分组，逐条接受后再发布到云端。' }}</p>
+          : '协作者的提交按人分组、按时间整包合并，再发布到云端。' }}</p>
         <button class="sc-gen-btn" @click="openReview">
           {{ isEditor ? '查看我的提交' : '合并变更' }}
         </button>

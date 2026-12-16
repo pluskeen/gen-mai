@@ -14,21 +14,22 @@
       </div>
 
       <template v-else>
-        <!-- 按协作者分组：不同人的提交不糅合（§9.4）。editor 只有自己，不显示组头 -->
+        <!-- 按协作者分组；组内按提交时间正序。editor 只有自己，不显示组头 -->
         <section v-for="group in groups" :key="group.authorId ?? 'mine'" class="crd-group">
           <div v-if="canReview" class="crd-group-head">
             <span class="crd-author">{{ group.authorName }}</span>
             <span v-if="group.authorActive === false" class="crd-author-gone">已离开</span>
-            <span class="crd-group-meta">{{ group.submissions.length }} 次提交</span>
+            <span class="crd-group-meta">{{ group.submissions.length }} 次提交 · 按时间依次合并</span>
           </div>
 
           <article
             v-for="sub in group.submissions"
             :key="sub.id"
             class="crd-sub"
+            :class="{ 'crd-sub--locked': canReview && isOpenSub(sub) && !canAct(group, sub) }"
           >
             <header class="crd-sub-head">
-              <span class="crd-time">{{ formatTime(sub.createdAt) }}</span>
+              <time class="crd-time" :datetime="sub.createdAt">{{ formatTime(sub.createdAt) }}</time>
               <span class="crd-sep">·</span>
               <span class="crd-count">{{ sub.counts.total }} 条</span>
               <span class="crd-sep">·</span>
@@ -46,15 +47,8 @@
                 class="crd-item"
                 :class="[`crd-item--${itemTone(item.kind)}`, { 'is-settled': !isOpen(item) }]"
               >
-                <el-checkbox
-                  v-if="isOpen(item) && canReview"
-                  :model-value="selected[item.id] ?? false"
-                  @update:model-value="(v) => toggle(item, v)"
-                />
-                <span v-else class="crd-item-placeholder"></span>
-
                 <div class="crd-item-main">
-                  <button class="crd-item-text" @click="toggleExpand(item.id)">
+                  <button class="crd-item-text" type="button" @click="toggleExpand(item.id)">
                     {{ describe(item) }}
                   </button>
                   <div v-if="expanded[item.id]" class="crd-item-detail">
@@ -77,36 +71,35 @@
               </li>
             </ul>
 
-            <!-- 依赖闭包提示：勾选删除成员时出现 -->
             <p v-if="closureHint(sub)" class="crd-closure">{{ closureHint(sub) }}</p>
 
-            <!-- 底部操作条：作用于本包的待处理条目。editor 只读，不显示 -->
-            <footer v-if="canReview" class="crd-sub-actions">
-              <span class="crd-picked">已选 {{ pickedCount(sub) }} 条</span>
-              <el-button
-                size="small"
-                :disabled="pickedCount(sub) === 0 || busy"
-                :loading="busy"
-                @click="handleAcceptPicked(sub)"
-              >
-                接受所选 {{ pickedCount(sub) }} 条
-              </el-button>
-              <el-button
-                size="small"
-                :disabled="pickedCount(sub) === 0 || busy"
-                @click="handleRejectPicked(sub)"
-              >
-                拒绝所选
-              </el-button>
-              <el-button
-                v-if="openItems(sub).length > 0"
-                size="small"
-                type="primary"
-                :disabled="busy"
-                @click="handleAcceptAll(sub)"
-              >
-                全部接受
-              </el-button>
+            <!-- 整包操作：不可勾选单条；同作者须先处理更早的提交 -->
+            <footer v-if="canReview && isOpenSub(sub)" class="crd-sub-actions">
+              <template v-if="isLocalPending(sub)">
+                <span class="crd-picked">已写入本机，待发布</span>
+              </template>
+              <template v-else-if="!canAct(group, sub)">
+                <span class="crd-picked">需先合并更早的提交</span>
+              </template>
+              <template v-else>
+                <span class="crd-picked">整包 {{ openItems(sub).length }} 条</span>
+                <el-button
+                  size="small"
+                  type="primary"
+                  :disabled="busy"
+                  :loading="busy"
+                  @click="handleAcceptAll(sub)"
+                >
+                  接受整包
+                </el-button>
+                <el-button
+                  size="small"
+                  :disabled="busy"
+                  @click="handleRejectAll(sub)"
+                >
+                  拒绝整包
+                </el-button>
+              </template>
             </footer>
           </article>
         </section>
@@ -124,7 +117,7 @@
           </el-button>
         </template>
         <template v-else-if="canReview">
-          <span class="crd-footer-hint">接受变更会先写入本机，确认无误后再发布</span>
+          <span class="crd-footer-hint">整包接受会先写入本机，确认无误后再发布</span>
           <el-button size="small" @click="emit('update:modelValue', false)">关闭</el-button>
         </template>
         <template v-else>
@@ -134,15 +127,15 @@
       </div>
     </template>
 
-    <!-- 拒绝确认：理由可选，对方可见（§9.5） -->
+    <!-- 拒绝确认：整包；理由可选，对方可见 -->
     <el-dialog
       v-model="rejectVisible"
-      title="拒绝变更"
+      title="拒绝整包"
       width="420px"
       align-center
       append-to-body
     >
-      <p class="crd-confirm-line">将拒绝 {{ rejectCount }} 条变更</p>
+      <p class="crd-confirm-line">将拒绝本包全部 {{ rejectCount }} 条变更</p>
       <el-input
         v-model="rejectNote"
         type="textarea"
@@ -152,11 +145,11 @@
       />
       <template #footer>
         <el-button @click="rejectVisible = false">取消</el-button>
-        <el-button type="danger" :loading="busy" @click="confirmReject">拒绝 {{ rejectCount }} 条</el-button>
+        <el-button type="danger" :loading="busy" @click="confirmReject">拒绝整包</el-button>
       </template>
     </el-dialog>
 
-    <!-- 危险确认：含删除时列出数量与红字（§9.4） -->
+    <!-- 危险确认：整包写入；含删除时列出数量与红字 -->
     <el-dialog
       v-model="confirmVisible"
       title="写入本机"
@@ -164,11 +157,11 @@
       align-center
       append-to-body
     >
-      <p class="crd-confirm-line">将把 {{ confirmCount }} 条变更写入本机</p>
+      <p class="crd-confirm-line">将把本包全部 {{ confirmCount }} 条变更写入本机</p>
       <p v-if="confirmDanger" class="crd-confirm-danger">{{ confirmDanger }}</p>
       <template #footer>
         <el-button @click="confirmVisible = false">取消</el-button>
-        <el-button type="primary" :loading="busy" @click="confirmAccept">写入 {{ confirmCount }} 条</el-button>
+        <el-button type="primary" :loading="busy" @click="confirmAccept">写入整包</el-button>
       </template>
     </el-dialog>
   </el-drawer>
@@ -179,6 +172,12 @@ import { ElMessage } from 'element-plus'
 import { computed, reactive, ref, watch } from 'vue'
 import { useChangeReview } from '../../composables/useChangeReview'
 import { planClosure } from '../../services/changeApply'
+import {
+  canMergeSubmission,
+  formatSubmissionTime,
+  isOpenItem,
+  isOpenSubmission,
+} from '../../services/changeReviewOrder'
 import { buildMemberMap, describeItem, itemTone, summarizeCounts } from '../../services/changeSummary'
 import { useTreeStore } from '../../stores/treeStore'
 
@@ -199,8 +198,6 @@ const canReview = computed(() => review.canReview.value)
 const loading = computed(() => review.loading.value)
 const busy = ref(false)
 
-/** item.id -> 是否勾选 */
-const selected = reactive({})
 /** item.id -> 是否展开明细 */
 const expanded = reactive({})
 
@@ -229,19 +226,23 @@ function describe(item) {
 }
 
 function isOpen(item) {
-  return item.status === 'pending' || item.status === 'conflict'
+  return isOpenItem(item)
+}
+
+function isOpenSub(sub) {
+  return isOpenSubmission(sub)
 }
 
 function openItems(sub) {
-  return sub.items.filter(isOpen)
+  return (sub.items ?? []).filter(isOpen)
 }
 
-function pickedCount(sub) {
-  return sub.items.filter(it => isOpen(it) && selected[it.id]).length
+function canAct(group, sub) {
+  return canMergeSubmission(group.submissions, sub.id)
 }
 
-function toggle(item, value) {
-  selected[item.id] = Boolean(value)
+function isLocalPending(sub) {
+  return review.pendingResolutions.value.some(e => e.submissionId === sub.id)
 }
 
 function toggleExpand(itemId) {
@@ -317,9 +318,17 @@ function detailRows(item) {
   return rows
 }
 
-/** 依赖闭包提示：勾选的删除成员会连带哪些关系 */
+function findGroup(sub) {
+  return groups.value.find(g => g.submissions.some(s => s.id === sub.id))
+}
+
+/** 依赖闭包提示：整包接受删除成员时会连带哪些关系 */
 function closureHint(sub) {
-  const ids = sub.items.filter(it => isOpen(it) && selected[it.id]).map(it => it.id)
+  const group = findGroup(sub)
+  if (!canReview.value || !group || !isOpenSub(sub) || !canAct(group, sub) || isLocalPending(sub)) {
+    return ''
+  }
+  const ids = openItems(sub).map(it => it.id)
   if (!ids.length) return ''
   const { implied } = planClosure({
     items: sub.items,
@@ -327,12 +336,11 @@ function closureHint(sub) {
     graph: { members: treeStore.members, relationships: treeStore.relationships },
   })
   if (!implied.length) return ''
-  return `将一并接受 ${implied.length} 条关系删除`
+  return `接受整包时将一并删除 ${implied.length} 条关系`
 }
 
 async function refresh() {
   await review.refresh()
-  Object.keys(selected).forEach(key => delete selected[key])
 }
 
 watch(
@@ -346,16 +354,17 @@ function makeValidator() {
   return () => ({ errors: [] })
 }
 
-async function runAccept(sub, ids) {
+async function runAccept(sub) {
+  const ids = openItems(sub).map(it => it.id)
   if (!ids.length) return
   const items = sub.items
-  const hasDelete = items.some(it => ids.includes(it.id) && it.kind === 'member_delete')
+  const deleteCount = items.filter(it => ids.includes(it.id) && it.kind === 'member_delete').length
   const relationDeletes = items.filter(it => ids.includes(it.id) && it.kind === 'relation_delete').length
 
   pendingConfirm = { sub, ids }
   confirmCount.value = ids.length
-  confirmDanger.value = hasDelete
-    ? `其中删除成员 ${items.filter(it => ids.includes(it.id) && it.kind === 'member_delete').length} 人${relationDeletes ? `、${relationDeletes} 条关系` : ''}，删除后无法撤销。`
+  confirmDanger.value = deleteCount
+    ? `其中删除成员 ${deleteCount} 人${relationDeletes ? `、${relationDeletes} 条关系` : ''}，删除后无法撤销。`
     : ''
   confirmVisible.value = true
 }
@@ -372,12 +381,12 @@ async function confirmAccept() {
       validate: makeValidator(),
     })
     if (!result.ok) {
-      ElMessage.warning(result.reason ?? '未能写入所选变更')
+      ElMessage.warning(result.reason ?? '未能写入整包变更')
       return
     }
     confirmVisible.value = false
     pendingConfirm = null
-    ElMessage.success(`已写入本机 ${result.appliedIds.length} 条，请点「立即发布」`)
+    ElMessage.success(`已写入本机整包 ${result.appliedIds.length} 条，请点「立即发布」`)
     emit('reviewed', { unpublished: true })
     await refresh()
   } finally {
@@ -410,20 +419,14 @@ async function discard() {
   ElMessage.info('已撤回本机写入')
 }
 
-function handleAcceptPicked(sub) {
-  const ids = sub.items.filter(it => isOpen(it) && selected[it.id]).map(it => it.id)
-  runAccept(sub, ids)
-}
-
 function handleAcceptAll(sub) {
-  const ids = openItems(sub).map(it => it.id)
-  runAccept(sub, ids)
+  runAccept(sub)
 }
 
-async function handleRejectPicked(sub) {
-  const ids = sub.items.filter(it => isOpen(it) && selected[it.id]).map(it => it.id)
+function handleRejectAll(sub) {
+  const ids = openItems(sub)
   if (!ids.length) return
-  pendingReject = { sub, ids }
+  pendingReject = { sub }
   rejectCount.value = ids.length
   rejectNote.value = ''
   rejectVisible.value = true
@@ -431,16 +434,18 @@ async function handleRejectPicked(sub) {
 
 async function confirmReject() {
   if (!pendingReject) return
-  const { sub, ids } = pendingReject
+  const { sub } = pendingReject
   const note = rejectNote.value.trim() || undefined
   busy.value = true
   try {
-    for (const itemId of ids) {
-      await review.rejectItem({ submissionId: sub.id, itemId, note })
+    const result = await review.rejectAll({ submissionId: sub.id, note })
+    if (!result.ok) {
+      ElMessage.warning(result.reason ?? '拒绝失败')
+      return
     }
     rejectVisible.value = false
     pendingReject = null
-    ElMessage.success(`已拒绝 ${ids.length} 条`)
+    ElMessage.success('已拒绝整包')
     emit('reviewed', { unpublished: false })
     await refresh()
   } finally {
@@ -449,13 +454,7 @@ async function confirmReject() {
 }
 
 function formatTime(ts) {
-  if (!ts) return ''
-  const diff = Math.floor((Date.now() - new Date(ts)) / 1000)
-  if (diff < 60) return '刚刚'
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
-  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} 天前`
-  return new Date(ts).toLocaleDateString('zh-CN')
+  return formatSubmissionTime(ts)
 }
 </script>
 
@@ -522,13 +521,21 @@ function formatTime(ts) {
   border: 1px solid rgba(200, 196, 188, 0.55);
   background: rgba(255, 255, 255, 0.5);
 }
+.crd-sub--locked {
+  opacity: 0.72;
+}
 .crd-sub-head {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
-.crd-time { font-size: 12px; color: var(--gm-text-primary); }
+.crd-time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--gm-text-primary);
+  font-weight: 600;
+}
 .crd-sep  { color: #c4b9a8; font-size: 11px; }
 .crd-count { font-size: 11px; color: var(--gm-text-muted); }
 
@@ -564,41 +571,18 @@ function formatTime(ts) {
 .crd-item {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  /* 左侧色条占 3px，内边距若为 0，文字会直接贴着色条；
-     与右侧及 .crd-item-detail 的 8px 对齐 */
+  gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
   background: rgba(245, 243, 238, 0.55);
   border: 1px solid rgba(200, 196, 188, 0.35);
 }
-
-/* 复选框与占位符只占一个 14px 的方形，且不参与撑高行：
-   el-checkbox 自带 height:32px，会把这一行拉到 32px 高，
-   而展开后 .crd-item-detail 是独立块，视觉上就"错行"了。
-   对齐靠下方 .crd-item-text 的首行高度，不靠 flex 居中。 */
-.crd-item > .el-checkbox {
-  flex: 0 0 14px;
-  width: 14px;
-  height: 14px;
-  /* 与 .crd-item-text 首行（12px × 1.5 = 18px）垂直居中 */
-  margin-top: 2px;
-  margin-right: 0;
-}
 .crd-item.is-settled { opacity: 0.6; }
 
-/* 左侧色条承载语义（§9.2） */
+/* 左侧色条承载语义 */
 .crd-item--add    { border-left: 3px solid #4a7c57; }
 .crd-item--update { border-left: 3px solid #3f5c6e; }
 .crd-item--danger { border-left: 3px solid #a63d32; }
-
-/* 占位符与复选框同宽同高、同样上边距，保证有无勾选框时文字起点一致 */
-.crd-item-placeholder {
-  flex: 0 0 14px;
-  width: 14px;
-  height: 14px;
-  margin-top: 2px;
-}
 
 .crd-item-main {
   flex: 1;

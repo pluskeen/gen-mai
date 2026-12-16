@@ -3,7 +3,7 @@
  * tree-changes：协作变更审合的唯一读写入口。
  *
  * 正式树（trees / members / relationships）只接受 owner 经 push_tree 发布；
- * 协作者的改动先提交到这里，由 owner 逐条 / 整包审合，写入 owner 本机后 push。
+ * 协作者的改动先提交到这里，由 owner 整包审合，写入 owner 本机后 push。
  *
  * action（全部 POST + { action }）：
  *   submit      editor  提交变更包（校验协作身份 + 基线 + 依赖完整性）
