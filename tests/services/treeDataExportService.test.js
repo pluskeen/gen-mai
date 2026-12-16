@@ -138,5 +138,33 @@ describe("exportService", () => {
         ownerUserId: "user-123",
       });
     });
+
+    it("同名族谱已存在时自动改名，避免撞上 trees_user_name_unique", () => {
+      const taken = new Set(["族谱A", "族谱A(导入)"]);
+      const treeListStore = mockStore({
+        createTree: vi.fn().mockReturnValue("fresh-id"),
+        hasTreeNameConflict: vi.fn((n) => taken.has(n)),
+      });
+
+      const result = applyImport(baseTree, treeListStore, "new", { ownerUserId: "user-123" });
+
+      expect(result.name).toBe("族谱A(导入 2)");
+      expect(treeListStore.createTree).toHaveBeenCalledWith(
+        "族谱A(导入 2)",
+        expect.objectContaining({ ownerUserId: "user-123" }),
+      );
+    });
+
+    it("草稿导入（无账号）不做重名避让", () => {
+      const treeListStore = mockStore({
+        createTree: vi.fn().mockReturnValue("draft-id"),
+        hasTreeNameConflict: vi.fn(() => true),
+      });
+
+      const result = applyImport(baseTree, treeListStore, "new");
+
+      expect(result.name).toBe("族谱A");
+      expect(treeListStore.hasTreeNameConflict).not.toHaveBeenCalled();
+    });
   });
 });

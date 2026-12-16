@@ -8,7 +8,7 @@
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
     <el-form label-width="88px" @submit.prevent>
-      <el-form-item label="族谱名称" required>
+      <el-form-item label="族谱名称" required :error="nameTaken ? '已有同名族谱，请换一个名称' : ''">
         <el-input
           v-model="name"
           maxlength="40"
@@ -43,7 +43,8 @@
 
 <script setup>
 import { ElMessage } from "element-plus";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
+import { useTreeListStore } from "../../stores/treeListStore.js";
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -51,12 +52,25 @@ const props = defineProps({
   treeName: { type: String, default: "" },
   dateCalendar: { type: String, default: "solar" },
   marriagePolicy: { type: String, default: "plural" },
+  /** 未归属账号的草稿树没有云端唯一性要求 */
+  ownerUserId: { type: String, default: null },
 });
 const emit = defineEmits(["update:modelValue", "save"]);
 
+const treeListStore = useTreeListStore();
 const name = ref("");
 const dateCalendar = ref("solar");
 const marriagePolicy = ref("plural");
+
+/** 实时判重：改了名字立刻能看出来，不用等点保存 */
+const nameTaken = computed(() => {
+  const trimmed = name.value.trim();
+  if (!trimmed || trimmed === props.treeName) return false;
+  return treeListStore.hasTreeNameConflict(trimmed, {
+    excludeId: props.treeId,
+    ownerUserId: props.ownerUserId || undefined,
+  });
+});
 
 watch(
   () => props.modelValue,
@@ -72,6 +86,10 @@ function handleSave() {
   const trimmed = name.value.trim();
   if (!trimmed) {
     ElMessage.warning("名称不能为空");
+    return;
+  }
+  if (nameTaken.value) {
+    ElMessage.warning(`已有同名族谱「${trimmed}」，请换一个名称`);
     return;
   }
   emit("save", {

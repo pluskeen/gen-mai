@@ -63,6 +63,13 @@ COMMENT ON COLUMN public.trees.content_hash IS
 
 CREATE INDEX trees_user_id_idx ON public.trees (user_id);
 
+-- 同一账号下族谱名唯一（跨账号互不影响；共享给我的树不在我的 user_id 下，天然不参与）。
+-- 用 DEFERRABLE：push_tree 的「新建/改名」与后续写入在同一事务里，报错要落在提交点，
+-- 便于前端拿到约束名。大小写与首尾空格已在写入前 btrim，唯一性按字面值判定。
+ALTER TABLE public.trees
+  ADD CONSTRAINT trees_user_name_unique
+  UNIQUE (user_id, name) DEFERRABLE INITIALLY DEFERRED;
+
 -- ── tree_share_settings：只读分享配置（拆表，避免列级泄露）──────
 -- 为什么独立成表：PostgREST 无法按行限制列，trees 一旦对协作者开放 SELECT，
 -- share_password_hash / share_token 就会一起被读走。拆表后整表 REVOKE，

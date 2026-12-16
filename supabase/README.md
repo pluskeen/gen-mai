@@ -10,7 +10,7 @@ migrations/20261204000001_init_schema.sql
 
 | 表 | 说明 |
 |----|------|
-| `trees` | 族谱元数据（名称、称谓别名、日期偏好、婚姻制度）。**不含分享密钥** |
+| `trees` | 族谱元数据（名称、称谓别名、日期偏好、婚姻制度）。**不含分享密钥**。同一账号下名称唯一（`trees_user_name_unique`） |
 | `tree_share_settings` | 只读分享配置（token / 过期 / 隐藏字段 / 密码哈希 / 访问统计）。**整表 REVOKE**，仅 service_role 与 RPC 可访问 |
 | `members` | 成员；主键 `(tree_id, id)`，`id` 由客户端生成 |
 | `relationships` | 关系；类型仅 `child` / `adopted_child` / `sibling` / `spouse` / `divorced` / `partner` |
@@ -23,6 +23,8 @@ migrations/20261204000001_init_schema.sql
 函数、触发器与列级权限以 SQL 为准，本文不复述。
 
 关系语义：亲子只存「父母 `member_id` → 子女 `related_id`」；兄弟姐妹一条 `sibling`（长者在 `attrs.elderId`）；婚姻为 `spouse` / `divorced` / `partner`。
+
+族谱重名：`trees_user_name_unique (user_id, name)`，同一账号下不允许同名（跨账号互不影响；共享给我的树在别人 `user_id` 下，不参与）。约束是 `DEFERRABLE INITIALLY DEFERRED`，`push_tree` 事务内不会中途触发，报错落在提交点。前端在新建 / 改名 / 导入三处提前判重，判据与约束一致（`treeListStore.hasTreeNameConflict`），避免「前端放过、同步才被拒」。
 
 ## 如何执行
 

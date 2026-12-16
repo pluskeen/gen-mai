@@ -104,6 +104,31 @@ export function parseImportFile(jsonText, treeListStore) {
 }
 
 /**
+ * 挑选一个不与同账号现有族谱重名的名称。
+ *
+ * 导入不能因为重名就失败：数据库有 trees_user_name_unique，导入的备份往往
+ * 与本地已有族谱同名（甚至就是它自己的备份）。这里按「名称(导入)」「名称(导入 2)」
+ * 的顺序找一个空位，保证导入出来的树能正常上云。
+ *
+ * @param {string} base 期望名称
+ * @param {{ hasTreeNameConflict?: Function }} treeListStore
+ * @param {string|null} ownerUserId 归属账号；草稿传 null 时不判重
+ */
+export function uniqueTreeName(base, treeListStore, ownerUserId) {
+  const name = String(base ?? '').trim() || '导入的族谱'
+  if (!ownerUserId || typeof treeListStore.hasTreeNameConflict !== 'function') return name
+  const taken = (n) => treeListStore.hasTreeNameConflict(n, { ownerUserId })
+  if (!taken(name)) return name
+  let candidate = `${name}(导入)`
+  let i = 2
+  while (taken(candidate)) {
+    candidate = `${name}(导入 ${i})`
+    i += 1
+  }
+  return candidate
+}
+
+/**
  * 将单棵 tree 数据写入本地。
  * @param {object} tree - { id, name, dateCalendar?, marriagePolicy?, titleAliases, members, relationships }
  * @param {{ trees: { id }[], createTree: Function, updateTreeSettings: Function }} treeListStore
@@ -131,13 +156,15 @@ export function applyImport(tree, treeListStore, mode, { ownerUserId = null } = 
   }
 
   if (mode === 'duplicate') {
-    const newId = treeListStore.createTree(`${tree.name}(导入)`, { ...settings, ownerUserId })
+    const dupeName = uniqueTreeName(`${tree.name}(导入)`, treeListStore, ownerUserId)
+    const newId = treeListStore.createTree(dupeName, { ...settings, ownerUserId })
     localStorage.setItem(`zu_pu_tree_${newId}`, data)
-    return { id: newId, name: `${tree.name}(导入)` }
+    return { id: newId, name: dupeName }
   }
 
   // mode === 'new'：总是生成新 id。保留文件里的原 id 会与其他账号已上云的同 id 族谱冲突，导致同步被拒
-  const newId = treeListStore.createTree(tree.name, { ...settings, ownerUserId })
+  const newName = uniqueTreeName(tree.name, treeListStore, ownerUserId)
+  const newId = treeListStore.createTree(newName, { ...settings, ownerUserId })
   localStorage.setItem(`zu_pu_tree_${newId}`, data)
-  return { id: newId, name: tree.name }
+  return { id: newId, name: newName }
 }

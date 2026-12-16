@@ -189,6 +189,7 @@
     :tree-name="settingsTreeName"
     :date-calendar="settingsDateCalendar"
     :marriage-policy="settingsMarriagePolicy"
+    :owner-user-id="settingsOwnerUserId"
     @save="handleSettingsSave"
   />
 </template>
@@ -326,12 +327,15 @@ const settingsTreeId = ref("");
 const settingsTreeName = ref("");
 const settingsDateCalendar = ref("solar");
 const settingsMarriagePolicy = ref("plural");
+const settingsOwnerUserId = ref(null);
 
 function openSettingsDialog(tree) {
   settingsTreeId.value = tree.id;
   settingsTreeName.value = tree.name;
   settingsDateCalendar.value = tree.dateCalendar === "lunar" ? "lunar" : "solar";
   settingsMarriagePolicy.value = normalizeMarriagePolicy(tree.marriagePolicy);
+  // 草稿树不属于任何账号，重名判断不适用
+  settingsOwnerUserId.value = tree.ownerUserId || null;
   settingsDialogVisible.value = true;
   panelOpen.value = false;
 }
@@ -340,31 +344,44 @@ async function handleSettingsSave({ treeId, name, dateCalendar, marriagePolicy }
   const prevPolicy = normalizeMarriagePolicy(
     treeListStore.trees.find((t) => t.id === treeId)?.marriagePolicy,
   );
+
+  // 顺序很关键：数据库有 trees_user_name_unique，重名会在云端被拒。
+  // 先把云端改成功，再改本地 —— 否则云端一失败，本地已经改名，两边就对不上了。
+  let cloudWarn = null;
+  if (authStore.isLoggedIn) {
+    try {
+      const { updatedAt } = await updateTreeMeta(treeId, {
+        name,
+        dateCalendar,
+        marriagePolicy,
+      });
+      setLocalCloudTs(treeId, updatedAt);
+    } catch (e) {
+      console.warn("[settings sync]", e);
+      // 重名是「这个名称不能用」，必须拦在原地，本地也不能改
+      if (e?.code === "TREE_NAME_TAKEN") {
+        ElMessage.warning(e.message);
+        return;
+      }
+      // 其余失败（尚未上云 / 网络）不阻塞本地改名：本地列表照常更新，
+      // 只提示云端没同步上，保留原有的「本地优先」行为
+      cloudWarn = e?.message ?? "请稍后重试";
+    }
+  }
+
   treeListStore.updateTreeSettings(treeId, { name, dateCalendar, marriagePolicy });
+
   if (
     marriagePolicy === MarriagePolicy.MONOGAMY &&
     prevPolicy !== MarriagePolicy.MONOGAMY
   ) {
     ElMessage.info("已改为「仅一段存续」，已有的多段存续婚姻会在数据校验中提示");
   }
-  if (!authStore.isLoggedIn) {
-    ElMessage.success("族谱设置已保存");
+  if (cloudWarn) {
+    ElMessage.warning("本地已保存；云端同步失败：" + cloudWarn);
     return;
   }
-  try {
-    const { updatedAt } = await updateTreeMeta(treeId, {
-      name,
-      dateCalendar,
-      marriagePolicy,
-    });
-    setLocalCloudTs(treeId, updatedAt);
-    ElMessage.success("族谱设置已保存并同步");
-  } catch (e) {
-    console.warn("[settings sync]", e);
-    ElMessage.warning(
-      "本地已保存；云端同步失败：" + (e?.message ?? "请稍后手动同步"),
-    );
-  }
+  ElMessage.success(authStore.isLoggedIn ? "族谱设置已保存并同步" : "族谱设置已保存");
 }
 
 async function handleDelete(id, name) {

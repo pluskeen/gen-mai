@@ -40,6 +40,38 @@ export const useTreeListStore = defineStore('tree-list', () => {
   }
 
   /**
+   * 同一账号下是否已有同名族谱（重名判定与数据库 trees_user_name_unique 一致）。
+   *
+   * 只看「我自己拥有的树」：共享给我的树归属别人，不受我的命名约束；
+   * 草稿（ownerUserId 为 null）没有账号，也就还没有云端唯一性可言，不参与比对。
+   *
+   * @param {string} name 待用名称
+   * @param {{ excludeId?: string, ownerUserId?: string|null }} [options]
+   *   excludeId 改名时排除自己；ownerUserId 不传则按当前激活树的归属推断
+   * @returns {boolean}
+   */
+  function hasTreeNameConflict(name, { excludeId = null, ownerUserId } = {}) {
+    const target = String(name ?? '').trim()
+    if (!target) return false
+
+    // 未显式传入时，按「当前这棵树归属谁」判断：改名场景天然是同账号内比对
+    const owner = ownerUserId === undefined
+      ? (trees.value.find(t => t.id === excludeId)?.ownerUserId ?? null)
+      : ownerUserId
+    // 草稿之间不做约束（都还没有云端行）
+    if (!owner) return false
+
+    return trees.value.some(t => {
+      if (t.id === excludeId) return false
+      // 只比我拥有的树：共享树归属别人
+      if (t.myRole && t.myRole !== 'owner') return false
+      // 不同账号的树互不影响（数据库约束是 (user_id, name)）
+      if (t.ownerUserId !== owner) return false
+      return String(t.name ?? '').trim() === target
+    })
+  }
+
+  /**
    * 新建族谱，返回新树 id
    * @param {string} name
    * @param {{ dateCalendar?: 'solar'|'lunar', marriagePolicy?: string, ownerUserId?: string|null }} options
@@ -184,6 +216,7 @@ export const useTreeListStore = defineStore('tree-list', () => {
     activeDateCalendar,
     activeMarriagePolicy,
     createTree,
+    hasTreeNameConflict,
     renameTree,
     updateTreeSettings,
     clearTreeLocalData,

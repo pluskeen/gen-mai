@@ -277,6 +277,10 @@ export function useCloudSync({ onTreeChanged } = {}) {
       } else if (e instanceof TreePayloadInvalidError) {
         authStore.setSyncError(e.summary)
         ElMessage.error(`同步被拒绝：${e.summary}`)
+      } else if (e?.code === 'TREE_NAME_TAKEN') {
+        // 数据库 trees_user_name_unique 拦截：本地改本地列表不会生效，必须换名
+        authStore.setSyncError(e.message)
+        ElMessage.error(e.message)
       } else {
         authStore.setSyncError(e.message ?? '同步失败')
         ElMessage.error(`同步失败：${e.message ?? '未知错误'}`)

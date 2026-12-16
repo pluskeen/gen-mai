@@ -30,13 +30,22 @@ export function useTreeActions() {
    */
   async function promptCreateTree() {
     try {
+      const ownerUserId = currentOwnerId()
       const { value: name } = await ElMessageBox.prompt('请输入族谱名称', '新建族谱', {
         confirmButtonText: '创建',
         cancelButtonText: '取消',
         inputValue: `族谱 ${treeListStore.trees.length + 1}`,
-        inputValidator: (v) => (v?.trim() ? true : '名称不能为空'),
+        // 同账号重名在输入框就拦住：数据库有 trees_user_name_unique，晚了会等到同步才报错
+        inputValidator: (v) => {
+          const trimmed = String(v ?? '').trim()
+          if (!trimmed) return '名称不能为空'
+          if (treeListStore.hasTreeNameConflict(trimmed, { ownerUserId })) {
+            return '已有同名族谱，请换一个名称'
+          }
+          return true
+        },
       })
-      const id = treeListStore.createTree(name.trim(), { ownerUserId: currentOwnerId() })
+      const id = treeListStore.createTree(name.trim(), { ownerUserId })
       treeListStore.switchTree(id)
       return id
     } catch {

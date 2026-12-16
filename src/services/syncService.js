@@ -109,7 +109,6 @@ export class SyncConflictError extends Error {
 
 /** 服务端结构校验失败时抛出：payload 含不可能入库的脏数据（引用缺失、重复 id 等） */
 export class TreePayloadInvalidError extends Error {
-  /** @param {Array<{code: string, message: string, items: any[]}>} problems */
   constructor(problems = []) {
     super(problems[0]?.message ?? '数据校验未通过')
     this.code = 'TREE_PAYLOAD_INVALID'
@@ -121,6 +120,28 @@ export class TreePayloadInvalidError extends Error {
     if (!this.problems.length) return '数据校验未通过'
     return this.problems.map(p => `${p.message}（${p.items?.length ?? 0} 处）`).join('；')
   }
+}
+
+/** 同一账号下族谱重名时抛出（数据库 trees_user_name_unique） */
+export class TreeNameTakenError extends Error {
+  constructor(name = '') {
+    super(`已有同名族谱「${name}」，请换一个名称`)
+    this.code = 'TREE_NAME_TAKEN'
+    this.treeName = name
+  }
+}
+
+/**
+ * 把 Postgres 的唯一约束冲突翻成人话。
+ *
+ * 约束名是唯一可靠的判据：中文提示 / error.code 在 PostgREST 与 RPC 两条链路
+ * 上表现不一致，唯独 23505 + constraint 稳定。非重名错误原样返回，不吞信息。
+ */
+export function toReadableTreeError(error, treeName = '') {
+  const isDupName =
+    error?.code === '23505' && String(error?.message ?? '').includes('trees_user_name_unique')
+  if (isDupName) return new TreeNameTakenError(treeName)
+  return error
 }
 
 /**
@@ -179,7 +200,8 @@ export async function pushTree(treeId, treeName, familyData, expectedCloudTs = n
   if (error) {
     if (error.code === SYNC_CONFLICT_CODE) throw new SyncConflictError()
     if (error.code === PAYLOAD_INVALID_CODE) throw new TreePayloadInvalidError(parsePayloadProblems(error))
-    throw error
+    // 重名：RPC 里抛的类名是 trees_user_name_unique，判据与表更新一致
+    throw toReadableTreeError(error, treeName)
   }
   return { updatedAt: data }
 }
@@ -292,7 +314,7 @@ export async function updateTreeMeta(treeId, { name, dateCalendar, marriagePolic
     .update(patch)
     .eq('id', treeId)
     .select('id, updated_at')
-  if (error) throw error
+  if (error) throw toReadableTreeError(error, patch.name ?? '')
   if (!data?.length) {
     throw new Error('族谱尚未同步到云端，请先同步后再改设置')
   }
