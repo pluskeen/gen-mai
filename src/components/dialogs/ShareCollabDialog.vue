@@ -15,10 +15,15 @@
     <!-- 邀请协作 -->
     <div v-show="activeTab === 'collab'" class="sc-pane">
       <p class="sc-tip">
-        邀请已注册用户一起维护族谱（需登录接受）。协作者会出现在对方的族谱列表中，可编辑成员与关系。
+        <template v-if="isEditor">
+          你正在协作维护此族谱。提交的变更由维护人合并后才会写入正式版。
+        </template>
+        <template v-else>
+          邀请已注册用户一起维护族谱（需登录接受）。协作者会出现在对方的族谱列表中，可编辑成员与关系。
+        </template>
       </p>
 
-      <div class="sc-section">
+      <div v-if="!isEditor" class="sc-section">
         <div class="sc-section-title">创建邀请链接</div>
         <button class="sc-gen-btn" :disabled="creating" @click="handleCreateInvite">
           {{ creating ? '创建中…' : '生成邀请链接（5 天有效）' }}
@@ -35,16 +40,16 @@
       </div>
 
       <div class="sc-section">
-        <div class="sc-section-title">{{ isEditor ? '我的提交' : '变更审合' }}</div>
+        <div class="sc-section-title">{{ isEditor ? '我的提交' : '变更合并' }}</div>
         <p class="sc-tip">{{ isEditor
-          ? '你提交的变更由维护人审合；被拒绝的条目可以在此查看。'
+          ? '你提交的变更由维护人合并；被拒绝的条目可以在此查看。'
           : '协作者的提交按人分组，逐条接受后再发布到云端。' }}</p>
         <button class="sc-gen-btn" @click="openReview">
-          {{ isEditor ? '查看我的提交' : '审合变更' }}
+          {{ isEditor ? '查看我的提交' : '合并变更' }}
         </button>
       </div>
 
-      <div class="sc-section">
+      <div v-if="!isEditor" class="sc-section">
         <div class="sc-section-title">有效邀请</div>
         <div v-if="collabLoading" class="sc-muted">加载中…</div>
         <div v-else-if="!invites.length" class="sc-muted">暂无有效邀请</div>
@@ -79,6 +84,7 @@
               <span class="sc-badge">协作者</span>
             </div>
             <button
+              v-if="!isEditor"
               class="sc-text-btn danger"
               :disabled="removingId === c.userId"
               @click="handleRemoveCollaborator(c)"
@@ -92,6 +98,9 @@
 
     <!-- 分享家谱 -->
     <div v-show="activeTab === 'share'" class="sc-pane">
+      <p v-if="isEditor" class="sc-tip">只读分享链接由维护人管理，协作者可继续用「邀请协作」查看提交与协作者名单。</p>
+
+      <template v-else>
       <div v-if="shareLoading" class="sc-muted">加载中…</div>
 
       <template v-else-if="shareInfo">
@@ -147,19 +156,20 @@
             <el-radio-button :value="7">7 天</el-radio-button>
             <el-radio-button :value="30">30 天</el-radio-button>
             <el-radio-button :value="90">90 天</el-radio-button>
-            <el-radio-button :value="null">永久</el-radio-button>
+            <!-- value 不能用 null：EP 会当成缺省并回退到已废弃的 label 作值 -->
+            <el-radio-button :value="EXPIRES_FOREVER">永久</el-radio-button>
           </el-radio-group>
         </div>
         <div class="share-config-row">
           <span class="share-cfg-label">隐藏字段</span>
-          <div class="share-checks">
-            <el-checkbox v-model="newHiddenFields" value="phones">手机号</el-checkbox>
-            <el-checkbox v-model="newHiddenFields" value="birthDate">出生日期</el-checkbox>
-            <el-checkbox v-model="newHiddenFields" value="deathDate">去世日期</el-checkbox>
-            <el-checkbox v-model="newHiddenFields" value="avatar">头像</el-checkbox>
-            <el-checkbox v-model="newHiddenFields" value="notes">备注</el-checkbox>
-            <el-checkbox v-model="newHiddenFields" value="birthStatus">出身（非婚生）</el-checkbox>
-          </div>
+          <el-checkbox-group v-model="newHiddenFields" class="share-checks">
+            <el-checkbox value="phones">手机号</el-checkbox>
+            <el-checkbox value="birthDate">出生日期</el-checkbox>
+            <el-checkbox value="deathDate">去世日期</el-checkbox>
+            <el-checkbox value="avatar">头像</el-checkbox>
+            <el-checkbox value="notes">备注</el-checkbox>
+            <el-checkbox value="birthStatus">出身（非婚生）</el-checkbox>
+          </el-checkbox-group>
         </div>
         <div class="share-config-row">
           <span class="share-cfg-label">访问密码</span>
@@ -175,6 +185,7 @@
         <button class="sc-gen-btn" :disabled="shareGenerating" @click="handleGenerateShare">
           {{ shareGenerating ? '生成中…' : '生成分享链接' }}
         </button>
+      </template>
       </template>
     </div>
 
@@ -248,12 +259,18 @@ async function reloadCollab() {
   if (!props.treeId) return
   collabLoading.value = true
   try {
-    const [inv, cols] = await Promise.all([
-      listInvites(props.treeId),
-      listCollaborators(props.treeId),
-    ])
-    invites.value = inv
-    collaborators.value = cols
+    // listInvites 仅 owner；editor 只拉协作者名单，避免 403
+    if (isEditor.value) {
+      invites.value = []
+      collaborators.value = await listCollaborators(props.treeId)
+    } else {
+      const [inv, cols] = await Promise.all([
+        listInvites(props.treeId),
+        listCollaborators(props.treeId),
+      ])
+      invites.value = inv
+      collaborators.value = cols
+    }
   } catch (e) {
     ElMessage.error('加载协作信息失败：' + (e?.message ?? ''))
   } finally {
@@ -328,6 +345,8 @@ async function handleRemoveCollaborator(c) {
 
 // ── 分享 ─────────────────────────────────────────────────────
 const shareInfo = ref(null)
+/** 永久有效的 UI 哨兵值（不能用 null，否则 el-radio 会触发 label-as-value 废弃警告） */
+const EXPIRES_FOREVER = 0
 const newExpiresIn = ref(30)
 const DEFAULT_HIDDEN_FIELDS = ['phones', 'birthStatus']
 const newHiddenFields = ref([...DEFAULT_HIDDEN_FIELDS])
@@ -406,7 +425,8 @@ function assertTreeHasMembers() {
 
 async function handleGenerateShare() {
   if (!assertTreeHasMembers()) return
-  if (newExpiresIn.value === null) {
+  const expiresInDays = newExpiresIn.value === EXPIRES_FOREVER ? null : newExpiresIn.value
+  if (expiresInDays == null) {
     try {
       await ElMessageBox.confirm(
         '永久有效的链接一旦泄露可长期访问，确认继续？建议改用有限期。',
@@ -427,14 +447,14 @@ async function handleGenerateShare() {
     const passwordHash = newPassword.value ? await sha256Hex(newPassword.value) : null
     const token = await generateShareToken(
       props.treeId,
-      newExpiresIn.value,
+      expiresInDays,
       newHiddenFields.value,
       passwordHash,
     )
     shareInfo.value = {
       token,
-      expiresAt: newExpiresIn.value
-        ? new Date(Date.now() + newExpiresIn.value * 86400000).toISOString()
+      expiresAt: expiresInDays
+        ? new Date(Date.now() + expiresInDays * 86400000).toISOString()
         : null,
       hiddenFields: [...newHiddenFields.value],
       hasPassword: Boolean(passwordHash),
@@ -480,10 +500,10 @@ watch(
   () => props.modelValue,
   (visible) => {
     if (!visible) return
-    activeTab.value = props.initialTab === 'share' ? 'share' : 'collab'
+    activeTab.value = props.initialTab === 'share' && !isEditor.value ? 'share' : 'collab'
     lastCreatedUrl.value = ''
     reloadCollab()
-    reloadShare()
+    if (!isEditor.value) reloadShare()
   },
 )
 </script>

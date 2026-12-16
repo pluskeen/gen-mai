@@ -1,25 +1,25 @@
 <template>
-  <!-- 常驻状态条：编辑页唯一入口。0 待审合且是 owner 时整体不渲染 -->
-  <div v-if="visible" class="change-status-bar" :class="`csb--${tone}`">
-    <span class="csb-dot"></span>
-    <span class="csb-label">{{ label }}</span>
-
-    <!-- 有未交改动 / 需要合并 / 有待审合时给主按钮 -->
-    <button v-if="primaryAction" class="csb-btn" @click="primaryAction.run">
-      {{ primaryAction.text }}
-    </button>
-
-    <!-- 落后时提交按钮不隐藏，只置灰并给出原因（§9.1 第 5 条） -->
-    <template v-if="role === 'editor' && isStale">
-      <button class="csb-btn csb-btn--disabled" disabled>提交变更</button>
-      <span class="csb-hint">云端已更新，请先合并</span>
-    </template>
-
-    <!-- 已写入本机但未发布：常驻高亮，不能只靠一次 toast -->
-    <template v-if="unpublished">
-      <button class="csb-btn csb-btn--danger" @click="publishNow">立即发布</button>
-      <span class="csb-hint">已写入本机，尚未发布到云端</span>
-    </template>
+  <!-- 常驻状态条：编辑页唯一入口。0 待合并且是 owner 时整体不渲染（首次加载中除外） -->
+  <div
+    v-if="showBar"
+    class="change-status-bar"
+    :class="[
+      `csb--${displayTone}`,
+      {
+        'csb--loading': isInitialLoading,
+        'csb--clickable': canClick,
+        'csb--refreshing': statusLoading && hasLoadedOnce,
+      },
+    ]"
+    :role="canClick ? 'button' : undefined"
+    :tabindex="canClick ? 0 : undefined"
+    @click="handleBarClick"
+    @keydown.enter.prevent="handleBarClick"
+    @keydown.space.prevent="handleBarClick"
+  >
+    <!-- 首次查询：只显示 loading 图标 -->
+    <span v-if="isInitialLoading" class="csb-spinner" aria-label="加载中"></span>
+    <span v-else class="csb-label">{{ displayLabel }}</span>
   </div>
 
   <ChangeSubmitDialog
@@ -64,7 +64,7 @@ const props = defineProps({
   publish: { type: Function, required: true },
 })
 
-/** 审合改了本机树之后，Home 需要重跑结构校验并刷新视图 */
+/** 合并改了本机树之后，Home 需要重跑结构校验并刷新视图 */
 const emit = defineEmits(['reviewed'])
 
 const treeStore = useTreeStore()
@@ -80,7 +80,6 @@ const reviewState = useChangeReview(activeTreeId)
 const {
   pendingItems,
   pendingCount,
-  isStale,
   status,
   submitting,
   awaitingCount,
@@ -92,7 +91,7 @@ const { pendingTotal, refresh: refreshReview } = reviewState
 const submitDialogVisible = ref(false)
 const mergeDialogVisible = ref(false)
 
-/** 审合面板可被协作面板 / 树列表打开，用 store 做开关 */
+/** 合并面板可被协作面板 / 树列表打开，用 store 做开关 */
 const reviewStore = useChangeReviewStore()
 const reviewVisible = computed({
   get: () => reviewStore.visible,
@@ -106,16 +105,33 @@ const reviewTreeName = computed(() => {
   return tree?.name ?? treeName.value
 })
 
-/** 已接受条目写入本机但还没发布：由审合面板置位 */
+/** 已接受条目写入本机但还没发布：由合并面板置位 */
 const unpublished = ref(false)
 
-const visible = computed(() => {
+const statusLoading = ref(false)
+const hasLoadedOnce = ref(false)
+/** 展示用文案：刷新完成后再替换，避免异步查询时文案突兀跳变 */
+const displayLabel = ref('')
+const displayTone = ref('synced')
+
+const isInitialLoading = computed(() => statusLoading.value && !hasLoadedOnce.value)
+
+const contentVisible = computed(() => {
   if (!activeTreeId.value) return false
   if (role.value === 'editor') return true
   return pendingTotal.value > 0 || unpublished.value
 })
 
-const tone = computed(() => {
+const showBar = computed(() => {
+  if (!activeTreeId.value) return false
+  // 切树 / 首载：先占位，查完再按结果收敛，避免文案空窗或突兀跳变
+  if (!hasLoadedOnce.value) return true
+  return contentVisible.value
+})
+
+const canClick = computed(() => hasLoadedOnce.value && contentVisible.value && !isInitialLoading.value)
+
+const liveTone = computed(() => {
   if (unpublished.value) return 'warn'
   if (role.value === 'owner') return 'pending'
   if (status.value === CHANGE_STATUS.STALE) return 'warn'
@@ -125,49 +141,70 @@ const tone = computed(() => {
   return 'synced'
 })
 
-const label = computed(() => {
+const liveLabel = computed(() => {
   if (unpublished.value) return '已写入本机，尚未发布到云端'
   if (role.value === 'owner') {
-    return pendingTotal.value > 0 ? `${pendingTotal.value} 条待审合` : '与云端一致'
+    return pendingTotal.value > 0 ? `${pendingTotal.value} 条待合并` : '与云端一致'
   }
   switch (status.value) {
     case CHANGE_STATUS.STALE:     return '云端已更新，需先合并'
     case CHANGE_STATUS.DIRTY:     return `${pendingCount.value} 处待提交`
     case CHANGE_STATUS.REJECTED:  return '有变更被拒绝'
     // 已提交但没生效：不能显示「与云端一致」，否则用户以为改动已经生效
-    case CHANGE_STATUS.SUBMITTED: return `${awaitingCount.value} 条待审合`
+    case CHANGE_STATUS.SUBMITTED: return `${awaitingCount.value} 条待合并`
     default:                      return '与云端一致'
   }
 })
 
-const primaryAction = computed(() => {
+function commitDisplay() {
+  displayLabel.value = liveLabel.value
+  displayTone.value = liveTone.value
+}
+
+/** 整条可点：按当前状态打开对应面板 */
+function handleBarClick() {
+  if (!canClick.value) return
+
+  if (unpublished.value) {
+    reviewStore.open(activeTreeId.value)
+    return
+  }
   if (role.value === 'owner') {
-    if (pendingTotal.value <= 0) return null
-    return { text: '审合变更', run: () => reviewStore.open(activeTreeId.value) }
+    if (pendingTotal.value > 0) reviewStore.open(activeTreeId.value)
+    return
   }
   if (status.value === CHANGE_STATUS.STALE) {
-    return { text: '先合并', run: () => { mergeDialogVisible.value = true } }
+    mergeDialogVisible.value = true
+    return
   }
   if (pendingCount.value > 0) {
-    return { text: `提交 ${pendingCount.value} 条变更`, run: () => { submitDialogVisible.value = true } }
+    submitDialogVisible.value = true
+    return
   }
-  if (status.value === CHANGE_STATUS.REJECTED) {
-    return { text: '查看', run: () => reviewStore.open(activeTreeId.value) }
-  }
-  // 等审合时给一条出口：能看到自己交了什么、现在什么状态
-  if (status.value === CHANGE_STATUS.SUBMITTED) {
-    return { text: '查看', run: () => reviewStore.open(activeTreeId.value) }
-  }
-  return null
-})
+  // 被拒 / 等合并 / 与云端一致：打开「我的提交」
+  reviewStore.open(activeTreeId.value)
+}
 
 async function refreshAll() {
   if (!activeTreeId.value) return
+  statusLoading.value = true
+  if (!hasLoadedOnce.value) {
+    displayLabel.value = ''
+    displayTone.value = 'synced'
+  }
   try {
     await refreshSubmit()
     if (role.value === 'owner') await refreshReview()
+    commitDisplay()
   } catch (e) {
     console.warn('[change status] refresh', e)
+    if (!hasLoadedOnce.value) {
+      displayLabel.value = '同步失败'
+      displayTone.value = 'muted'
+    }
+  } finally {
+    statusLoading.value = false
+    hasLoadedOnce.value = true
   }
 }
 
@@ -179,16 +216,26 @@ watch(
   [activeTreeId, () => treeListStore.activeMyRole, () => treeStore.loadedTreeId],
   () => {
     unpublished.value = false
+    hasLoadedOnce.value = false
     refreshAll()
   },
   { immediate: true },
 )
 
+// 本地编辑导致 status / pending 变化时同步展示（非远端查询跳变）
+watch([liveLabel, liveTone, contentVisible], () => {
+  if (statusLoading.value) return
+  if (!hasLoadedOnce.value) return
+  if (!contentVisible.value) return
+  displayLabel.value = liveLabel.value
+  displayTone.value = liveTone.value
+})
+
 async function handleSubmit() {
   try {
     await submitState.submit()
     submitDialogVisible.value = false
-    ElMessage.success('已提交，等待审合')
+    ElMessage.success('已提交，等待合并')
   } catch (e) {
     ElMessage.error(e?.message ?? '提交失败')
   }
@@ -203,17 +250,8 @@ function handleMerged() {
 async function handleReviewed({ unpublished: hasUnpublished } = {}) {
   unpublished.value = Boolean(hasUnpublished)
   await refreshAll()
-  // 向上转发：本机树已被审合改动，Home 要重跑校验并刷新视图
+  // 向上转发：本机树已被合并改动，Home 要重跑校验并刷新视图
   emit('reviewed')
-}
-
-async function publishNow() {
-  const res = await props.publish?.(activeTreeId.value)
-  if (res?.updatedAt) {
-    unpublished.value = false
-    ElMessage.success('已发布到云端')
-    reviewStore.open(activeTreeId.value)
-  }
 }
 
 defineExpose({ refreshAll, openReview: () => reviewStore.open(activeTreeId.value) })
@@ -221,42 +259,60 @@ defineExpose({ refreshAll, openReview: () => reviewStore.open(activeTreeId.value
 
 <style scoped>
 .change-status-bar {
-  position: fixed;
-  top: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 210;
-  display: flex;
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  z-index: auto;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
+  justify-content: center;
+  gap: 8px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 12px;
   border-radius: 10px;
   background: var(--gm-panel-bg);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(200, 196, 188, 0.7);
+  border: 1px solid rgba(200, 196, 188, 0.6);
   box-shadow: var(--gm-shadow-sm);
   font-size: 12px;
+  font-weight: 500;
   color: var(--gm-text-primary);
   white-space: nowrap;
+  transition: opacity 0.18s ease, border-color 0.18s ease, background 0.15s;
+  user-select: none;
 }
 
-.csb-dot {
-  width: 7px;
-  height: 7px;
+.csb--loading {
+  padding: 0;
+  width: 32px;
+}
+
+.csb--refreshing {
+  opacity: 0.78;
+}
+
+.csb--clickable {
+  cursor: pointer;
+}
+.csb--clickable:hover {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.csb-spinner {
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  flex-shrink: 0;
+  border: 1.5px solid rgba(154, 149, 139, 0.35);
+  border-top-color: #3f5c6e;
+  animation: csb-spin 0.7s linear infinite;
 }
 
-/* 色彩语义：新增绿 / 修改墨青 / 删除红 / 需处理橙 / 陈旧灰（§9.2） */
-.csb--synced .csb-dot  { background: #9a958b; }
-.csb--dirty .csb-dot   { background: #3f5c6e; }
-.csb--warn .csb-dot    { background: #c0752e; }
-.csb--pending .csb-dot { background: #4a7c57; }
-.csb--muted .csb-dot   { background: #b3ada3; }
-/* 等审合：改动已交出但未生效，用主色（与「待审合」同族），
-   区别于灰点「与云端一致」，避免用户误以为已生效 */
-.csb--submitted .csb-dot { background: #4a7c57; }
+@keyframes csb-spin {
+  to { transform: rotate(360deg); }
+}
 
 .csb--warn { border-color: rgba(192, 117, 46, 0.45); }
 .csb--pending { border-color: rgba(74, 124, 87, 0.4); }
@@ -265,36 +321,6 @@ defineExpose({ refreshAll, openReview: () => reviewStore.open(activeTreeId.value
 .csb-label {
   font-size: 12px;
   color: var(--gm-text-primary);
-}
-
-.csb-btn {
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid rgba(63, 92, 110, 0.4);
-  background: rgba(63, 92, 110, 0.06);
-  color: #3f5c6e;
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.12s;
-}
-.csb-btn:hover:not(:disabled) { background: rgba(63, 92, 110, 0.14); }
-
-.csb-btn--danger {
-  border-color: rgba(166, 61, 50, 0.5);
-  background: rgba(166, 61, 50, 0.08);
-  color: #a63d32;
-}
-.csb-btn--danger:hover:not(:disabled) { background: rgba(166, 61, 50, 0.16); }
-
-.csb-btn--disabled,
-.csb-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.csb-hint {
-  font-size: 11px;
-  color: var(--gm-text-muted);
+  transition: opacity 0.15s ease;
 }
 </style>

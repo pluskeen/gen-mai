@@ -3,12 +3,11 @@
     <button
       class="layout-switcher__cycle"
       type="button"
-      title="切换视图样式"
+      :title="`切换视图样式（当前：${currentLabel || '—'}）`"
       @click="cycleScheme"
     >
-      <span class="layout-switcher__cycle-label">切换样式</span>
+      <span class="layout-switcher__cycle-label">样式·{{ currentLabel }}</span>
     </button>
-    <div class="layout-switcher__name">{{ currentLabel }}</div>
   </div>
 </template>
 
@@ -48,16 +47,12 @@ function cycleScheme() {
   top: 84px;
   right: 20px;
   z-index: 99;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
 }
 
 .layout-switcher__cycle {
   display: flex;
   align-items: center;
-  min-width: 72px;
+  max-width: 160px;
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid rgba(200, 196, 188, 0.6);
@@ -82,20 +77,9 @@ function cycleScheme() {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
-}
-
-.layout-switcher__name {
-  max-width: 96px;
-  font-size: 11px;
-  line-height: 1.2;
-  color: var(--gm-text-muted, #7a756c);
-  text-align: center;
-  letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  pointer-events: none;
-  user-select: none;
 }
 
 @media (max-width: 900px) {

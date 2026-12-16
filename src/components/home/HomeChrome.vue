@@ -41,26 +41,30 @@
       @quick-add="emit('quick-add', $event)"
       @spouse-member-manage="emit('spouse-member-manage')"
     />
-
-    <DataValidationBadge
-      :errors="errors"
-      :warnings="warnings"
-      :is-empty="isEmpty"
-      @refresh="emit('validation-refresh')"
-      @locate-member="emit('locate-member', $event)"
-      @edit-member="emit('edit-issue-member', $event)"
-    />
   </template>
 
   <!-- 无族谱时不展示族谱选择器：此时只有空状态引导页有意义，
        留一个「未选择族谱」的下拉既误导又占位 -->
   <div class="top-left-bar">
     <AuthPanel @sync="emit('sync')" />
-    <TreeSwitcher
-      v-if="hasTree"
-      @switch="emit('tree-switch', $event)"
-      @export-poster="emit('export-poster', $event)"
-    />
+    <div v-if="hasTree" class="tree-status-row">
+      <TreeSwitcher
+        @switch="emit('tree-switch', $event)"
+        @export-poster="emit('export-poster', $event)"
+      />
+      <DataValidationBadge
+        :errors="errors"
+        :warnings="warnings"
+        :is-empty="isEmpty"
+        @refresh="emit('validation-refresh')"
+        @locate-member="emit('locate-member', $event)"
+        @edit-member="emit('edit-issue-member', $event)"
+      />
+      <ChangeStatusBar
+        :publish="publish"
+        @reviewed="emit('reviewed')"
+      />
+    </div>
   </div>
 </template>
 
@@ -70,6 +74,7 @@ import TreeSwitcher from "../controls/TreeSwitcher.vue";
 import ViewSchemeSwitcher from "../controls/ViewSchemeSwitcher.vue";
 import ZoomControls from "../controls/ZoomControls.vue";
 import DataValidationBadge from "../DataValidationBadge.vue";
+import ChangeStatusBar from "../panels/ChangeStatusBar.vue";
 import CornerPanel from "../panels/CornerPanel.vue";
 import SideActions from "../panels/SideActions.vue";
 import StatsPanel from "../panels/StatsPanel.vue";
@@ -88,6 +93,8 @@ defineProps({
   hasMember: { type: Boolean, default: false },
   errors: { type: Array, default: () => [] },
   warnings: { type: Array, default: () => [] },
+  /** 发布本机正式树（由 Home 的 useCloudSync 提供） */
+  publish: { type: Function, required: true },
 });
 
 const emit = defineEmits([
@@ -113,6 +120,7 @@ const emit = defineEmits([
   "sync",
   "tree-switch",
   "export-poster",
+  "reviewed",
 ]);
 </script>
 
@@ -126,5 +134,13 @@ const emit = defineEmits([
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
+}
+
+.tree-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: min(920px, calc(100vw - 40px));
 }
 </style>

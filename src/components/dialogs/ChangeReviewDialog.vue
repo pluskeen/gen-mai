@@ -1,7 +1,7 @@
 <template>
   <el-drawer
     :model-value="modelValue"
-    :title="`「${treeName}」${canReview ? '变更审合' : '我的提交'}`"
+    :title="`「${treeName}」${canReview ? '变更合并' : '我的提交'}`"
     direction="rtl"
     size="560px"
     @update:model-value="(v) => emit('update:modelValue', v)"
@@ -10,7 +10,7 @@
       <div v-if="loading" class="crd-muted">加载中…</div>
 
       <div v-else-if="!groups.length" class="crd-empty">
-        <p>{{ canReview ? '暂无待审合的变更' : '还没有提交过变更' }}</p>
+        <p>{{ canReview ? '暂无待合并的变更' : '还没有提交过变更' }}</p>
       </div>
 
       <template v-else>
@@ -128,7 +128,7 @@
           <el-button size="small" @click="emit('update:modelValue', false)">关闭</el-button>
         </template>
         <template v-else>
-          <span class="crd-footer-hint">提交后由维护人审合，通过后才会进入正式版</span>
+          <span class="crd-footer-hint">提交后由维护人合并，通过后才会进入正式版</span>
           <el-button size="small" @click="emit('update:modelValue', false)">关闭</el-button>
         </template>
       </div>

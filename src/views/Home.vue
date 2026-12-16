@@ -91,16 +91,11 @@
       @sync="handleManualSync"
       @tree-switch="handleTreeSwitch"
       @export-poster="handleExportPoster"
-    />
-
-    <BottomActions v-model:focus-mode="focusMode" />
-
-    <!-- 变更审合状态条：编辑页唯一入口，按角色切换形态 -->
-    <ChangeStatusBar
-      v-if="!focusMode && treeListStore.activeTreeId"
       :publish="publishTree"
       @reviewed="handleChangeReviewed"
     />
+
+    <BottomActions v-model:focus-mode="focusMode" />
 
     <HomeDialogs
       v-model:show-history="dialogs.showHistory"
@@ -134,7 +129,6 @@ import FamilyTree from "../components/FamilyTree.vue";
 import HomeChrome from "../components/home/HomeChrome.vue";
 import HomeDialogs from "../components/home/HomeDialogs.vue";
 import BottomActions from "../components/panels/BottomActions.vue";
-import ChangeStatusBar from "../components/panels/ChangeStatusBar.vue";
 import { useCloudSync } from "../composables/useCloudSync";
 import { useDataValidation } from "../composables/useDataValidation";
 import { parentlessWarning, useHomeDialogs } from "../composables/useHomeDialogs";

@@ -20,7 +20,7 @@ const MESSAGES = {
   UNAUTHORIZED:            '登录已失效，请重新登录',
   TREE_NOT_FOUND:          '族谱不存在',
   NOT_COLLABORATOR:        '你已不在该族谱的协作名单中',
-  NOT_TREE_OWNER:          '只有族谱所有者可以审合变更',
+  NOT_TREE_OWNER:          '只有族谱所有者可以合并变更',
   BASE_STALE:              '云端已更新，请先合并再提交',
   NOT_PUBLISHED:           '还没发布到云端，请先同步',
   SUBMISSION_NOT_FOUND:    '变更包不存在',

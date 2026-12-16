@@ -1,34 +1,49 @@
 <template>
   <div class="tree-switcher" ref="wrapRef">
-    <!-- 触发按钮 -->
-    <button class="switcher-trigger" @click="togglePanel">
-      <span class="tree-icon" aria-hidden="true">
-        <!-- 线装家谱封面：宣纸封皮 + 左侧线装订 + 竖题「谱」 -->
-        <svg
-          class="tree-icon-svg"
-          viewBox="0 0 18 20"
-          width="15"
-          height="17"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <rect x="2.2" y="1.2" width="13.6" height="17.6" rx="1.1" fill="#e8dcc8" stroke="#8a6a45" stroke-width="1" />
-          <rect x="4.6" y="2.6" width="9" height="14.8" rx="0.6" fill="#f4ebe0" stroke="#b08958" stroke-width="0.7" />
-          <path d="M2.2 3.2h2.2M2.2 6.4h2.2M2.2 9.6h2.2M2.2 12.8h2.2M2.2 16h2.2" stroke="#7a5530" stroke-width="0.9" stroke-linecap="round" />
-          <text
-            x="9.1"
-            y="12.2"
-            text-anchor="middle"
-            font-family="Noto Serif SC, Songti SC, serif"
-            font-size="7.2"
-            font-weight="700"
-            fill="#a63d32"
-          >谱</text>
-        </svg>
-      </span>
-      <span class="tree-name">{{ activeTreeName }}</span>
-      <span class="arrow" :class="{ open: panelOpen }">▾</span>
-    </button>
+    <div class="switcher-row">
+      <!-- 触发按钮 -->
+      <button class="switcher-trigger" @click="togglePanel">
+        <span class="tree-icon" aria-hidden="true">
+          <!-- 线装家谱封面：宣纸封皮 + 左侧线装订 + 竖题「谱」 -->
+          <svg
+            class="tree-icon-svg"
+            viewBox="0 0 18 20"
+            width="15"
+            height="17"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <rect x="2.2" y="1.2" width="13.6" height="17.6" rx="1.1" fill="#e8dcc8" stroke="#8a6a45" stroke-width="1" />
+            <rect x="4.6" y="2.6" width="9" height="14.8" rx="0.6" fill="#f4ebe0" stroke="#b08958" stroke-width="0.7" />
+            <path d="M2.2 3.2h2.2M2.2 6.4h2.2M2.2 9.6h2.2M2.2 12.8h2.2M2.2 16h2.2" stroke="#7a5530" stroke-width="0.9" stroke-linecap="round" />
+            <text
+              x="9.1"
+              y="12.2"
+              text-anchor="middle"
+              font-family="Noto Serif SC, Songti SC, serif"
+              font-size="7.2"
+              font-weight="700"
+              fill="#a63d32"
+            >谱</text>
+          </svg>
+        </span>
+        <span class="tree-name">{{ activeTreeName }}</span>
+        <span class="arrow" :class="{ open: panelOpen }">▾</span>
+      </button>
+
+      <!-- 协作中：族谱名旁药丸；拥有者显示已加入人数 -->
+      <button
+        v-if="showCollabPill"
+        type="button"
+        class="collab-pill"
+        :disabled="!authStore.isLoggedIn"
+        :title="authStore.isLoggedIn ? '协作与分享' : '登录后可协作与分享'"
+        @click="openShareCollabForActive"
+      >
+        <el-icon class="collab-pill-icon"><Connection /></el-icon>
+        <span v-if="showCollabCount" class="collab-pill-count">{{ collabCount }}</span>
+      </button>
+    </div>
 
     <!-- 下拉面板 -->
     <Transition name="panel">
@@ -188,7 +203,7 @@ import {
   Tickets,
 } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import TreeExportDialog from "../dialogs/TreeExportDialog.vue";
 import ShareCollabDialog from "../dialogs/ShareCollabDialog.vue";
 import TreeSettingsDialog from "../dialogs/TreeSettingsDialog.vue";
@@ -196,7 +211,12 @@ import {
   exportTrees,
 } from "../../services/treeDataExportService";
 import { useTreeActions } from "../../composables/useTreeActions";
-import { getTreeOwner, leaveCollaborator } from "../../services/collabService";
+import {
+  getTreeOwner,
+  leaveCollaborator,
+  listCollaborators,
+  listInvites,
+} from "../../services/collabService";
 import {
   deleteCloudTree,
   setLocalCloudTs,
@@ -219,6 +239,56 @@ const sharedTrees = computed(() => treeListStore.sharedTrees);
 const activeTreeId = computed(() => treeListStore.activeTreeId);
 const activeTreeName = computed(
   () => treeListStore.activeTree?.name ?? "未选择族谱",
+);
+const activeMyRole = computed(() => treeListStore.activeMyRole);
+const isActiveEditor = computed(() => activeMyRole.value === "editor");
+
+/** 当前激活族谱是否处于协作态（有效邀请或已有协作者；editor 直接视为协作中） */
+const showCollabPill = ref(false);
+/** 拥有者药丸展示的已加入协作人数 */
+const collabCount = ref(0);
+const showCollabCount = computed(
+  () => showCollabPill.value && !isActiveEditor.value,
+);
+
+let collabRefreshSeq = 0;
+
+async function refreshActiveCollab() {
+  const seq = ++collabRefreshSeq;
+  const id = activeTreeId.value;
+  if (!id || !authStore.isLoggedIn) {
+    showCollabPill.value = false;
+    collabCount.value = 0;
+    return;
+  }
+  // 协作者：人已在协作名单里，无需再查邀请（listInvites 仅 owner）
+  if (isActiveEditor.value) {
+    showCollabPill.value = true;
+    collabCount.value = 0;
+    return;
+  }
+  try {
+    const [invites, collaborators] = await Promise.all([
+      listInvites(id),
+      listCollaborators(id),
+    ]);
+    if (seq !== collabRefreshSeq || activeTreeId.value !== id) return;
+    collabCount.value = collaborators.length;
+    showCollabPill.value = invites.length > 0 || collaborators.length > 0;
+  } catch (e) {
+    console.warn("[collab pill]", e);
+    if (seq !== collabRefreshSeq || activeTreeId.value !== id) return;
+    showCollabPill.value = false;
+    collabCount.value = 0;
+  }
+}
+
+watch(
+  [activeTreeId, activeMyRole, () => authStore.isLoggedIn],
+  () => {
+    refreshActiveCollab();
+  },
+  { immediate: true },
 );
 
 const panelOpen = ref(false);
@@ -419,6 +489,16 @@ function openShareCollabDialog(treeId, treeName) {
   panelOpen.value = false;
 }
 
+function openShareCollabForActive() {
+  if (!activeTreeId.value) return;
+  openShareCollabDialog(activeTreeId.value, activeTreeName.value);
+}
+
+// 对话框关闭后刷新药丸（创建/撤销邀请、增减协作者）
+watch(shareCollabVisible, (visible, wasVisible) => {
+  if (wasVisible && !visible) refreshActiveCollab();
+});
+
 /** 协作者看自己的提交（owner 也走同一入口，面板按角色切换文案） */
 const reviewStore = useChangeReviewStore();
 
@@ -493,6 +573,12 @@ async function handleImport(e) {
   font-family: inherit;
 }
 
+.switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* 触发按钮 */
 .switcher-trigger {
   display: flex;
@@ -515,6 +601,44 @@ async function handleImport(e) {
 }
 .switcher-trigger:hover {
   background: rgba(255, 255, 255, 0.85);
+}
+
+.collab-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(200, 196, 188, 0.6);
+  background: var(--gm-panel-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: var(--gm-shadow-sm);
+  color: #3f5c6e;
+  cursor: pointer;
+  font-size: 12px;
+  font-family: inherit;
+  font-weight: 500;
+  transition: background 0.15s;
+  flex-shrink: 0;
+}
+.collab-pill:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.85);
+}
+.collab-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.collab-pill-icon {
+  font-size: 14px;
+}
+.collab-pill-count {
+  line-height: 1;
+  min-width: 0.8em;
+  text-align: center;
 }
 
 .tree-icon {

@@ -72,38 +72,38 @@ const badgeText = computed(() => {
 
 <style scoped>
 .dv-badge {
-  position: fixed;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 200;
-  cursor: pointer;
-  padding: 5px 14px;
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+  cursor: pointer;
   user-select: none;
-  transition: opacity 0.15s;
+  box-shadow: var(--gm-shadow-sm);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background 0.15s, opacity 0.15s;
 }
-.dv-badge:hover { opacity: 0.85; }
+.dv-badge:hover { opacity: 0.9; }
 
 .dv-badge--error {
-  background: #fde8e8;
+  background: rgba(253, 232, 232, 0.92);
   color: #c0392b;
-  border: 1px solid rgba(192,57,43,0.3);
+  border: 1px solid rgba(192, 57, 43, 0.3);
 }
 
 .dv-badge--warning {
-  background: #fef6e0;
+  background: rgba(254, 246, 224, 0.92);
   color: #b07d2a;
-  border: 1px solid rgba(176,125,42,0.3);
+  border: 1px solid rgba(176, 125, 42, 0.3);
 }
 
 .dv-badge--empty {
-  background: #f3f4f6;
-  color: #6b7280;
-  border: 1px solid rgba(107,114,128,0.28);
+  background: var(--gm-panel-bg);
+  color: var(--gm-text-muted);
+  border: 1px solid rgba(200, 196, 188, 0.6);
 }
 </style>

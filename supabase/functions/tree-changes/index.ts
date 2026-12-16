@@ -648,7 +648,7 @@ async function handleResolveItem(admin: any, user: any, body: any) {
   }
   const { role } = await resolveAccess(admin, submission.tree_id, user.id);
   if (role !== "owner") {
-    return errorResponse(403, "NOT_TREE_OWNER", "仅族谱所有者可审合");
+    return errorResponse(403, "NOT_TREE_OWNER", "仅族谱所有者可合并");
   }
   if (submission.status === "withdrawn") {
     return errorResponse(409, "SUBMISSION_NOT_PENDING", "该提交已撤回");
@@ -733,7 +733,7 @@ async function handleResolveAll(admin: any, user: any, body: any) {
   }
   const { role } = await resolveAccess(admin, submission.tree_id, user.id);
   if (role !== "owner") {
-    return errorResponse(403, "NOT_TREE_OWNER", "仅族谱所有者可审合");
+    return errorResponse(403, "NOT_TREE_OWNER", "仅族谱所有者可合并");
   }
   if (submission.status === "withdrawn") {
     return errorResponse(409, "SUBMISSION_NOT_PENDING", "该提交已撤回");

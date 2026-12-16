@@ -26,7 +26,7 @@
         </li>
       </ul>
 
-      <p class="csd-note">提交后需等维护人审合，期间你的改动不会直接生效。</p>
+      <p class="csd-note">提交后需等维护人合并，期间你的改动不会直接生效。</p>
     </div>
 
     <template #footer>
