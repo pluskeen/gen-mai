@@ -30,6 +30,16 @@ editor 工作副本（本地）  ── 另有「已提交基线」用于算下�
 
 ---
 
+## 1.5 协作启用前提：正式树无 error
+
+邀请协作前必须先通过数据校验。`ShareCollabDialog` 的 `create` 入口用 `useTreeValidation().validateTree(treeId)` 跑一遍规则（与编辑页同源），**`errors` 非空则不生成邀请链接**，并列出问题条目。warning 不拦。
+
+理由：协作者继承的是正式树的基础数据；带着 error 邀请，对方一进来就被提交前校验挡住，且他没有修 owner 数据的义务。
+
+拦截只在前端。服务端 `invite-tree` 的 `create` 只校验 `trees.user_id = auth.uid()`，不知道树内是否有 error，因此绕过 UI 直接调 Edge Function 仍能建出链接。这是已知边界，见 §8.2。
+
+---
+
 ## 2. 数据模型
 
 ```sql
@@ -381,21 +391,27 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 
 回归用例见 `tests/services/changeApply.test.js` 的 `it.fails`。
 
-### 8.2 审合接受不做族谱规则校验；提交前校验覆盖整树
+### 8.2 邀请前的 error 拦截只在客户端
+
+`invite-tree` 的 `create` 只判「调用者是 owner」，不读树内容，也不知道树里有没有 error。绕过 UI 直接调 Edge Function 仍可建出邀请链接。
+
+补充说明：`/invite/<token>` 接受页本身不跑校验，接受动作也不会被拦。因此「正式树无 error 才能协作」的约束强度取决于 owner 从 UI 操作。真正无法绕过的部分由 §6 审合流程与 GT001–GT004 承担。
+
+### 8.3 审合接受不做族谱规则校验；提交前校验覆盖整树
 
 接受侧：`ChangeReviewDialog.makeValidator()` 恒返回 `{ errors: [] }`，`applySelection` 的 `validate` 钩子不拦任何东西。姓名、成环、日期、婚姻策略等规则**不参与接受判定**，正式树的结构性约束只由 §6.1 与 GT001–GT004 承担。
 
 提交侧（见 §5.4）拦 error、放行 warning，但校验对象是**整棵工作树**而非本包 diff：树里若存在与本次改动无关的历史 error（例如别人早先录的空姓名），同样会挡住提交，用户必须先改掉才能交。
 
-### 8.3 同作者时间顺序只有 UI 层强制
+### 8.4 同作者时间顺序只有 UI 层强制
 
 `canMergeSubmission` 只在 `ChangeReviewDialog` 里控制按钮禁用。`useChangeReview.applySelection` 与 Edge `resolveAll` 都不校验「是否是最早的开放包」。直接调 API 可以乱序合并且不会报错。
 
-### 8.4 变更包列表不翻页
+### 8.5 变更包列表不翻页
 
 `useChangeSubmit.refresh` 与 `useChangeReview.refresh` 都固定 `limit: 50`，服务端返回的 `nextCursor` 无人消费。**后果**：同一棵树超过 50 个包时，更早的包在面板里不可见、无法审合。
 
-### 8.5 切换族谱不清未发布状态
+### 8.6 切换族谱不清未发布状态
 
 `ChangeReviewDialog` 的 `useChangeReview` 实例与 `pendingResolutions` / `rollbackSnapshot` 在 `treeId` 变化时不清空：
 
@@ -404,11 +420,11 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 
 `ChangeStatusBar` 里另有本地 `unpublished` ref，切树时被重置，与抽屉实例不同步。
 
-### 8.6 `partial` 状态残留
+### 8.7 `partial` 状态残留
 
 面板只做整包，但 DB `CHECK` 与 `deriveSubmissionStatus` 仍保留 `partial`；`resolveItem` 路径（当前无 UI 调用）会产生该状态。历史数据里可能读到。
 
-### 8.7 记账失败不回滚
+### 8.8 记账失败不回滚
 
 `publishPending` 中 `resolveAll` 失败只弹 warning，本机与云端已一致但 item 仍 `pending`。再次接受同包时，`applySelection` 会因「已写入本机」以外的原因失败（条目已应用 → `skipped`），需要人工改判或重试记账。
 
@@ -456,6 +472,7 @@ src/services/changeReviewOrder.js     # 同作者时间正序 / 可否合并 / �
 src/composables/useChangeSubmit.js    # editor：基线 / 脏标记 / 提交
 src/composables/useChangeReview.js    # owner：整包两段式 + 原子回滚
 src/composables/useDataValidation.js  # 编辑页防抖校验（与提交前校验同源）
+src/composables/useTreeValidation.js   # 按 treeId 校验任意树（邀请入口用）
 src/utils/validators/index.js         # validateFamilyData：唯一规则入口
 src/utils/validators/*Rules.js        # name / relation / cycle / date 规则实现
 src/stores/changeReviewStore.js       # 审合入口与组件树解耦
@@ -478,6 +495,7 @@ tests/services/changeReviewOrder.test.js
 tests/services/checkDependencies.test.js
 tests/composables/useChangeSubmit.test.js
 tests/composables/useChangeReview.test.js
+tests/composables/useTreeValidation.test.js
 scripts/e2e-collab.mjs                # 双账号端到端（真实后端；需 .env 中的账号，本环境未执行）
 ```
 
@@ -495,3 +513,4 @@ scripts/e2e-collab.mjs                # 双账号端到端（真实后端；需 
 4. editor「我的提交」能看到自己的包与状态（含拒绝原因）
 5. owner 在另一台设备改动后，editor 状态条转 `云端已更新，需先合并`，提交置灰
 6. §8.1 的整包阻断：新增成员 + 关系必须在同一包内能合并（当前失败）
+7. 树里存在 error（如空姓名）时，「生成邀请链接」按钮禁用并列出问题；修掉后恢复可用

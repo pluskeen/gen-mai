@@ -25,9 +25,28 @@
 
       <div v-if="!isEditor" class="sc-section">
         <div class="sc-section-title">创建邀请链接</div>
-        <button class="sc-gen-btn" :disabled="creating" @click="handleCreateInvite">
+        <button
+          class="sc-gen-btn"
+          :disabled="creating || inviteBlockedIssues.length > 0"
+          @click="handleCreateInvite"
+        >
           {{ creating ? '创建中…' : '生成邀请链接（5 天有效）' }}
         </button>
+        <div v-if="inviteBlockedIssues.length" class="sc-blocked">
+          <p class="sc-blocked-title">
+            族谱有 {{ inviteBlockedIssues.length }} 个错误，修正后才能邀请协作
+          </p>
+          <ul class="sc-blocked-list">
+            <li v-for="issue in inviteBlockedIssues" :key="issue.id">
+              <span class="sc-blocked-code">{{ issue.code }}</span>
+              <span class="sc-blocked-name">{{ issue.memberName }}</span>
+              <span class="sc-blocked-msg">{{ issue.message }}</span>
+            </li>
+          </ul>
+          <p class="sc-blocked-hint">
+            协作者会继承这棵树的基础数据；带着错误邀请，对方一进来就无法提交。
+          </p>
+        </div>
         <div v-if="lastCreatedUrl" class="sc-url-row">
           <input
             class="sc-url-input"
@@ -208,6 +227,7 @@ import {
 import { generateShareToken, getShareToken, revokeShareToken } from '../../services/syncService'
 import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeListStore } from '../../stores/treeListStore'
+import { useTreeValidation } from '../../composables/useTreeValidation'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -228,6 +248,23 @@ const isEditor = computed(() => {
 })
 
 const reviewStore = useChangeReviewStore()
+const { validateTree } = useTreeValidation()
+
+/**
+ * 邀请前拦截：树里有 error 就不能邀请。
+ *
+ * 只在打开弹窗 / 关闭弹窗后计算，不在渲染函数里反复跑规则——
+ * 校验会遍历整棵树，且规则只应当在一处维护（validateFamilyData）。
+ */
+const inviteBlockedIssues = ref([])
+
+function refreshInviteGuard() {
+  if (isEditor.value || !props.treeId) {
+    inviteBlockedIssues.value = []
+    return
+  }
+  inviteBlockedIssues.value = validateTree(props.treeId).errors
+}
 
 /** 打开审合面板：先关掉本弹窗，避免两层遮罩叠加 */
 function openReview() {
@@ -279,6 +316,13 @@ async function reloadCollab() {
 }
 
 async function handleCreateInvite() {
+  // 入口拦截：错误未修正就不允许生成邀请，避免协作者继承脏数据。
+  // 服务端 invite-tree 只认「是 owner」，不知道树有没有错，所以必须在这里挡。
+  refreshInviteGuard()
+  if (inviteBlockedIssues.value.length) {
+    ElMessage.warning(`族谱有 ${inviteBlockedIssues.value.length} 个错误，修正后才能邀请协作`)
+    return
+  }
   creating.value = true
   try {
     const data = await createInvite(props.treeId)
@@ -502,6 +546,7 @@ watch(
     if (!visible) return
     activeTab.value = props.initialTab === 'share' && !isEditor.value ? 'share' : 'collab'
     lastCreatedUrl.value = ''
+    refreshInviteGuard()
     reloadCollab()
     if (!isEditor.value) reloadShare()
   },
@@ -595,6 +640,64 @@ watch(
 }
 .sc-muted {
   font-size: 12px;
+  color: var(--gm-text-muted);
+}
+
+/* ── 邀请前拦截提示 ─────────────────────────────────────── */
+.sc-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(253, 232, 232, 0.7);
+  border: 1px solid rgba(192, 57, 43, 0.28);
+}
+.sc-blocked-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #c0392b;
+  line-height: 1.5;
+}
+.sc-blocked-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+.sc-blocked-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gm-text-primary);
+}
+.sc-blocked-code {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(192, 57, 43, 0.12);
+  color: #c0392b;
+}
+.sc-blocked-name {
+  flex-shrink: 0;
+  color: var(--gm-text-muted);
+}
+.sc-blocked-msg {
+  min-width: 0;
+  word-break: break-word;
+}
+.sc-blocked-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
   color: var(--gm-text-muted);
 }
 .sc-list {
