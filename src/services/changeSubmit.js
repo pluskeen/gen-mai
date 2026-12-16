@@ -28,13 +28,16 @@ const MESSAGES = {
   ITEM_NOT_FOUND:          '条目不存在',
   ITEM_NOT_PENDING:        '该条目已处理',
   DEPENDENCY_REJECTED:     '相关依赖条目已被拒绝，请先处理',
+  VALIDATION_FAILED:       '数据校验未通过，请先修正后再提交',
 }
 
 export class ChangeSubmitError extends Error {
-  constructor(code, message) {
+  constructor(code, message, issues = null) {
     super(message || MESSAGES[code] || '请求失败')
     this.name = 'ChangeSubmitError'
     this.code = code ?? null
+    /** 提交前校验的明细（errors / warnings / issues），非校验错误时为 null */
+    this.issues = issues
   }
 }
 

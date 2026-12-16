@@ -22,6 +22,8 @@ import {
   withdrawChange,
 } from '../services/changeSubmit'
 import { getCloudUpdatedAt, getLocalCloudHash, getLocalCloudTs, setLocalCloudHash } from '../services/syncService'
+import { describeGuards, runSubmitGuards } from '../services/changeSubmitGuards'
+import { validateFamilyData } from '../utils/dataValidator.js'
 import { useTreeStore } from '../stores/treeStore'
 
 /** 编辑页顶部状态条的形态 */
@@ -50,6 +52,11 @@ export function useChangeSubmit(treeId) {
    */
   const awaitingCount  = ref(0)
   const lastError      = ref(null)
+  /**
+   * 最近一次提交前校验的结果（errors / warnings / issues）。
+   * 默认登记表为空，所以正常情况是空数组；接入 guard 后供 UI 展示。
+   */
+  const guardIssues    = ref({ errors: [], warnings: [], issues: [] })
 
   function currentTreeId() {
     const raw = treeId
@@ -227,6 +234,27 @@ export function useChangeSubmit(treeId) {
       throw lastError.value
     }
 
+    // 提交前校验插槽：默认登记表为空 → 不拦任何东西，行为与改造前一致。
+    // 以后加校验只需要往 SUBMIT_GUARDS 里加函数，不必改这里。
+    const guardContext = {
+      treeId:   id,
+      items:    pendingItems.value,
+      base:     snapshot,
+      graph:    workingGraph(),
+      validate: graph =>
+        validateFamilyData(graph?.members ?? [], graph?.relationships ?? []),
+    }
+    const guardResult = runSubmitGuards(guardContext)
+    if (guardResult.errors.length > 0) {
+      lastError.value = new ChangeSubmitError(
+        'VALIDATION_FAILED',
+        describeGuards(guardResult),
+        guardResult,
+      )
+      throw lastError.value
+    }
+    guardIssues.value = guardResult
+
     submitting.value = true
     lastError.value = null
     // 提交条数必须在推进基线之前取：基线一推进，pendingItems 立刻重算成 0
@@ -312,6 +340,7 @@ export function useChangeSubmit(treeId) {
     rejectedCount,
     awaitingCount,
     lastError,
+    guardIssues,
     refresh,
     submit,
     withdraw,
