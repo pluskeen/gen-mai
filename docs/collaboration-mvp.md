@@ -30,17 +30,17 @@ editor 工作副本（本地）  ── 另有「已提交基线」用于算下�
 
 ---
 
-## 1.5 协作启用前提：正式树无 error
+## 2. 协作启用前提：正式树无 error
 
-邀请协作前必须先通过数据校验。`ShareCollabDialog` 的 `create` 入口用 `useTreeValidation().validateTree(treeId)` 跑一遍规则（与编辑页同源），**`errors` 非空则不生成邀请链接**，并列出问题条目。warning 不拦。
+邀请协作前必须先通过数据校验。`ShareCollabDialog` 在弹窗打开时与点击「生成邀请链接」时各跑一次 `useTreeValidation().validateTree(treeId)`（规则与编辑页同源），`errors` 非空则不生成邀请链接，并列出全部问题条目；`warnings` 不拦。
 
-理由：协作者继承的是正式树的基础数据；带着 error 邀请，对方一进来就被提交前校验挡住，且他没有修 owner 数据的义务。
+取数按被邀请的那棵树，不跟随当前激活树：该树已装载在内存则用内存（含尚未落盘的编辑），否则读 `zu_pu_tree_{treeId}` 落盘副本。`marriagePolicy` 同样取自被校验的那棵树，E1 判定口径与编辑页一致。
 
-拦截只在前端。服务端 `invite-tree` 的 `create` 只校验 `trees.user_id = auth.uid()`，不知道树内是否有 error，因此绕过 UI 直接调 Edge Function 仍能建出链接。这是已知边界，见 §8.2。
+约束只在前端（服务端不校验树内容，见 §9.2）。
 
 ---
 
-## 2. 数据模型
+## 3. 数据模型
 
 ```sql
 CREATE TABLE public.tree_change_submissions (
@@ -81,7 +81,7 @@ CREATE INDEX tree_change_items_submission_idx
 
 两张表整表 `REVOKE`（`PUBLIC, anon, authenticated`），唯一读写路径是 Edge `tree-changes`（service_role）。DDL 以 `supabase/migrations/20261204000001_init_schema.sql` 为准。
 
-### 2.1 `kind` 与 `sort_index`
+### 3.1 `kind` 与 `sort_index`
 
 | kind | 含义 |
 |---|---|
@@ -101,13 +101,13 @@ CREATE INDEX tree_change_items_submission_idx
 
 ---
 
-## 3. 服务端 API 契约
+## 4. 服务端 API 契约
 
 Edge `tree-changes`，全部 `POST` + `{ action }`。
 
 | action | 权限 | 校验与行为 |
 |---|---|---|
-| `submit` | 该树 editor | body ≤ 1 MB、≤ 500 条、`treeId` / `basedOnUpdatedAt` / `items` 非空；基线（见 §3.1）；条目形状（`kind` 白名单、`after` 为对象、`member_*` / `alias_update` 需 `targetMemberId`、`relation_*` 需 `targetRelationId`）；同包依赖（见 §3.2）。写 submission + items，正式树不动 |
+| `submit` | 该树 editor | body ≤ 1 MB、≤ 500 条、`treeId` / `basedOnUpdatedAt` / `items` 非空；基线（见 §4.1）；条目形状（`kind` 白名单、`after` 为对象、`member_*` / `alias_update` 需 `targetMemberId`、`relation_*` 需 `targetRelationId`）；同包依赖（见 §4.2）。写 submission + items，正式树不动 |
 | `list` | owner / editor | owner 返回 `groups`（按作者分组），editor 返回 `submissions`（仅自己的）；服务端按 `created_at DESC` 拉取，`limit` 默认 50、上限 200；支持 `status` 过滤与 `created_at` 游标 |
 | `get` | owner / 作者 | 包头 + 全部 items |
 | `withdraw` | 作者本人 | 仅 `status = 'pending'` 可撤；置 `withdrawn` |
@@ -116,7 +116,7 @@ Edge `tree-changes`，全部 `POST` + `{ action }`。
 
 错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `NOT_PUBLISHED` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_FOUND` / `ITEM_NOT_PENDING` / `DEPENDENCY_REJECTED` / `INVALID_ACTION` / `METHOD_NOT_ALLOWED` / `INTERNAL_ERROR`。
 
-### 3.1 基线陈旧判定（`submit`）
+### 4.1 基线陈旧判定（`submit`）
 
 优先比较内容指纹，任一侧缺失时回退时间戳：
 
@@ -127,7 +127,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 不相等 → `BASE_STALE`。指纹是正确依据：时间戳会被「内容未变的推送」推进（`push_tree` 已幂等，但历史数据仍可能偏移）。
 
-### 3.2 同包依赖（`checkDependencies`）
+### 4.2 同包依赖（`checkDependencies`）
 
 只判「包内自身一致性」，**不查正式树**：
 
@@ -137,7 +137,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 不校验「端点是否已在正式树」的原因：提交是相对基线的全量差集，连续提交时第 2 包的关系可以合法指向第 1 包新增、尚未审合的成员。悬空由接受时 `planClosure` 与发布时 GT001 兜底。
 
-### 3.3 接受门槛（`resolveItem` / `resolveAll` 的 `accept`）
+### 4.3 接受门槛（`resolveItem` / `resolveAll` 的 `accept`）
 
 两个条件同时满足，否则 `NOT_PUBLISHED`：
 
@@ -148,7 +148,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 ---
 
-## 4. 状态机
+## 5. 状态机
 
 `submission.status` 由 items 派生，不单独维护：
 
@@ -167,17 +167,17 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 ---
 
-## 5. 客户端基线与 diff
+## 6. 客户端基线与 diff
 
-### 5.1 基线
+### 6.1 基线
 
 - 每棵树一份已提交基线：`zu_pu_submitted_base_{treeId}`（整树 JSON + `cloudUpdatedAt` + `cloudHash`）。
 - 无基线时由 `useChangeSubmit.ensureBase()` 用「当前本机树 + 当前云端时间戳」建立，语义等价于「刚拉取完」。
 - **硬前提**：`treeStore.loadedTreeId === 当前树`。`treeStore` 不持久化，页面加载后 `members` 先是 `[]`；装载前建基线会固化成空图，随后整棵树被判成新增（实测 14 人 + 13 关系 = 27 条）。
 - 提交成功 → 基线推进为「提交后的整树」；拉取正式版成功 → 基线替换为云端快照。
-- 陈旧判据同 §3.1（优先指纹）。
+- 陈旧判据同 §4.1（优先指纹）。
 
-### 5.2 粒度（`changeDiff.js`）
+### 6.2 粒度（`changeDiff.js`）
 
 | 项 | 粒度 |
 |---|---|
@@ -189,27 +189,28 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 `before` 必须取自基线快照，不能取当前工作副本。
 
-### 5.3 约束
+### 6.3 约束
 
 - 单包 ≤ 500 条、请求体 ≤ 1 MB，超出前端分批提交（每批独立 submission）。
 - 新增成员 id 沿用 `nextId()`，写进 `member_add.after`；owner 接受后沿用该 id。
 
-### 5.4 校验
+### 6.4 校验
 
-全前端只有一套规则：`src/utils/validators/`（入口 `validateFamilyData(members, relationships, { marriagePolicy })`），返回 `{ errors, warnings, issues }`。两个调用点共用它，不各自维护规则：
+全前端只有一套规则：`src/utils/validators/`（入口 `validateFamilyData(members, relationships, { marriagePolicy })`），返回 `{ errors, warnings, issues }`。三个调用点共用它，不各自维护规则：
 
 | 调用点 | 时机 | 作用 |
 |---|---|---|
 | `useDataValidation` | 编辑页成员/关系变化，防抖 300ms | 驱动 `DataValidationBadge` 与明细弹窗，纯提示 |
-| `useChangeSubmit.submit()` | 点「提交」时 | `errors.length > 0` 抛 `VALIDATION_FAILED` 阻断；`warnings` 放行 |
+| `useChangeSubmit.submit()` | 点「提交变更」时 | `errors.length > 0` 抛 `VALIDATION_FAILED` 阻断；`warnings` 放行 |
+| `useTreeValidation.validateTree(treeId)` | 打开协作弹窗、点「生成邀请链接」时 | 同上规则按 treeId 校验；`errors` 非空则不发邀请（§2） |
 
-两处都传 `treeListStore.activeMarriagePolicy`，E1（一夫一妻下多段存续婚姻）的判定口径一致。
+三个调用点都按各自族谱的 `marriagePolicy` 判定，E1（一夫一妻下多段存续婚姻）口径一致。`useTreeValidation` 只负责按 treeId 取数（内存优先，否则 localStorage），不含任何业务规则。
 
-只拦 error 是必需的：W1（无任何关系）、W4（出生日期缺失）对几乎每个新增成员都会报，warning 若也拦，协作者无法提交。
+只拦 error 是必需的：W1（无任何关系）、W4（出生日期缺失）对几乎每个新增成员都会报，warning 若也拦，协作者无法提交、owner 也无法邀请。
 
 ---
 
-## 6. 审合流程与原子性
+## 7. 审合流程与原子性
 
 改树发生在 **owner 本机**，再 `push_tree`。两段式：
 
@@ -220,7 +221,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 4. 整包 planClosure + detectConflicts
    └─ 任一 blocked / conflict → 整包不写，提示原因
 5. 按 APPLY_ORDER 应用本包全部待处理 items（含 implied 关系删除）
-6. 可选 validate 钩子：有 error → 不写本机（当前为空实现，见 §8.2）
+6. 可选 validate 钩子：有 error → 不写本机（当前为空实现，见 §9.3）
 7. push_tree(expectedTs = 对齐时的 updated_at)  ← 「立即发布」
 8. push 成功 → resolveAll({ decision: 'accept', appliedUpdatedAt })
 ```
@@ -233,7 +234,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 **不允许先标后推**：否则会出现「列表已接受、云端没变」。
 
-### 6.1 依赖闭包（`planClosure`）
+### 7.1 依赖闭包（`planClosure`）
 
 | 接受 | 必须连带 | 不连带的后果 |
 |---|---|---|
@@ -243,13 +244,13 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 闭包内某条已被 `rejected` → 该条 `blocked`，整包不可写入。
 
-### 6.2 冲突判定（`detectConflicts`）
+### 7.2 冲突判定（`detectConflicts`）
 
 应用前逐条比对 `before` 与当前本机正式副本，不一致 → `conflict`。当前值已等于 `after` 时视为「已生效」，记 `skipped` 而非冲突。`alias_update` 同样按 `before.value` 判定。
 
 整包中任一条冲突 → 整包拒写。
 
-### 6.3 权限收紧
+### 7.3 权限收紧
 
 - `trees_update` / `members` / `relationships` 的写策略统一收紧为 `is_tree_owner(id)`；
 - `trees_force_owner` 对非 owner 强制 `NEW.title_aliases := OLD.title_aliases`；
@@ -257,9 +258,9 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 ---
 
-## 7. UI 规范
+## 8. UI 规范
 
-### 7.1 总原则
+### 8.1 总原则
 
 1. **一屏一个决定**：每屏只问一件事。
 2. **不写解释性文字**：不出现 `push_tree` / 乐观锁 / 基线 / diff 等术语。最多一行事实 + 一行后果。
@@ -268,7 +269,21 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 5. **禁用而非隐藏**：不可用的操作保留原位、置灰，旁边给一行原因。
 6. **状态显式**：任何「已提交但未生效」都要有常驻标记，不能只靠 toast。
 
-### 7.2 色彩语义
+### 8.2 协作入口拦截
+
+「生成邀请链接」在树含 `error` 时禁用（保留原位，遵循 §8.1 第 5 条），按钮下方紧接问题清单：
+
+```
+族谱有 1 个错误，修正后才能邀请协作
+  N1  张三  成员姓名为空
+协作者会继承这棵树的基础数据；带着错误邀请，对方一进来就无法提交。
+```
+
+- 列全部 error，按规则顺序；`code` + 成员名 + 一句话，不展示 `detail` / `suggestion`（明细在数据健康中心）。
+- `warning` 不列不拦。
+- 修正后重新打开弹窗即恢复可用；弹窗开着时改坏，点按钮会再校验并拒绝。
+
+### 8.3 色彩语义
 
 | 语义 | 色 | 用在哪 |
 |---|---|---|
@@ -281,7 +296,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 红色只用于删除与不可恢复操作。
 
-### 7.3 editor 状态条
+### 8.4 editor 状态条
 
 编辑页顶部常驻，唯一入口。多种状态可同时展示，用 `·` 连接。
 
@@ -300,7 +315,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 owner 的状态条只显示 `N 条待合并` 或 `与云端一致`；无待合并且未发布时不渲染。
 
-### 7.4 owner 审合抽屉
+### 8.5 owner 审合抽屉
 
 **入口**：协作面板 + 顶栏状态条 + 树列表。
 
@@ -352,7 +367,7 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 
 接受只改本机，必须再发布才生效：抽屉底部显示 `已写入本机 N 条，尚未发布到云端` + `撤回写入` + `立即发布`；发布成功后才 `resolveAll` 记账。
 
-### 7.5 文案
+### 8.6 文案
 
 | 场景 | 文案 |
 |---|---|
@@ -363,14 +378,15 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 | 发布成功 | 已发布到云端 |
 | 冲突条目 | 正式版已改动 |
 | 同作者顺序锁定 | 需先合并更早的提交 |
+| 树含 error 无法邀请 | 族谱有 N 个错误，修正后才能邀请协作 |
 
 ---
 
-## 8. 已知缺陷
+## 9. 已知缺陷
 
 以下为当前实现的真实行为，未修复。
 
-### 8.1 同包「新增成员 + 关系」无法接受（阻断）
+### 9.1 同包「新增成员 + 关系」无法接受（阻断）
 
 `planClosure` 会放行「关系端点由同包 `member_add` 补齐」，但 `detectConflicts` 只查本机正式副本，不知道同包的 `member_add`：
 
@@ -389,29 +405,31 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 
 复现（已实测）：包内 `member_add(2)` + `relation_add(1→2)`，`planClosure` 返回 `planIds=['a','b']`、`blocked=[]`，`detectConflicts` 返回 `[{ itemId: 'b', reason: '关系指向的成员不在正式树中' }]`。
 
-回归用例见 `tests/services/changeApply.test.js` 的 `it.fails`。
+用例见 `tests/services/changeApply.test.js` 的 `it.fails`。
 
-### 8.2 邀请前的 error 拦截只在客户端
+### 9.2 邀请前的校验只在前端
 
-`invite-tree` 的 `create` 只判「调用者是 owner」，不读树内容，也不知道树里有没有 error。绕过 UI 直接调 Edge Function 仍可建出邀请链接。
+`invite-tree` 的 `create` 只判「调用者是 owner」，不读 members / relationships，因此绕过 UI 直接调 Edge Function 仍可在树含 error 时建出邀请链接。服务端无法独立判定某棵树是否可协作。
 
-补充说明：`/invite/<token>` 接受页本身不跑校验，接受动作也不会被拦。因此「正式树无 error 才能协作」的约束强度取决于 owner 从 UI 操作。真正无法绕过的部分由 §6 审合流程与 GT001–GT004 承担。
+结构性不变量不在此列：`push_tree` 的 GT001–GT004 仍会拒绝无法入库的 payload。
 
-### 8.3 审合接受不做族谱规则校验；提交前校验覆盖整树
+### 9.3 审合接受不做族谱规则校验
 
-接受侧：`ChangeReviewDialog.makeValidator()` 恒返回 `{ errors: [] }`，`applySelection` 的 `validate` 钩子不拦任何东西。姓名、成环、日期、婚姻策略等规则**不参与接受判定**，正式树的结构性约束只由 §6.1 与 GT001–GT004 承担。
+`ChangeReviewDialog.makeValidator()` 恒返回 `{ errors: [] }`，`applySelection` 的 `validate` 钩子不拦任何东西。姓名、成环、日期、婚姻策略等规则不参与接受判定，正式树的结构性约束只由 §7.1 与 GT001–GT004 承担。
 
-提交侧（见 §5.4）拦 error、放行 warning，但校验对象是**整棵工作树**而非本包 diff：树里若存在与本次改动无关的历史 error（例如别人早先录的空姓名），同样会挡住提交，用户必须先改掉才能交。
+### 9.4 已发出的邀请链接不随树状态失效
 
-### 8.4 同作者时间顺序只有 UI 层强制
+邀请链接一旦创建，其有效性只看 `expires_at` / `revoked_at`。树在之后出现 error、或正式版被改坏，都不会使已发出的链接失效，仍可被接受。撤销邀请是独立路径，需 owner 手动操作。
+
+### 9.5 同作者时间顺序只有 UI 层强制
 
 `canMergeSubmission` 只在 `ChangeReviewDialog` 里控制按钮禁用。`useChangeReview.applySelection` 与 Edge `resolveAll` 都不校验「是否是最早的开放包」。直接调 API 可以乱序合并且不会报错。
 
-### 8.5 变更包列表不翻页
+### 9.6 变更包列表不翻页
 
 `useChangeSubmit.refresh` 与 `useChangeReview.refresh` 都固定 `limit: 50`，服务端返回的 `nextCursor` 无人消费。**后果**：同一棵树超过 50 个包时，更早的包在面板里不可见、无法审合。
 
-### 8.6 切换族谱不清未发布状态
+### 9.7 切换族谱不清未发布状态
 
 `ChangeReviewDialog` 的 `useChangeReview` 实例与 `pendingResolutions` / `rollbackSnapshot` 在 `treeId` 变化时不清空：
 
@@ -420,17 +438,17 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 
 `ChangeStatusBar` 里另有本地 `unpublished` ref，切树时被重置，与抽屉实例不同步。
 
-### 8.7 `partial` 状态残留
+### 9.8 `partial` 状态残留
 
 面板只做整包，但 DB `CHECK` 与 `deriveSubmissionStatus` 仍保留 `partial`；`resolveItem` 路径（当前无 UI 调用）会产生该状态。历史数据里可能读到。
 
-### 8.8 记账失败不回滚
+### 9.9 记账失败不回滚
 
 `publishPending` 中 `resolveAll` 失败只弹 warning，本机与云端已一致但 item 仍 `pending`。再次接受同包时，`applySelection` 会因「已写入本机」以外的原因失败（条目已应用 → `skipped`），需要人工改判或重试记账。
 
 ---
 
-## 9. 边界
+## 10. 边界
 
 - **作者被移除 / 离开**：pending 包保留供 owner 审；作者失去 `withdraw` 权限；本地副本按规则清本地数据（含已提交基线）。
 - **树被删**：`ON DELETE CASCADE` 自动清理两表。
@@ -439,7 +457,7 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 
 ---
 
-## 10. 明确不做
+## 11. 明确不做
 
 - 字段级自动三方合并 / CRDT / OT
 - Realtime 同屏编辑
@@ -448,10 +466,11 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 - 变更包直接在服务端改正式表
 - 变更包的归档 / 回放
 - owner 勾选单条接受 / 拒绝
+- 服务端校验树内业务规则（邀请 / 接受都不复算，见 §9.2、§9.3）
 
 ---
 
-## 11. 关键文件
+## 12. 关键文件
 
 ```
 # SQL / Edge
@@ -467,12 +486,13 @@ src/services/changeMerge.js           # editor 三方比较 → 合并计划
 src/services/changeSummary.js         # 由 before/after 重建摘要与色彩语义
 src/services/changeSubmit.js          # 调 tree-changes 的唯一入口
 src/services/changeReviewOrder.js     # 同作者时间正序 / 可否合并 / 时间格式化
+src/services/collabService.js         # 调 invite-tree 的唯一入口
 
 # 前端 · 状态与编排
-src/composables/useChangeSubmit.js    # editor：基线 / 脏标记 / 提交
+src/composables/useChangeSubmit.js    # editor：基线 / 脏标记 / 提交（提交前校验）
 src/composables/useChangeReview.js    # owner：整包两段式 + 原子回滚
-src/composables/useDataValidation.js  # 编辑页防抖校验（与提交前校验同源）
-src/composables/useTreeValidation.js   # 按 treeId 校验任意树（邀请入口用）
+src/composables/useDataValidation.js  # 编辑页防抖校验
+src/composables/useTreeValidation.js  # 按 treeId 校验任意树（邀请入口用）
 src/utils/validators/index.js         # validateFamilyData：唯一规则入口
 src/utils/validators/*Rules.js        # name / relation / cycle / date 规则实现
 src/stores/changeReviewStore.js       # 审合入口与组件树解耦
@@ -482,6 +502,7 @@ src/components/panels/ChangeStatusBar.vue       # 编辑页顶部常驻状态条
 src/components/dialogs/ChangeSubmitDialog.vue   # editor 提交前明细确认
 src/components/dialogs/ChangeMergeDialog.vue    # editor 三步合并向导
 src/components/dialogs/ChangeReviewDialog.vue   # owner 整包审合抽屉
+src/components/dialogs/ShareCollabDialog.vue    # 邀请协作 / 分享（含邀请前校验拦截）
 src/components/DataValidationBadge.vue          # 编辑页校验徽标（提示，不阻断）
 
 # 测试
@@ -501,7 +522,7 @@ scripts/e2e-collab.mjs                # 双账号端到端（真实后端；需 
 
 ---
 
-## 12. 验收
+## 13. 验收
 
 `scripts/e2e-collab.mjs` 用两个真实账号的 token 直调 Supabase 与 Edge Function，共 39 项断言，覆盖权限、基线、响应形状、接受门槛、两段式、乐观锁、结构校验。
 
@@ -512,5 +533,6 @@ scripts/e2e-collab.mjs                # 双账号端到端（真实后端；需 
 3. 同一协作者连续两笔待审：只能先操作更早的一笔；更晚的显示「需先合并更早的提交」
 4. editor「我的提交」能看到自己的包与状态（含拒绝原因）
 5. owner 在另一台设备改动后，editor 状态条转 `云端已更新，需先合并`，提交置灰
-6. §8.1 的整包阻断：新增成员 + 关系必须在同一包内能合并（当前失败）
-7. 树里存在 error（如空姓名）时，「生成邀请链接」按钮禁用并列出问题；修掉后恢复可用
+6. §9.1 的整包阻断：新增成员 + 关系必须在同一包内能合并（当前失败）
+7. 树里存在 error（如空姓名）时，「生成邀请链接」按钮禁用并列出问题；修掉后恢复可用（已实测通过）
+8. 树里只有 warning（如新增成员未填生日）时，邀请按钮保持可用
