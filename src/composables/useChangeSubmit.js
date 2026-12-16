@@ -22,9 +22,9 @@ import {
   withdrawChange,
 } from '../services/changeSubmit'
 import { getCloudUpdatedAt, getLocalCloudHash, getLocalCloudTs, setLocalCloudHash } from '../services/syncService'
-import { describeGuards, runSubmitGuards } from '../services/changeSubmitGuards'
 import { validateFamilyData } from '../utils/dataValidator.js'
 import { useTreeStore } from '../stores/treeStore'
+import { useTreeListStore } from '../stores/treeListStore'
 
 /** 编辑页顶部状态条的形态 */
 export const CHANGE_STATUS = Object.freeze({
@@ -37,6 +37,7 @@ export const CHANGE_STATUS = Object.freeze({
 
 export function useChangeSubmit(treeId) {
   const treeStore = useTreeStore()
+  const treeListStore = useTreeListStore()
 
   const base           = ref(null)
   const cloudUpdatedAt = ref(null)
@@ -54,9 +55,10 @@ export function useChangeSubmit(treeId) {
   const lastError      = ref(null)
   /**
    * 最近一次提交前校验的结果（errors / warnings / issues）。
-   * 默认登记表为空，所以正常情况是空数组；接入 guard 后供 UI 展示。
+   * 与编辑页徽标同源：都来自 validateFamilyData，规则只在那一处维护。
+   * 提交时 error 阻断、warning 放行，这里留给 UI 提示。
    */
-  const guardIssues    = ref({ errors: [], warnings: [], issues: [] })
+  const validationIssues = ref({ errors: [], warnings: [], issues: [] })
 
   function currentTreeId() {
     const raw = treeId
@@ -234,26 +236,23 @@ export function useChangeSubmit(treeId) {
       throw lastError.value
     }
 
-    // 提交前校验插槽：默认登记表为空 → 不拦任何东西，行为与改造前一致。
-    // 以后加校验只需要往 SUBMIT_GUARDS 里加函数，不必改这里。
-    const guardContext = {
-      treeId:   id,
-      items:    pendingItems.value,
-      base:     snapshot,
-      graph:    workingGraph(),
-      validate: graph =>
-        validateFamilyData(graph?.members ?? [], graph?.relationships ?? []),
-    }
-    const guardResult = runSubmitGuards(guardContext)
-    if (guardResult.errors.length > 0) {
+    // 提交前校验：直接复用编辑页那一套规则（validateFamilyData），
+    // 只有 error 阻断，warning 放行 —— 规则本身就在这一处维护。
+    const graph = workingGraph()
+    const validation = validateFamilyData(
+      graph?.members ?? [],
+      graph?.relationships ?? [],
+      { marriagePolicy: treeListStore.activeMarriagePolicy },
+    )
+    validationIssues.value = validation
+    if (validation.errors.length > 0) {
       lastError.value = new ChangeSubmitError(
         'VALIDATION_FAILED',
-        describeGuards(guardResult),
-        guardResult,
+        validation.errors[0].message,
+        validation,
       )
       throw lastError.value
     }
-    guardIssues.value = guardResult
 
     submitting.value = true
     lastError.value = null
@@ -340,7 +339,7 @@ export function useChangeSubmit(treeId) {
     rejectedCount,
     awaitingCount,
     lastError,
-    guardIssues,
+    validationIssues,
     refresh,
     submit,
     withdraw,

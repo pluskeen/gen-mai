@@ -205,7 +205,7 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
 
     expect(result.ok).toBe(true)
     expect(result.count).toBe(1)
-    // 回归：publish 的签名是 (treeId)，早前误传图对象会让 publishTree 返回 null
+    // publish 的签名是 (treeId)：本机树已在阶段一写好，发布方自己从 store 读图
     expect(publish).toHaveBeenCalledWith(TREE_ID)
     expect(api.resolveAllChanges).toHaveBeenCalledWith({
       submissionId: 's1',
@@ -328,10 +328,9 @@ describe('useChangeReview · 对齐判定', () => {
 })
 
 /**
- * 回归：tree-changes 按角色返回两种形状 ——
+ * tree-changes 按角色返回两种形状，refresh 都必须认：
  *   owner  → { groups: [...] }
  *   editor → { submissions: [...] }
- * 之前 refresh 只读 groups，协作者的「我的提交」永远是空列表。
  */
 describe('useChangeReview · editor 视角的「我的提交」', () => {
   const SUB = {

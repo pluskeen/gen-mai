@@ -34,6 +34,7 @@ vi.mock('../../src/services/changeSubmit.js', async () => {
 import { useChangeSubmit, CHANGE_STATUS } from '../../src/composables/useChangeSubmit.js'
 import { getSubmittedBase } from '../../src/services/changeBase.js'
 import { useTreeStore } from '../../src/stores/treeStore.js'
+import { useTreeListStore } from '../../src/stores/treeListStore.js'
 import { installLocalStorageMock } from '../helpers/localStorageMock.js'
 
 installLocalStorageMock()
@@ -99,6 +100,7 @@ describe('useChangeSubmit · 基线与 diff', () => {
    * ChangeStatusBar 是常驻组件，immediate watcher 在子组件 setup 阶段就刷新，
    * 那时父组件 Home.onMounted 的 treeStore.loadTree() 还没跑，内存里 members=[]。
    * 若此时建基线，基线固化成空图 → 随后装载出的整棵树全被判成新增。
+   * 由 ensureBase 的 `loadedTreeId === 当前树` 硬前提挡住。
    */
   it('内存里还没装载这棵树时，不得建立基线（防整棵树被判成新增）', () => {
     seedTree([{ id: 1, name: '甲' }, { id: 2, name: '乙' }])
@@ -339,6 +341,67 @@ describe('useChangeSubmit · 提交', () => {
 
     await expect(submit.submit()).rejects.toThrow('云端已更新')
     expect(submit.pendingCount.value).toBe(1)
+  })
+})
+
+describe('useChangeSubmit · 提交前校验', () => {
+  it('有 error 时阻断提交，不发请求', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    // 空姓名 → N1（error）
+    tree.members.push({ id: 2, name: '' })
+
+    await expect(submit.submit()).rejects.toThrow('成员姓名为空')
+    expect(api.submitChanges).not.toHaveBeenCalled()
+    // 校验结果留给 UI 展示
+    expect(submit.validationIssues.value.errors[0].code).toBe('N1')
+  })
+
+  it('只有 warning 时放行（生日缺失 / 孤立成员都不拦）', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 2, name: '乙' })  // 无生日 W4、无关系 W1
+
+    await submit.submit()
+
+    expect(api.submitChanges).toHaveBeenCalledTimes(1)
+    expect(submit.validationIssues.value.errors).toEqual([])
+    expect(submit.validationIssues.value.warnings.length).toBeGreaterThan(0)
+  })
+
+  it('残留错误的不完整关系阻断提交（R0 端点不存在）', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.relationships.push({ id: 'r1', memberId: 1, relatedId: 99, relationType: 'child' })
+
+    await expect(submit.submit()).rejects.toThrow('关系引用了不存在的成员')
+    expect(api.submitChanges).not.toHaveBeenCalled()
+  })
+
+  it('校验传入了族谱的婚姻制度（E1 一夫一妻生效）', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    // 挂一棵「严格一夫一妻」的族谱元数据
+    const list = useTreeListStore()
+    list.trees.push({ id: TREE_ID, name: '甲谱', marriagePolicy: 'monogamy' })
+    list.activeTreeId = TREE_ID
+
+    tree.members.push({ id: 1, name: '甲' }, { id: 2, name: '乙' }, { id: 3, name: '丙' })
+    tree.relationships.push(
+      { id: 'r1', memberId: 1, relatedId: 2, relationType: 'spouse' },
+      { id: 'r2', memberId: 1, relatedId: 3, relationType: 'spouse' },
+    )
+
+    await expect(submit.submit()).rejects.toThrow('段存续婚姻')
+    expect(api.submitChanges).not.toHaveBeenCalled()
   })
 })
 

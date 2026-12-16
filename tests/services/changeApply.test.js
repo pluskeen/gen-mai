@@ -271,10 +271,7 @@ describe('detectConflicts · 勾选前的预判', () => {
     ).toEqual([{ itemId: 'i1', reason: '关系指向的成员不在正式树中' }])
   })
 
-  /**
-   * 回归：alias_update 此前完全没有冲突检测。
-   * applyItems 是无条件覆盖的，owner 刚改过的称谓会被静默冲掉。
-   */
+  /** alias_update 与成员字段同样按 before 判定，不能静默覆盖正式版 */
   it('称谓已被改过 → 提示正式版已改动', () => {
     expect(
       detectConflicts(
@@ -320,5 +317,33 @@ describe('applyItems · alias_update 冲突', () => {
     ])
     expect(next.applied).toHaveLength(1)
     expect(next.graph.titleAliases.a).toBe('乙')
+  })
+})
+
+/**
+ * 已知缺陷（docs/collaboration-mvp.md §8.1）：
+ * 同包「新增成员 + 指向该成员的关系」会被 detectConflicts 判成
+ * 「关系指向的成员不在正式树中」，导致整包无法接受。
+ *
+ * planClosure 已经知道同包 member_add 可以补齐端点，但 detectConflicts
+ * 只看本机正式副本，两者口径不一致。用 it.fails 锁住：修好后此用例会
+ * 变成「意外通过」，届时改成普通 it。
+ */
+describe('detectConflicts · 同包新增成员（已知缺陷）', () => {
+  it.fails('同包 member_add 补齐端点时不应判冲突', () => {
+    const items = [
+      { id: 'a', kind: 'member_add', targetMemberId: 2, before: {}, after: { id: 2, name: '乙' }, status: 'pending' },
+      { id: 'b', kind: 'relation_add', targetRelationId: 30, before: {}, after: { memberId: 1, relatedId: 2, relationType: 'child' }, status: 'pending' },
+    ]
+    const source = graph([m(1, '甲')])
+
+    // planClosure 会放行这两条
+    const { planIds, blocked } = planClosure({ items, selectedIds: ['a', 'b'], graph: source })
+    expect(blocked).toEqual([])
+    expect(planIds.sort()).toEqual(['a', 'b'])
+
+    // 但 detectConflicts 把关系判成悬空 → 整包被拒
+    const planned = items.filter(it => planIds.includes(it.id))
+    expect(detectConflicts(planned, source)).toEqual([])
   })
 })
