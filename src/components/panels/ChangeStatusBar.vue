@@ -50,7 +50,7 @@
 <script setup>
 import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
-import { CHANGE_STATUS, useChangeSubmit } from '../../composables/useChangeSubmit'
+import { useChangeSubmit } from '../../composables/useChangeSubmit'
 import { useChangeReview } from '../../composables/useChangeReview'
 import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeListStore } from '../../stores/treeListStore'
@@ -80,8 +80,9 @@ const reviewState = useChangeReview(activeTreeId)
 const {
   pendingItems,
   pendingCount,
-  status,
+  isStale,
   submitting,
+  rejectedCount,
   awaitingCount,
   refresh: refreshSubmit,
 } = submitState
@@ -134,26 +135,25 @@ const canClick = computed(() => hasLoadedOnce.value && contentVisible.value && !
 const liveTone = computed(() => {
   if (unpublished.value) return 'warn'
   if (role.value === 'owner') return 'pending'
-  if (status.value === CHANGE_STATUS.STALE) return 'warn'
-  if (status.value === CHANGE_STATUS.DIRTY) return 'dirty'
-  if (status.value === CHANGE_STATUS.REJECTED) return 'muted'
-  if (status.value === CHANGE_STATUS.SUBMITTED) return 'submitted'
+  if (isStale.value) return 'warn'
+  if (rejectedCount.value > 0) return 'muted'
+  if (pendingCount.value > 0) return 'dirty'
+  if (awaitingCount.value > 0) return 'submitted'
   return 'synced'
 })
 
+/** 协作者可同时展示多项（如「3 条待合并 · 2 处待提交」），不再互斥盖住 */
 const liveLabel = computed(() => {
   if (unpublished.value) return '已写入本机，尚未发布到云端'
   if (role.value === 'owner') {
     return pendingTotal.value > 0 ? `${pendingTotal.value} 条待合并` : '与云端一致'
   }
-  switch (status.value) {
-    case CHANGE_STATUS.STALE:     return '云端已更新，需先合并'
-    case CHANGE_STATUS.DIRTY:     return `${pendingCount.value} 处待提交`
-    case CHANGE_STATUS.REJECTED:  return '有变更被拒绝'
-    // 已提交但没生效：不能显示「与云端一致」，否则用户以为改动已经生效
-    case CHANGE_STATUS.SUBMITTED: return `${awaitingCount.value} 条待合并`
-    default:                      return '与云端一致'
-  }
+  const parts = []
+  if (isStale.value) parts.push('云端已更新，需先合并')
+  if (rejectedCount.value > 0) parts.push('有变更被拒绝')
+  if (awaitingCount.value > 0) parts.push(`${awaitingCount.value} 条待合并`)
+  if (pendingCount.value > 0) parts.push(`${pendingCount.value} 处待提交`)
+  return parts.length ? parts.join(' · ') : '与云端一致'
 })
 
 function commitDisplay() {
@@ -173,7 +173,8 @@ function handleBarClick() {
     if (pendingTotal.value > 0) reviewStore.open(activeTreeId.value)
     return
   }
-  if (status.value === CHANGE_STATUS.STALE) {
+  // 多项并存时：优先处理云端落后 → 本地待提交 → 其余看「我的提交」
+  if (isStale.value) {
     mergeDialogVisible.value = true
     return
   }
@@ -181,7 +182,6 @@ function handleBarClick() {
     submitDialogVisible.value = true
     return
   }
-  // 被拒 / 等合并 / 与云端一致：打开「我的提交」
   reviewStore.open(activeTreeId.value)
 }
 

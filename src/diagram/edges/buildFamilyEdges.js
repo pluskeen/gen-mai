@@ -1,5 +1,4 @@
 import { EdgeStyle } from "../../config/edgeStyles";
-import { ADOPTED_TYPES } from "../../config/relationTypes";
 import { EdgeTheme } from "../../config/viewSchemes";
 import { collectUnitLinks } from "./unitAdjacency";
 import { routeCurve } from "./routers/curve";
@@ -45,18 +44,9 @@ function buildBusCoordsBySource(links, unitMap, layoutMode, edgeStyle) {
   return busBySource;
 }
 
-function paintEdge(isAdopted, edgeTheme) {
-  if (isAdopted) {
-    return {
-      stroke: "var(--gm-relation, #5f7d72)",
-      softStroke: "rgba(95, 125, 114, 0.28)",
-      markerId: "arr-adopted",
-      dash: "5 3",
-    };
-  }
-
+/** 亲子边统一实线；收养不再单独虚线 / 换色 */
+function paintEdge(edgeTheme) {
   if (edgeTheme === EdgeTheme.RELATION) {
-    // 血亲：偏墨赭，与收养青绿、婚姻短线青灰拉开
     return {
       stroke: "var(--gm-path, #9a6b3f)",
       softStroke: "var(--gm-path-soft, rgba(154, 107, 63, 0.2))",
@@ -94,10 +84,9 @@ export function buildFamilyEdges({
       const target = unitMap.get(link.targetId);
       if (!source || !target) return null;
 
-      const isAdopted = ADOPTED_TYPES.has(link.relationType);
       const isHighlighted = highlightedEdgeKeys ? highlightedEdgeKeys.has(link.key) : false;
       const busCoord = busBySource.get(link.sourceId) ?? null;
-      const paint = paintEdge(isAdopted, edgeTheme);
+      const paint = paintEdge(edgeTheme);
 
       return {
         id: link.id,

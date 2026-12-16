@@ -627,39 +627,17 @@ defineExpose({
   background: #3d6a78;
   box-shadow: 0 0 0 1px rgba(61, 106, 120, 0.25);
 }
-.ft-wrap.theme-relation .ft-marriage-link.is-divorced {
-  background: transparent;
-  border-top-color: #3d6a78;
-  box-shadow: none;
-}
 .ft-wrap.chrome-minimal .ft-marriage-link {
   opacity: 0.45;
   height: 1.5px;
   box-shadow: none;
 }
+/* 离婚 / 伴侣 / 正式配偶：统一实线短线（状态仅用透明度区分） */
 .ft-marriage-link.is-divorced {
-  background: transparent;
-  border-top: 1.5px dashed var(--gm-marriage-line, #5f7a86);
-  height: 0;
   opacity: 0.7;
 }
 .ft-marriage-link.is-partner {
-  background: transparent;
-  border-top: 2px dotted var(--gm-marriage-line, #5f7a86);
-  height: 0;
   opacity: 0.8;
-}
-.ft-wrap.layout-horizontal .ft-marriage-link.is-divorced {
-  border-top: none;
-  border-left: 1.5px dashed var(--gm-marriage-line, #5f7a86);
-  width: 0;
-  height: var(--spouse-gap, 10px);
-}
-.ft-wrap.layout-horizontal .ft-marriage-link.is-partner {
-  border-top: none;
-  border-left: 2px dotted var(--gm-marriage-line, #5f7a86);
-  width: 0;
-  height: var(--spouse-gap, 10px);
 }
 .ft-marriage-link.is-path {
   background: var(--gm-path, #9a6b3f);
@@ -667,18 +645,8 @@ defineExpose({
   opacity: 1;
   box-shadow: 0 0 0 1px var(--gm-path-soft, rgba(154, 107, 63, 0.25));
 }
-.ft-marriage-link.is-divorced.is-path,
-.ft-marriage-link.is-partner.is-path {
-  background: transparent;
-  border-top-color: var(--gm-path, #9a6b3f);
-  border-top-width: 2px;
-  box-shadow: none;
-}
-.ft-wrap.layout-horizontal .ft-marriage-link.is-divorced.is-path,
-.ft-wrap.layout-horizontal .ft-marriage-link.is-partner.is-path {
-  border-top: none;
-  border-left-color: var(--gm-path, #9a6b3f);
-  border-left-width: 2px;
+.ft-wrap.layout-horizontal .ft-marriage-link.is-path {
+  width: 2.5px;
 }
 .ft-marriage-link.is-dimmed {
   opacity: 0.22;

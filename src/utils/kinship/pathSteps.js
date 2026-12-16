@@ -12,7 +12,6 @@ import { parseCode } from './code.js'
 const UP_ATOMS = new Set(['f', 'm', 'adopt_f', 'adopt_m'])
 const DOWN_ATOMS = new Set(['s', 'd', 'adopt_s', 'adopt_d', 'step_s', 'step_d'])
 const SIBLING_ATOMS = new Set(['xb', 'ob', 'lb', 'xs', 'os', 'ls'])
-const ADOPT_ATOMS = new Set(['adopt_f', 'adopt_m', 'adopt_s', 'adopt_d'])
 const STEP_ATOMS = new Set([
   'step_w', 'step_h', 'step_s', 'step_d', 'ex_step_w', 'ex_step_h',
 ])
@@ -41,9 +40,9 @@ export function atomKind(atom, pathType = null) {
   return 'other'
 }
 
-/** 拟制 / 继亲 / 离异等非纯血亲关系，连线画虚线 */
-export function isDashedAtom(atom) {
-  return ADOPT_ATOMS.has(atom) || STEP_ATOMS.has(atom) || EX_ATOMS.has(atom)
+/** 推导路径统一实线，不再按关系类型画虚线 */
+export function isDashedAtom(_atom) {
+  return false
 }
 
 /** 长幼标记只能落在「码尾最后一个非配偶原子」上（与 pathText 口径一致） */

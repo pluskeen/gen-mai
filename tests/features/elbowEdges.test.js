@@ -64,7 +64,7 @@ describe("buildFamilyEdges elbow + relation theme", () => {
     expect(edges.every((e) => e.d.includes("Q"))).toBe(true);
   });
 
-  it("关系着色：血亲走 path 色，收养保持虚线", () => {
+  it("关系着色：血亲与收养同 path 色、同实线", () => {
     const edges = buildFamilyEdges({
       layoutUnits,
       relationships,
@@ -75,7 +75,8 @@ describe("buildFamilyEdges elbow + relation theme", () => {
     const blood = edges.find((e) => e.key.includes("u2"));
     const adopted = edges.find((e) => e.key.includes("u3"));
     expect(blood.stroke).toContain("--gm-path");
-    expect(adopted.dash).toBe("5 3");
-    expect(adopted.stroke).toContain("--gm-relation");
+    expect(adopted.stroke).toContain("--gm-path");
+    expect(adopted.dash).toBeUndefined();
+    expect(adopted.markerId).toBe(blood.markerId);
   });
 });

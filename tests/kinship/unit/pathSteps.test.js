@@ -63,17 +63,19 @@ describe('buildPathSteps', () => {
     expect(steps.map((s) => s.level)).toEqual([0, -1, -2])
   })
 
-  it('养育关系连线画虚线：养父 adopt_f', () => {
+  it('养育关系与血亲同实线：养父 adopt_f', () => {
     const steps = buildPathSteps({ relationCode: 'adopt_f' })
-    expect(steps[1].dashed).toBe(true)
+    expect(steps[1].dashed).toBe(false)
     expect(steps[1].level).toBe(1)
     expect(steps[1].kind).toBe('up')
   })
 
-  it('继亲与离异也画虚线；纯血亲不画', () => {
-    expect(isDashedAtom('step_w')).toBe(true)
-    expect(isDashedAtom('ex_w')).toBe(true)
-    expect(isDashedAtom('step_s')).toBe(true)
+  it('推导路径关系段一律实线', () => {
+    expect(isDashedAtom('step_w')).toBe(false)
+    expect(isDashedAtom('ex_w')).toBe(false)
+    expect(isDashedAtom('step_s')).toBe(false)
+    expect(isDashedAtom('adopt_f')).toBe(false)
+    expect(isDashedAtom('adopt_s')).toBe(false)
     expect(isDashedAtom('f')).toBe(false)
     expect(isDashedAtom('w')).toBe(false)
     expect(isDashedAtom('xb')).toBe(false)
