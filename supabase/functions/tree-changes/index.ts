@@ -25,6 +25,8 @@
  *   SUBMISSION_NOT_PENDING / ITEM_NOT_FOUND / ITEM_NOT_PENDING / DEPENDENCY_REJECTED
  */
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { checkDependencies } from "./checkDependencies.ts";
+import type { ChangeItem } from "./checkDependencies.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -112,6 +114,9 @@ function isPlainObject(value: unknown): boolean {
 }
 
 function toMemberId(value: unknown): number | null {
+  // 注意 Number(null) === 0、Number('') === 0，都会伪装成合法 id 0。
+  // 显式排除「空值」，避免下游把 0 当成真实成员 id。
+  if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
@@ -239,20 +244,29 @@ function deriveSubmissionStatus(items: any[]) {
 
 // ── 提交校验 ──────────────────────────────────────────────────
 
-function normalizeItem(raw: any, index: number) {
+/**
+ * 校验并规范化单条变更。
+ * 用 `ok` 做可辨识字段：成功分支带 item，失败分支带 error。
+ * 这样调用方 `if (!r.ok)` 之后就能安全访问 item。
+ */
+type NormalizedItem =
+  | { ok: true; item: ChangeItem }
+  | { ok: false; error: string };
+
+function normalizeItem(raw: any, index: number): NormalizedItem {
   if (!isPlainObject(raw)) {
-    return { error: `第 ${index + 1} 条格式无效` };
+    return { ok: false, error: `第 ${index + 1} 条格式无效` };
   }
   const kind = trimmed(raw.kind);
   if (!ITEM_KINDS.has(kind)) {
-    return { error: `第 ${index + 1} 条类型无效` };
+    return { ok: false, error: `第 ${index + 1} 条类型无效` };
   }
   if (!isPlainObject(raw.after)) {
-    return { error: `第 ${index + 1} 条缺少目标值` };
+    return { ok: false, error: `第 ${index + 1} 条缺少目标值` };
   }
   const before = raw.before === undefined ? {} : raw.before;
   if (!isPlainObject(before)) {
-    return { error: `第 ${index + 1} 条原值格式无效` };
+    return { ok: false, error: `第 ${index + 1} 条原值格式无效` };
   }
 
   const needsMember = kind.startsWith("member_") || kind === "alias_update";
@@ -261,13 +275,14 @@ function normalizeItem(raw: any, index: number) {
   const relationId = toMemberId(raw.targetRelationId);
 
   if (needsMember && memberId === null) {
-    return { error: `第 ${index + 1} 条缺少成员 id` };
+    return { ok: false, error: `第 ${index + 1} 条缺少成员 id` };
   }
   if (needsRelation && relationId === null) {
-    return { error: `第 ${index + 1} 条缺少关系 id` };
+    return { ok: false, error: `第 ${index + 1} 条缺少关系 id` };
   }
 
   return {
+    ok: true,
     item: {
       sort_index: index,
       kind,
@@ -281,47 +296,10 @@ function normalizeItem(raw: any, index: number) {
 }
 
 /**
- * 同包内依赖完整性（静态检查）：
- *   - 新增关系不能指向同包删除的成员
- *   - 删除成员时，包内不得再给该成员新增关系
- * 跨包依赖（依赖项已在正式树或其他包）由 owner 应用时判 conflict，不在此拦。
+ * 同包内依赖完整性（静态检查）见 ./checkDependencies.ts ——
+ * 抽成独立模块以便单测，逻辑与原先一致。
+ * 跨包依赖（依赖项在正式树或其他待审包里）不在提交阶段判。
  */
-function checkDependencies(items: any[]) {
-  const addedMembers = new Set();
-  const deletedMembers = new Set();
-  const addedRelations = [];
-
-  for (const it of items) {
-    if (it.kind === "member_add" && it.target_member_id !== null) {
-      addedMembers.add(it.target_member_id);
-    }
-    if (it.kind === "member_delete" && it.target_member_id !== null) {
-      deletedMembers.add(it.target_member_id);
-    }
-    if (it.kind === "relation_add") {
-      addedRelations.push({
-        memberId: toMemberId(it.after?.memberId),
-        relatedId: toMemberId(it.after?.relatedId),
-      });
-    }
-  }
-
-  for (const rel of addedRelations) {
-    if (rel.memberId === null || rel.relatedId === null) {
-      return { error: "新增关系缺少两端成员" };
-    }
-    if (rel.memberId === rel.relatedId) {
-      return { error: "关系两端不能是同一成员" };
-    }
-    for (const endpoint of [rel.memberId, rel.relatedId]) {
-      if (deletedMembers.has(endpoint) && !addedMembers.has(endpoint)) {
-        return { error: "新增关系指向了同包删除的成员" };
-      }
-    }
-  }
-
-  return { error: null };
-}
 
 // ── submit ────────────────────────────────────────────────────
 
@@ -365,13 +343,19 @@ async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number)
     return errorResponse(409, "BASE_STALE", "云端已更新，请先合并再提交");
   }
 
-  const items = [];
+  const items: ChangeItem[] = [];
   for (let i = 0; i < rawItems.length; i += 1) {
-    const { item, error } = normalizeItem(rawItems[i], i);
-    if (error) return errorResponse(400, "INVALID_PARAMS", error);
-    items.push(item);
+    const normalized = normalizeItem(rawItems[i], i);
+    if (!normalized.ok) {
+      return errorResponse(400, "INVALID_PARAMS", normalized.error);
+    }
+    items.push(normalized.item);
   }
 
+  // 只做包内一致性校验。刻意不查正式树成员：
+  // 提交是相对基线的全量差集，连续提交时本包的关系可以合法地指向
+  // 前一个包新增、尚未审合的成员 —— 那类悬空由接受时 planClosure
+  // 与发布时 GT001 兜底，不能在提交阶段拦。
   const depError = checkDependencies(items);
   if (depError.error) {
     return errorResponse(400, "INVALID_PARAMS", depError.error);
