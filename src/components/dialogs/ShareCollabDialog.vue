@@ -14,27 +14,17 @@
 
     <!-- 邀请协作 -->
     <div v-show="activeTab === 'collab'" class="sc-pane">
-      <p class="sc-tip">
-        <template v-if="isEditor">
-          你正在协作维护此族谱。提交的变更由维护人合并后才会写入正式版。
-        </template>
-        <template v-else>
-          邀请已注册用户一起维护族谱（需登录接受）。协作者会出现在对方的族谱列表中，可编辑成员与关系。
-        </template>
-      </p>
-
       <div v-if="!isEditor" class="sc-section">
         <div class="sc-section-title">创建邀请链接</div>
 
         <div v-if="inviteBlockedIssues.length" class="sc-blocked">
           <div class="sc-blocked-row">
-            <span class="sc-blocked-icon" aria-hidden="true">!</span>
-            <span class="sc-blocked-text">
-              有 {{ inviteBlockedIssues.length }} 个错误需要先修正
-            </span>
+            <el-tooltip content="族谱存在错误时无法邀请，修正后可继续。" placement="top">
+              <span class="sc-blocked-icon" aria-hidden="true">!</span>
+            </el-tooltip>
+            <span class="sc-blocked-text">有 {{ inviteBlockedIssues.length }} 个错误</span>
             <button class="sc-blocked-link" @click="openHealthChecks">查看详情</button>
           </div>
-          <p class="sc-blocked-hint">修正后即可邀请，协作者不会继承有误的基础数据。</p>
         </div>
 
         <button
@@ -57,10 +47,15 @@
       </div>
 
       <div class="sc-section">
-        <div class="sc-section-title">{{ isEditor ? '我的提交' : '变更合并' }}</div>
-        <p class="sc-tip">{{ isEditor
-          ? '你提交的变更由维护人合并；被拒绝的条目可以在此查看。'
-          : '协作者的提交按人分组、按时间整包合并，再发布到云端。' }}</p>
+        <div class="sc-section-title">
+          {{ isEditor ? '我的提交' : '变更合并' }}
+          <el-tooltip
+            :content="isEditor ? '提交的变更需维护人合并后写入正式版。' : '按协作者与时间顺序整包合并。'"
+            placement="top"
+          >
+            <span class="sc-help-icon" aria-hidden="true">!</span>
+          </el-tooltip>
+        </div>
         <button class="sc-gen-btn" @click="openReview">
           {{ isEditor ? '查看我的提交' : '合并变更' }}
         </button>
@@ -98,7 +93,6 @@
           <li v-for="c in collaborators" :key="c.userId" class="sc-item">
             <div class="sc-item-main">
               <span class="sc-email">{{ c.email || c.userId.slice(0, 8) + '…' }}</span>
-              <span class="sc-badge">协作者</span>
             </div>
             <button
               v-if="!isEditor"
@@ -115,13 +109,12 @@
 
     <!-- 分享家谱 -->
     <div v-show="activeTab === 'share'" class="sc-pane">
-      <p v-if="isEditor" class="sc-tip">只读分享链接由维护人管理，协作者可继续用「邀请协作」查看提交与协作者名单。</p>
+      <p v-if="isEditor" class="sc-tip">只读分享由维护人管理。</p>
 
       <template v-else>
       <div v-if="shareLoading" class="sc-muted">加载中…</div>
 
       <template v-else-if="shareInfo">
-        <p class="sc-tip">任何持有链接的人均可查看此族谱（只读，无法编辑）。</p>
         <div class="share-meta">
           <div class="share-meta-row">
             <span class="share-meta-k">有效期</span>
@@ -166,7 +159,6 @@
       </template>
 
       <template v-else>
-        <p class="sc-tip">生成一个只读链接，任何人都可以通过链接查看此族谱，无法编辑。</p>
         <div class="share-config-row">
           <span class="share-cfg-label">有效期</span>
           <el-radio-group v-model="newExpiresIn" size="small">
@@ -198,7 +190,7 @@
             placeholder="建议设置，至少 6 位；留空则无密码"
           />
         </div>
-        <p v-if="!newPassword" class="share-privacy-hint">未设置密码时，任何拿到链接的人都能查看。</p>
+        <p v-if="!newPassword" class="share-privacy-hint">未设密码，持链接者均可查看。</p>
         <button class="sc-gen-btn" :disabled="shareGenerating" @click="handleGenerateShare">
           {{ shareGenerating ? '生成中…' : '生成分享链接' }}
         </button>
@@ -593,10 +585,28 @@ watch(
   gap: 8px;
 }
 .sc-section-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   font-size: 12px;
   font-weight: 600;
   color: var(--gm-ink, #3a3832);
   letter-spacing: 0.02em;
+}
+/* 需要解释的功能点才挂这个 ! 图标，说明放在 hover 里，不占版面 */
+.sc-help-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(122, 116, 104, 0.45);
+  color: var(--gm-text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
 }
 .sc-gen-btn {
   padding: 8px 0;
@@ -713,13 +723,6 @@ watch(
 }
 .sc-blocked-link:hover {
   opacity: 0.75;
-}
-.sc-blocked-hint {
-  margin: 0;
-  padding-left: 23px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--gm-text-muted);
 }
 .sc-list {
   list-style: none;
