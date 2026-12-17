@@ -19,7 +19,7 @@
           <div v-if="canReview" class="crd-group-head">
             <span class="crd-author">{{ group.authorName }}</span>
             <span v-if="group.authorActive === false" class="crd-author-gone">已离开</span>
-            <span class="crd-group-meta">{{ group.submissions.length }} 次提交 · 按时间依次合并</span>
+            <span class="crd-group-meta">{{ group.submissions.length }} 次提交 · 同作者按时间依次合并（不同协作者可分别处理）</span>
           </div>
 
           <article
@@ -79,7 +79,7 @@
                 <span class="crd-picked">已写入本机，待发布</span>
               </template>
               <template v-else-if="!canAct(group, sub)">
-                <span class="crd-picked">需先合并更早的提交</span>
+                <span class="crd-picked">需先合并该协作者更早的提交</span>
               </template>
               <template v-else>
                 <span class="crd-picked">整包 {{ openItems(sub).length }} 条</span>
@@ -106,7 +106,7 @@
       </template>
     </div>
 
-    <!-- 常驻发布条：接受只改本机，必须再发布才生效（§9.4 关键） -->
+    <!-- 常驻发布条：接受只改本机，必须再发布才生效 -->
     <template #footer>
       <div class="crd-footer">
         <template v-if="hasUnpublished">

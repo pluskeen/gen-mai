@@ -17,9 +17,13 @@
  * 云端零改动、item 保持 pending。
  */
 import { ElMessage } from 'element-plus'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { applyItems, detectConflicts, planClosure } from '../services/changeApply'
-import { isOpenItem, sortSubmissionsAsc } from '../services/changeReviewOrder'
+import {
+  canMergeSubmission,
+  isOpenItem,
+  sortSubmissionsAsc,
+} from '../services/changeReviewOrder'
 import {
   ChangeSubmitError,
   listChanges,
@@ -28,6 +32,9 @@ import {
 } from '../services/changeSubmit'
 import { getLocalCloudTs } from '../services/syncService'
 import { useTreeStore } from '../stores/treeStore'
+
+/** 与 UI / Edge ORDER_LOCKED 同一句 */
+const ORDER_LOCKED_REASON = '需先合并该协作者更早的提交'
 
 export function useChangeReview(treeIdRef) {
   const treeStore = useTreeStore()
@@ -60,6 +67,45 @@ export function useChangeReview(treeIdRef) {
     if (typeof raw === 'function') return raw()
     if (raw && typeof raw === 'object' && 'value' in raw) return raw.value
     return raw
+  }
+
+  /** 切树时清掉未发布状态，避免旧树的 pendingResolutions / 快照串到新树（§9.5） */
+  watch(
+    () => treeId(),
+    (next, prev) => {
+      if (next === prev) return
+      rollbackSnapshot = null
+      pendingResolutions.value = []
+      groups.value = []
+      role.value = null
+      updatedAt.value = null
+      lastError.value = null
+    },
+    // 同步清空：否则切树后立刻 publish/apply 仍可能读到旧树待发布清单
+    { flush: 'sync' },
+  )
+
+  /**
+   * 同作者仅最早开放包可操作。groups 未装载时先 refresh。
+   * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+   */
+  async function ensureCanMerge(submissionId) {
+    if (!submissionId) return { ok: false, reason: '缺少提交' }
+    if (!groups.value.length) await refresh()
+    const group = groups.value.find(g =>
+      (g.submissions ?? []).some(s => s.id === submissionId),
+    )
+    if (!group) {
+      await refresh()
+    }
+    const resolved = groups.value.find(g =>
+      (g.submissions ?? []).some(s => s.id === submissionId),
+    )
+    if (!resolved) return { ok: false, reason: '找不到该提交，请刷新后重试' }
+    if (!canMergeSubmission(resolved.submissions, submissionId)) {
+      return { ok: false, reason: ORDER_LOCKED_REASON }
+    }
+    return { ok: true }
   }
 
   function snapshotLocal() {
@@ -97,7 +143,8 @@ export function useChangeReview(treeIdRef) {
     loading.value = true
     lastError.value = null
     try {
-      const data = await listChanges({ treeId: id, limit: 50 })
+      // 上限与服务端 parseLimit 一致；审合顺序依赖列表完整度，尽量拉满
+      const data = await listChanges({ treeId: id, limit: 200 })
       role.value = data?.role ?? null
       // tree-changes 按角色返回两种形状：
       //   owner  → { groups: [{ authorId, authorName, submissions }] }
@@ -106,7 +153,7 @@ export function useChangeReview(treeIdRef) {
       const list = Array.isArray(data?.submissions)
         ? [{ authorId: null, authorName: '', submissions: data.submissions }]
         : (data?.groups ?? [])
-      // 组内按提交时间正序：最早的待合并包排在最前，方便按序处理
+      // 组内按提交时间正序（服务端 owner 已正序；此处再排一次，兼容旧响应）
       groups.value = list
         .map(g => ({ ...g, submissions: sortSubmissionsAsc(g.submissions ?? []) }))
         .filter(g => g.submissions.length > 0)
@@ -149,6 +196,10 @@ export function useChangeReview(treeIdRef) {
     if (getLocalCloudTs(id) !== updatedAt.value) {
       return { ok: false, reason: '本机版本落后，请先拉取云端最新版本' }
     }
+
+    // 同作者顺序：仅最早开放包可写入（与 Dialog / Edge ORDER_LOCKED 同口径）
+    const order = await ensureCanMerge(submissionId)
+    if (!order.ok) return order
 
     const ids = selectedIds?.length
       ? selectedIds
@@ -303,8 +354,10 @@ export function useChangeReview(treeIdRef) {
     }
   }
 
-  /** 整包拒绝 */
+  /** 整包拒绝（同样受同作者时间正序约束） */
   async function rejectAll({ submissionId, note }) {
+    const order = await ensureCanMerge(submissionId)
+    if (!order.ok) return order
     try {
       await resolveAllChanges({ submissionId, decision: 'reject', note })
       await refresh()

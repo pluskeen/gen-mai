@@ -50,7 +50,7 @@
         <div class="sc-section-title">
           {{ isEditor ? '我的提交' : '变更合并' }}
           <el-tooltip
-            :content="isEditor ? '提交的变更需维护人合并后写入正式版。' : '按协作者与时间顺序整包合并。'"
+            :content="isEditor ? '提交的变更需维护人合并后写入正式版。' : '按协作者分组；同作者按时间依次整包合并，不同协作者可分别处理。'"
             placement="top"
           >
             <span class="sc-help-icon" aria-hidden="true">!</span>

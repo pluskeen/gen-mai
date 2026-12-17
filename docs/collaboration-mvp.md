@@ -108,13 +108,13 @@ Edge `tree-changes`，全部 `POST` + `{ action }`。
 | action | 权限 | 校验与行为 |
 |---|---|---|
 | `submit` | 该树 editor | body ≤ 1 MB、≤ 500 条、`treeId` / `basedOnUpdatedAt` / `items` 非空；基线（见 §4.1）；条目形状（`kind` 白名单、`after` 为对象、`member_*` / `alias_update` 需 `targetMemberId`、`relation_*` 需 `targetRelationId`）；同包依赖（见 §4.2）。写 submission + items，正式树不动 |
-| `list` | owner / editor | owner 返回 `groups`（按作者分组），editor 返回 `submissions`（仅自己的）；服务端按 `created_at DESC` 拉取，`limit` 默认 50、上限 200；支持 `status` 过滤与 `created_at` 游标 |
+| `list` | owner / editor | owner 返回 `groups`（按作者分组，组内 `createdAt` 正序），editor 返回 `submissions`（仅自己的）；`limit` 默认 50、上限 200；支持 `status` 过滤与 `created_at` 游标 |
 | `get` | owner / 作者 | 包头 + 全部 items |
 | `withdraw` | 作者本人 | 仅 `status = 'pending'` 可撤；置 `withdrawn` |
-| `resolveItem` | owner | 单条记账；`accept` 必须带 `appliedUpdatedAt`；接受 `member_delete` 时检查同包关系条目是否已被拒 → `DEPENDENCY_REJECTED`。**审合面板不使用此 action** |
-| `resolveAll` | owner | 同包内仍 `pending` / `conflict` 的条目批量记账；`accept` 必须带 `appliedUpdatedAt`。**面板接受 / 拒绝均走此路径** |
+| `resolveItem` | owner | 单条记账；`accept` 必须带 `appliedUpdatedAt`；接受 `member_delete` 时检查同包关系条目是否已被拒 → `DEPENDENCY_REJECTED`；同作者顺序见 §4.4。**审合面板不使用此 action** |
+| `resolveAll` | owner | 同包内仍 `pending` / `conflict` 的条目批量记账；`accept` 必须带 `appliedUpdatedAt`；同作者顺序见 §4.4。**面板接受 / 拒绝均走此路径** |
 
-错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `NOT_PUBLISHED` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_FOUND` / `ITEM_NOT_PENDING` / `DEPENDENCY_REJECTED` / `INVALID_ACTION` / `METHOD_NOT_ALLOWED` / `INTERNAL_ERROR`。
+错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `NOT_PUBLISHED` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_FOUND` / `ITEM_NOT_PENDING` / `DEPENDENCY_REJECTED` / `ORDER_LOCKED` / `INVALID_ACTION` / `METHOD_NOT_ALLOWED` / `INTERNAL_ERROR`。
 
 ### 4.1 基线陈旧判定（`submit`）
 
@@ -145,6 +145,16 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 2. 云端已越过该包的提交基线——`based_on_hash && tree.content_hash` 时比指纹，否则比 `updated_at`。
 
 只做条件 1 可被绕过：owner 只改本机时云端不动，拿当前时间戳记账两边天然相等。
+
+### 4.4 同作者审合顺序（`resolveItem` / `resolveAll`）
+
+按作者分组；**不同作者互不排队**。同作者下，仅「更早仍开放」的包结案后，才可接受或拒绝下一笔。
+
+- 开放：submission 为 `pending` / `partial`（条目侧仍有 `pending` / `conflict`）。
+- 违反 → `ORDER_LOCKED`。
+- 接受只写本机、尚未 `resolveAll` 时，服务端仍视该包开放，同作者更晚包继续锁定。
+
+前端审合面板与 `applySelection` / `rejectAll` 使用同一口径。
 
 ---
 
@@ -218,7 +228,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 ```
 1. 对齐检查：getLocalCloudTs(treeId) === updatedAt，否则拒绝写入
-2. 同作者顺序：仅「仍有 pending/conflict 的最早一笔」可操作（changeReviewOrder）
+2. 同作者顺序：仅最早一笔仍开放的包可写入 / 拒绝（口径见 §4.4）
 3. 拍本地快照（仅内存）
 4. 整包 planClosure + detectConflicts
    └─ 任一 blocked / conflict → 整包不写，提示原因
@@ -227,6 +237,8 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 7. push_tree(expectedTs = 对齐时的 updated_at)  ← 「立即发布」
 8. push 成功 → resolveAll({ decision: 'accept', appliedUpdatedAt })
 ```
+
+`treeId` 切换时清空本机待发布清单与回滚快照，避免串树。
 
 失败处理：
 
@@ -346,20 +358,21 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 **列表**
 
 ```
-李明  ·  2 次提交 · 按时间依次合并
+李明  ·  2 次提交 · 同作者按时间依次合并（不同协作者可分别处理）
   ┌ 2026-12-14 09:12 · 13 条 · 待审 ──────┐   ← 可操作
   │ 新增 3 · 修改 5 · 删除 1 · 关系 4     │
   │ [接受整包]  [拒绝整包]                │
   └───────────────────────────────────────┘
   ┌ 2026-12-15 16:40 · 4 条 · 待审 ───────┐   ← 锁定
-  │ 需先合并更早的提交                     │
+  │ 需先合并该协作者更早的提交             │
   └───────────────────────────────────────┘
 ```
 
-- 组头：人名 + 次数 +「按时间依次合并」；已离开的作者标 `已离开`。
+- 组头：人名 + 次数 +「同作者按时间依次合并（不同协作者可分别处理）」；已离开的作者标 `已离开`。
 - 包行首要展示绝对提交时间（`YYYY-MM-DD HH:mm`），再跟条数、状态胶囊。
-- 同作者仅最早一笔仍开放的包可操作；更晚的包整卡降透明度并说明原因。
-- 本包已写入本机、尚未发布：显示 `已写入本机，待发布`，不可重复写入。
+- 同作者仅最早一笔仍开放的包可操作；更晚的包整卡降透明度并说明「需先合并该协作者更早的提交」。
+- 本包已写入本机、尚未发布：显示 `已写入本机，待发布`，不可重复写入；同作者下一包仍锁定，直至发布记账或撤回写入。
+- 审合列表一次最多拉 200 个包（见 §9.4）。
 
 **包内条目**
 
@@ -392,7 +405,7 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 | 接受后未发布 | 已写入本机，尚未发布 |
 | 发布成功 | 已发布到云端 |
 | 冲突条目 | 正式版已改动 |
-| 同作者顺序锁定 | 需先合并更早的提交 |
+| 同作者顺序锁定 | 需先合并该协作者更早的提交 |
 | 树含 error 无法邀请 | 族谱有 N 个错误，修正后才能邀请协作 |
 
 ---
@@ -415,30 +428,21 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 
 邀请链接一旦创建，其有效性只看 `expires_at` / `revoked_at`。树在之后出现 error、或正式版被改坏，都不会使已发出的链接失效，仍可被接受。撤销邀请是独立路径，需 owner 手动操作。
 
-### 9.4 同作者时间顺序只有 UI 层强制
+### 9.4 变更包列表不翻页
 
-`canMergeSubmission` 只在 `ChangeReviewDialog` 里控制按钮禁用。`useChangeReview.applySelection` 与 Edge `resolveAll` 都不校验「是否是最早的开放包」。直接调 API 可以乱序合并且不会报错。
+`list` 的 `nextCursor` 无人消费。editor 侧固定 `limit: 50`，owner 审合侧固定 `limit: 200`。超出窗口的包在面板里不可见；若更早的开放包落在窗口外，UI 可能把次早包显示成可操作（服务端仍会 `ORDER_LOCKED`）。
 
-### 9.5 变更包列表不翻页
+### 9.5 状态条与审合抽屉的「未发布」提示可能不一致
 
-`useChangeSubmit.refresh` 与 `useChangeReview.refresh` 都固定 `limit: 50`，服务端返回的 `nextCursor` 无人消费。**后果**：同一棵树超过 50 个包时，更早的包在面板里不可见、无法审合。
+状态条用本地 `unpublished` 标记，审合抽屉用自己的 `pendingResolutions`；两者不是同一份状态。跨入口打开或切树后，顶栏「尚未发布」与抽屉底部提示可能短暂不同步。
 
-### 9.6 切换族谱不清未发布状态
-
-`ChangeReviewDialog` 的 `useChangeReview` 实例与 `pendingResolutions` / `rollbackSnapshot` 在 `treeId` 变化时不清空：
-
-- `publishPending` 会拿当前树的 `publish(treeId)` 去推，再对旧树的 submission 调 `resolveAll`；服务端 `assertPublished` 会以 `NOT_PUBLISHED` 拒绝，只留一条 warning。
-- 更危险的是 `rollbackSnapshot` 属于旧树，失败回滚会把旧树数据写进当前激活树的 `treeStore` 内存。
-
-`ChangeStatusBar` 里另有本地 `unpublished` ref，切树时被重置，与抽屉实例不同步。
-
-### 9.7 `partial` 状态残留
+### 9.6 `partial` 状态残留
 
 面板只做整包，但 DB `CHECK` 与 `deriveSubmissionStatus` 仍保留 `partial`；`resolveItem` 路径（当前无 UI 调用）会产生该状态。历史数据里可能读到。
 
-### 9.8 记账失败不回滚
+### 9.7 记账失败不回滚
 
-`publishPending` 中 `resolveAll` 失败只弹 warning，本机与云端已一致但 item 仍 `pending`。再次接受同包时，`applySelection` 会因「已写入本机」以外的原因失败（条目已应用 → `skipped`），需要人工改判或重试记账。
+`publishPending` 中 `resolveAll` 失败只弹 warning，本机与云端已一致但 item 仍 `pending`。再次接受同包时可能因条目已写入而无法按原路径重试，需要人工处理。该包在服务端仍算开放，会继续挡住同作者后续包。
 
 ---
 
@@ -524,7 +528,7 @@ scripts/e2e-collab.mjs                # 双账号端到端（真实后端；需 
 
 1. 两个浏览器分别登录 owner 与 editor，editor 编辑后状态条显示 `N 处待提交`
 2. editor 提交 → owner 面板按人、正序出现包；接受整包 → 本机变 → `立即发布` → 条目转 `accepted`
-3. 同一协作者连续两笔待审：只能先操作更早的一笔；更晚的显示「需先合并更早的提交」
+3. 同一协作者连续两笔待审：只能先操作更早的一笔；更晚的显示「需先合并该协作者更早的提交」；乱序 `resolveAll` 返回 `ORDER_LOCKED`
 4. editor「我的提交」能看到自己的包与状态（含拒绝原因）
 5. owner 在另一台设备改动后，editor 状态条转 `云端已更新，需先合并`，提交置灰
 6. 同包「新增成员 + 指向该成员的关系」可整包接受并写入本机（见 §7.2）

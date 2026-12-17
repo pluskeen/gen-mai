@@ -23,6 +23,7 @@
  *   INVALID_PARAMS / UNAUTHORIZED / TREE_NOT_FOUND / NOT_COLLABORATOR
  *   NOT_TREE_OWNER / BASE_STALE / NOT_PUBLISHED / SUBMISSION_NOT_FOUND
  *   SUBMISSION_NOT_PENDING / ITEM_NOT_FOUND / ITEM_NOT_PENDING / DEPENDENCY_REJECTED
+ *   ORDER_LOCKED  同作者还有更早的开放包未结案
  */
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { checkDependencies } from "./checkDependencies.ts";
@@ -438,7 +439,7 @@ async function handleList(admin: any, user: any, body: any) {
   const shaped = rows.map((s: any) => shapeSubmission(s, bySubmission.get(s.id) ?? []));
 
   if (role === "owner") {
-    // 不同协作者、不同提交互不糅合：按作者分组，组内保持时间倒序
+    // 不同协作者互不糅合：按作者分组；组内按提交时间正序（早 → 晚），与前端审合顺序一致
     const grouped = new Map();
     for (const s of shaped) {
       if (!grouped.has(s.authorId)) grouped.set(s.authorId, []);
@@ -462,6 +463,14 @@ async function handleList(admin: any, user: any, body: any) {
 
     const groups = [];
     for (const [authorId, list] of grouped) {
+      list.sort((a: any, b: any) => {
+        const ta = new Date(a.createdAt).getTime();
+        const tb = new Date(b.createdAt).getTime();
+        if (Number.isNaN(ta) && Number.isNaN(tb)) return 0;
+        if (Number.isNaN(ta)) return 1;
+        if (Number.isNaN(tb)) return -1;
+        return ta - tb;
+      });
       groups.push({
         authorId,
         authorName: (await resolveUserDisplayName(admin, authorId)) ?? "协作者",
@@ -605,6 +614,33 @@ async function assertPublished(admin: any, treeId: string, appliedUpdatedAt: str
 }
 
 /**
+ * 同作者审合顺序：必须先结案更早的开放包（pending / partial）。
+ * 不同作者互不影响。accept / reject 都检，避免跳号拒绝打乱因果链。
+ */
+async function assertAuthorMergeOrder(admin: any, submission: any) {
+  const { data, error } = await admin
+    .from("tree_change_submissions")
+    .select("id")
+    .eq("tree_id", submission.tree_id)
+    .eq("author_id", submission.author_id)
+    .lt("created_at", submission.created_at)
+    .in("status", ["pending", "partial"])
+    .order("created_at", { ascending: true })
+    .limit(1);
+  if (error) throw error;
+  if ((data ?? []).length > 0) {
+    return {
+      error: errorResponse(
+        409,
+        "ORDER_LOCKED",
+        "需先合并该协作者更早的提交",
+      ),
+    };
+  }
+  return { error: null };
+}
+
+/**
  * 云端是否已经越过该包的提交基线（= 真的发布过内容）。
  *
  * 用内容指纹判断，而不是时间戳：
@@ -653,6 +689,9 @@ async function handleResolveItem(admin: any, user: any, body: any) {
   if (submission.status === "withdrawn") {
     return errorResponse(409, "SUBMISSION_NOT_PENDING", "该提交已撤回");
   }
+
+  const { error: orderError } = await assertAuthorMergeOrder(admin, submission);
+  if (orderError) return orderError;
 
   const { data: item, error: itemErr } = await admin
     .from("tree_change_items")
@@ -738,6 +777,9 @@ async function handleResolveAll(admin: any, user: any, body: any) {
   if (submission.status === "withdrawn") {
     return errorResponse(409, "SUBMISSION_NOT_PENDING", "该提交已撤回");
   }
+
+  const { error: orderError } = await assertAuthorMergeOrder(admin, submission);
+  if (orderError) return orderError;
 
   const items = await loadItems(admin, [submissionId]);
   const targets = items.filter((it) => it.status === "pending" || it.status === "conflict");

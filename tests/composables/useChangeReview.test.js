@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 
 /**
  * owner 审合链路：写入本机 → 发布 → 记账。
@@ -67,10 +68,34 @@ const ITEM_ADD = {
   status: 'pending',
 }
 
+const OPEN_SUB = {
+  id: 's1',
+  authorId: 'editor-1',
+  basedOnUpdatedAt: CLOUD_TS,
+  status: 'pending',
+  createdAt: '2026-12-16T10:00:00.000Z',
+  counts: { total: 1, pending: 1, accepted: 0, rejected: 0, conflict: 0 },
+  items: [ITEM_ADD],
+}
+
+function mockOwnerGroups(submissions, { authorId = 'editor-1', authorName = '李明' } = {}) {
+  api.listChanges.mockResolvedValue({
+    role: 'owner',
+    updatedAt: CLOUD_TS,
+    groups: [{
+      authorId,
+      authorName,
+      authorActive: true,
+      submissions,
+    }],
+  })
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
-  api.listChanges.mockResolvedValue({ groups: [], updatedAt: CLOUD_TS })
+  // 默认：同作者一笔开放包，满足 applySelection / rejectAll 的顺序校验
+  mockOwnerGroups([OPEN_SUB])
   api.resolveChangeItem.mockResolvedValue({ status: 'partial' })
   api.resolveAllChanges.mockResolvedValue({ status: 'rejected' })
 })
@@ -311,6 +336,104 @@ describe('useChangeReview · 拒绝', () => {
       decision: 'reject',
       note: '不合适',
     })
+  })
+})
+
+describe('useChangeReview · 同作者时间正序', () => {
+  const LATER_ITEM = {
+    ...ITEM_ADD,
+    id: 'i2',
+    targetMemberId: 10,
+    after: { id: 10, name: '更晚', gender: 'male' },
+  }
+  const LATER_SUB = {
+    ...OPEN_SUB,
+    id: 's2',
+    createdAt: '2026-12-16T12:00:00.000Z',
+    items: [LATER_ITEM],
+  }
+
+  it('写入本机时跳过更早开放包 → 拒绝', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    mockOwnerGroups([OPEN_SUB, LATER_SUB])
+    const { tree, review } = setup()
+
+    const result = await review.applySelection({
+      submissionId: 's2',
+      items: [LATER_ITEM],
+      selectedIds: ['i2'],
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('更早的提交')
+    expect(tree.members.map(m => m.id)).toEqual([1])
+  })
+
+  it('整包拒绝时跳过更早开放包 → 拒绝', async () => {
+    seedTree()
+    mockOwnerGroups([OPEN_SUB, LATER_SUB])
+    const { review } = setup()
+
+    const result = await review.rejectAll({ submissionId: 's2', note: '跳号' })
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('更早的提交')
+    expect(api.resolveAllChanges).not.toHaveBeenCalled()
+  })
+
+  it('最早一笔可写入；不同作者互不影响', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const other = {
+      ...LATER_SUB,
+      id: 's-other',
+      authorId: 'editor-2',
+      createdAt: '2026-12-16T09:00:00.000Z',
+    }
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      updatedAt: CLOUD_TS,
+      groups: [
+        { authorId: 'editor-1', authorName: '李明', authorActive: true, submissions: [OPEN_SUB, LATER_SUB] },
+        { authorId: 'editor-2', authorName: '王芳', authorActive: true, submissions: [other] },
+      ],
+    })
+    const { review } = setup()
+
+    const first = await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+    expect(first.ok).toBe(true)
+
+    const cross = await review.applySelection({
+      submissionId: 's-other',
+      items: [LATER_ITEM],
+      selectedIds: ['i2'],
+    })
+    expect(cross.ok).toBe(true)
+  })
+
+  it('切树清空未发布状态', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    setActivePinia(createPinia())
+    const tree = useTreeStore()
+    tree.loadTree(TREE_ID)
+    svc.getLocalCloudTs.mockReturnValue(CLOUD_TS)
+
+    const treeIdRef = ref(TREE_ID)
+    const review = useChangeReview(treeIdRef)
+
+    await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+    expect(review.hasUnpublished.value).toBe(true)
+
+    treeIdRef.value = 'tree-2'
+    expect(review.hasUnpublished.value).toBe(false)
+    expect(review.pendingResolutions.value).toEqual([])
+    expect(review.groups.value).toEqual([])
   })
 })
 

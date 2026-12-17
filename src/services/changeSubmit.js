@@ -28,6 +28,7 @@ const MESSAGES = {
   ITEM_NOT_FOUND:          '条目不存在',
   ITEM_NOT_PENDING:        '该条目已处理',
   DEPENDENCY_REJECTED:     '相关依赖条目已被拒绝，请先处理',
+  ORDER_LOCKED:            '需先合并该协作者更早的提交',
   VALIDATION_FAILED:       '数据校验未通过，请先修正后再提交',
 }
 
