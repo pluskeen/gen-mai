@@ -113,9 +113,6 @@ const reviewTreeName = computed(() => {
   return tree?.name ?? treeName.value
 })
 
-/** 已接受条目写入本机但还没发布：由合并面板置位 */
-const unpublished = ref(false)
-
 const statusLoading = ref(false)
 const hasLoadedOnce = ref(false)
 /** 展示用文案：刷新完成后再替换，避免异步查询时文案突兀跳变 */
@@ -131,7 +128,7 @@ const contentVisible = computed(() => {
   if (!activeTreeId.value) return false
   if (refreshFailed.value) return true
   if (role.value === 'editor') return true
-  return pendingTotal.value > 0 || unpublished.value
+  return pendingTotal.value > 0 || reviewHasUnpublished.value
 })
 
 const showBar = computed(() => {
@@ -145,7 +142,7 @@ const canClick = computed(() => hasLoadedOnce.value && contentVisible.value && !
 
 const liveTone = computed(() => {
   if (refreshFailed.value) return 'warn'
-  if (unpublished.value) return 'warn'
+  if (reviewHasUnpublished.value) return 'warn'
   if (role.value === 'owner') return 'pending'
   if (isStale.value) return 'warn'
   if (rejectedCount.value > 0) return 'muted'
@@ -157,7 +154,7 @@ const liveTone = computed(() => {
 /** 协作者可同时展示多项（如「3 条待合并 · 2 处待提交」），不再互斥盖住 */
 const liveLabel = computed(() => {
   if (refreshFailed.value) return '状态查询失败，点击重试'
-  if (unpublished.value) {
+  if (reviewHasUnpublished.value) {
     return hasUnresolvedOpen.value
       ? '已写入本机，请先处理完所有提交'
       : '已写入本机，尚未发布到云端'
@@ -193,7 +190,7 @@ function syncCollabGate() {
   // owner 的实际结论：有待审包或未发布接受，就禁止常规 push
   if (role.value === 'owner') {
     reviewStore.markGateVerified(id, {
-      blocked: pendingTotal.value > 0 || reviewHasUnpublished.value || unpublished.value,
+      blocked: pendingTotal.value > 0 || reviewHasUnpublished.value,
       openCount: pendingTotal.value > 0 ? 1 : 0,
     })
   } else {
@@ -214,7 +211,7 @@ function handleBarClick() {
   }
   if (!canClick.value) return
 
-  if (unpublished.value) {
+  if (reviewHasUnpublished.value) {
     reviewStore.open(activeTreeId.value)
     return
   }
@@ -265,8 +262,13 @@ watch(
   // 那时建不了基线（见 useChangeSubmit.ensureBase 的硬前提）。
   // 若只观察 activeTreeId，装载完成就再没机会建基线，用户真实编辑会被算成 0 改动。
   [activeTreeId, () => treeListStore.activeMyRole, () => treeStore.loadedTreeId],
-  () => {
-    unpublished.value = false
+  (vals, oldVals) => {
+    const nextId = vals?.[0]
+    const prevId = oldVals?.[0]
+    // 切换激活树时清掉共享未发布清单，避免状态条/抽屉各持一份影子状态
+    if (prevId !== undefined && nextId !== prevId) {
+      reviewStore.clearUnpublished()
+    }
     hasLoadedOnce.value = false
     refreshAll()
   },
@@ -281,7 +283,6 @@ watch(
     pendingTotal,
     reviewHasUnpublished,
     hasUnresolvedOpen,
-    unpublished,
     refreshFailed,
   ],
   () => { syncCollabGate() },
@@ -313,10 +314,10 @@ function handleMerged() {
   ElMessage.success('已合并，可以编辑并提交')
 }
 
-async function handleReviewed({ unpublished: hasUnpublished } = {}) {
-  unpublished.value = Boolean(hasUnpublished)
+async function handleReviewed() {
   await refreshAll()
   // 向上转发：本机树已被合并改动，Home 要重跑校验并刷新视图
+  // 未发布状态已由 changeReviewStore.pendingResolutions 共享，无需再传布尔影子
   emit('reviewed')
 }
 

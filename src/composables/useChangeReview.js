@@ -15,6 +15,9 @@
  *
  * 回滚：第一次写入本机前拍快照，发布失败（GM409 / 22023 / 用户取消）时整批回滚，
  * 云端零改动、item 保持 pending。
+ *
+ * 未发布清单挂在 changeReviewStore：状态条与审合抽屉各自调用本 composable，
+ * 必须共用同一份 pendingResolutions，避免两处提示不一致。
  */
 import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
@@ -32,6 +35,7 @@ import {
   resolveAllChanges,
 } from '../services/changeSubmit'
 import { getLocalCloudTs } from '../services/syncService'
+import { useChangeReviewStore } from '../stores/changeReviewStore'
 import { useTreeStore } from '../stores/treeStore'
 
 /** 与 UI / Edge ORDER_LOCKED 同一句 */
@@ -39,6 +43,7 @@ const ORDER_LOCKED_REASON = '需先合并该协作者更早的提交'
 
 export function useChangeReview(treeIdRef) {
   const treeStore = useTreeStore()
+  const reviewStore = useChangeReviewStore()
 
   /**
    * [{ authorId, authorName, authorActive, submissions: [...] }]
@@ -55,14 +60,6 @@ export function useChangeReview(treeIdRef) {
   /** 只有 owner 能审合；editor 打开同一面板时是只读的「我的提交」 */
   const canReview = computed(() => role.value === 'owner')
 
-  /**
-   * 已写入本机、待发布的记账清单。
-   * [{ submissionId, itemIds: [], titles: string[] }]
-   */
-  const pendingResolutions = ref([])
-  /** 第一次写入本机前的快照，发布失败时整批回滚 */
-  let rollbackSnapshot = null
-
   function treeId() {
     const raw = treeIdRef
     if (typeof raw === 'function') return raw()
@@ -70,19 +67,19 @@ export function useChangeReview(treeIdRef) {
     return raw
   }
 
-  /** 切树时清掉未发布状态，避免旧树的 pendingResolutions / 快照串到新树（§10.5） */
+  /** 本实例绑定树上的待发布清单（store 共享；其它树视为空） */
+  const pendingResolutions = computed(() => reviewStore.pendingResolutionsFor(treeId()))
+
+  /** 切树时只清本实例的列表缓存；未发布清单由状态条在切换激活树时统一 clear */
   watch(
     () => treeId(),
     (next, prev) => {
       if (next === prev) return
-      rollbackSnapshot = null
-      pendingResolutions.value = []
       groups.value = []
       role.value = null
       updatedAt.value = null
       lastError.value = null
     },
-    // 同步清空：否则切树后立刻 publish/apply 仍可能读到旧树待发布清单
     { flush: 'sync' },
   )
 
@@ -131,12 +128,9 @@ export function useChangeReview(treeIdRef) {
 
   const hasPending = computed(() => pendingTotal.value > 0)
 
-  /** 已写入本机、尚未发布的条目数 */
-  const unpublishedCount = computed(() =>
-    pendingResolutions.value.reduce((sum, entry) => sum + entry.itemIds.length, 0),
-  )
+  const unpublishedCount = computed(() => reviewStore.unpublishedCountFor(treeId()))
 
-  const hasUnpublished = computed(() => unpublishedCount.value > 0)
+  const hasUnpublished = computed(() => reviewStore.hasUnpublishedFor(treeId()))
 
   /** 开放但尚未写入本机待发布清单的包（§1.1 A / §7） */
   const unresolvedOpenIds = computed(() =>
@@ -261,19 +255,18 @@ export function useChangeReview(treeIdRef) {
       }
     }
 
-    // 首次写入前拍快照（多包连续处理时共用最早的那份，保证能整批回滚）
-    if (!rollbackSnapshot) rollbackSnapshot = before
-
     treeStore.members = result.graph.members
     treeStore.relationships = result.graph.relationships
     treeStore.titleAliases = { ...result.graph.titleAliases }
 
     const appliedIds = result.applied.map(it => it.id)
     if (appliedIds.length > 0) {
-      pendingResolutions.value = [
-        ...pendingResolutions.value,
+      // 首次写入时把 before 快照交给 store；多包连续处理共用最早那份
+      reviewStore.appendPendingResolution(
+        id,
         { submissionId, itemIds: appliedIds },
-      ]
+        before,
+      )
     }
 
     return {
@@ -314,15 +307,15 @@ export function useChangeReview(treeIdRef) {
     publishing.value = true
     lastError.value = null
     const entries = [...pendingResolutions.value]
+    const snapshot = reviewStore.rollbackSnapshot
     // 本机待发布的这些包，服务端按清单豁免「队列非空」闸门（§1.1 A）
     const resolvingSubmissionIds = entries.map(e => e.submissionId)
     try {
       const pushed = await publish(id, { resolvingSubmissionIds })
       if (!pushed?.updatedAt) {
         // 发布被取消（破坏性收缩拦截）或失败：整批回滚，item 保持 pending
-        if (rollbackSnapshot) restoreLocal(rollbackSnapshot)
-        rollbackSnapshot = null
-        pendingResolutions.value = []
+        if (snapshot) restoreLocal(snapshot)
+        reviewStore.clearUnpublished()
         return { ok: false, reason: '发布未完成，本机已回滚' }
       }
 
@@ -342,14 +335,12 @@ export function useChangeReview(treeIdRef) {
         }
       }
 
-      rollbackSnapshot = null
-      pendingResolutions.value = []
+      reviewStore.clearUnpublished()
       await refresh()
       return { ok: true, count: recorded }
     } catch (e) {
-      if (rollbackSnapshot) restoreLocal(rollbackSnapshot)
-      rollbackSnapshot = null
-      pendingResolutions.value = []
+      if (snapshot) restoreLocal(snapshot)
+      reviewStore.clearUnpublished()
       lastError.value = e
       return { ok: false, reason: e?.message ?? '发布失败，本机已回滚' }
     } finally {
@@ -359,9 +350,9 @@ export function useChangeReview(treeIdRef) {
 
   /** 放弃本机已写入但未发布的改动（整批回滚） */
   function discardPending() {
-    if (rollbackSnapshot) restoreLocal(rollbackSnapshot)
-    rollbackSnapshot = null
-    pendingResolutions.value = []
+    const snapshot = reviewStore.rollbackSnapshot
+    if (snapshot) restoreLocal(snapshot)
+    reviewStore.clearUnpublished()
   }
 
   /** 整包拒绝（同样受同作者时间正序约束） */

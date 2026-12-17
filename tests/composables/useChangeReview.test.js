@@ -443,27 +443,37 @@ describe('useChangeReview · 同作者时间正序', () => {
     expect(cross.ok).toBe(true)
   })
 
-  it('切树清空未发布状态', async () => {
+  it('未发布清单按树隔离；同树多实例共享 store', async () => {
     seedTree([{ id: 1, name: '甲' }])
     setActivePinia(createPinia())
     const tree = useTreeStore()
     tree.loadTree(TREE_ID)
     svc.getLocalCloudTs.mockReturnValue(CLOUD_TS)
 
-    const treeIdRef = ref(TREE_ID)
-    const review = useChangeReview(treeIdRef)
+    const reviewA = useChangeReview(TREE_ID)
+    const reviewB = useChangeReview(TREE_ID)
+    const reviewOther = useChangeReview('tree-2')
 
-    await review.applySelection({
+    await reviewA.applySelection({
       submissionId: 's1',
       items: [ITEM_ADD],
       selectedIds: ['i1'],
     })
-    expect(review.hasUnpublished.value).toBe(true)
+    expect(reviewA.hasUnpublished.value).toBe(true)
+    // 状态条与抽屉各调一次 composable，必须看到同一份清单
+    expect(reviewB.hasUnpublished.value).toBe(true)
+    expect(reviewB.pendingResolutions.value).toEqual(reviewA.pendingResolutions.value)
+    expect(reviewOther.hasUnpublished.value).toBe(false)
 
+    const treeIdRef = ref(TREE_ID)
+    const reviewSwitch = useChangeReview(treeIdRef)
+    expect(reviewSwitch.hasUnpublished.value).toBe(true)
     treeIdRef.value = 'tree-2'
-    expect(review.hasUnpublished.value).toBe(false)
-    expect(review.pendingResolutions.value).toEqual([])
-    expect(review.groups.value).toEqual([])
+    expect(reviewSwitch.hasUnpublished.value).toBe(false)
+    expect(reviewSwitch.pendingResolutions.value).toEqual([])
+    expect(reviewSwitch.groups.value).toEqual([])
+    // 共享清单仍挂在原树上，由状态条切激活树时 clearUnpublished
+    expect(reviewA.hasUnpublished.value).toBe(true)
   })
 })
 

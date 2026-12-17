@@ -57,3 +57,38 @@ describe('changeReviewStore · 协作闸门', () => {
     expect(store.isEditorCanvasReadonly('t1')).toBe(false)
   })
 })
+
+describe('changeReviewStore · 未发布清单', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('按树归属；clear 后两处都空', () => {
+    const store = useChangeReviewStore()
+    store.appendPendingResolution('t1', { submissionId: 's1', itemIds: ['i1'] }, { members: [] })
+    expect(store.hasUnpublishedFor('t1')).toBe(true)
+    expect(store.hasUnpublishedFor('t2')).toBe(false)
+    expect(store.unpublishedCountFor('t1')).toBe(1)
+    expect(store.rollbackSnapshot).toEqual({ members: [] })
+
+    store.clearUnpublished()
+    expect(store.hasUnpublishedFor('t1')).toBe(false)
+    expect(store.pendingResolutions).toEqual([])
+    expect(store.rollbackSnapshot).toBe(null)
+  })
+
+  it('同树追加共用首次快照；换树写入会清掉旧清单', () => {
+    const store = useChangeReviewStore()
+    const snap1 = { members: [1] }
+    const snap2 = { members: [2] }
+    store.appendPendingResolution('t1', { submissionId: 's1', itemIds: ['i1'] }, snap1)
+    store.appendPendingResolution('t1', { submissionId: 's2', itemIds: ['i2'] }, snap2)
+    expect(store.pendingResolutions).toHaveLength(2)
+    expect(store.rollbackSnapshot).toEqual(snap1)
+
+    store.appendPendingResolution('t2', { submissionId: 's3', itemIds: ['i3'] }, snap2)
+    expect(store.unpublishedTreeId).toBe('t2')
+    expect(store.pendingResolutions).toEqual([{ submissionId: 's3', itemIds: ['i3'] }])
+    expect(store.rollbackSnapshot).toEqual(snap2)
+  })
+})

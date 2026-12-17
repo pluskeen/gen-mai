@@ -86,6 +86,14 @@ CREATE TABLE public.tree_change_items (
 
 两张表整表 `REVOKE`（`PUBLIC, anon, authenticated`），唯一读写路径是 Edge `tree-changes`（service_role）。DDL 以 `supabase/migrations/20261204000001_init_schema.sql` 为准。
 
+**存量库升级**：`partial` 已从 `CHECK` 移除，且服务端只认 `pending`。若旧库中还残留 `partial` 行，需先手工归位，否则该包既不可撤回、也不会被整包结案（`withdraw` / `resolveAll` / 发布闸门 / 同作者顺序都只匹配 `pending`）：
+
+```sql
+UPDATE public.tree_change_submissions SET status = 'pending' WHERE status = 'partial';
+```
+
+再按 `supabase/README.md` 的方式重建约束。新库直接由 init 建，无需此步。
+
 ### 3.1 `kind` 与存储粒度
 
 | kind | 含义 |
@@ -248,7 +256,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 | 步骤 8（`GM409` / `22023` / 收缩拦截取消） | 整批回滚本机写入，item 保持 `pending` |
 | 步骤 9 | 本机已发布，不回滚；提示「已发布到云端，但部分提交记账失败」 |
 
-**不允许先标后推**：否则会出现「列表已接受、云端没变」。`treeId` 切换时清空本机待发布清单与回滚快照。
+**不允许先标后推**：否则会出现「列表已接受、云端没变」。未发布清单挂在 `changeReviewStore`（状态条与抽屉共用）；切换**激活树**时由状态条清空清单与回滚快照。
 
 ### 7.1 依赖闭包
 
@@ -435,13 +443,9 @@ alice@example.com  ·  2 次提交
 
 ### 10.4 变更包列表不翻页
 
-`list` 的 `nextCursor` 无人消费。editor 侧固定 `limit: 50`，owner 侧固定 `limit: 200`。超出窗口的包在面板里不可见；若更早的开放包落在窗口外，UI 可能把次早包显示成可操作（服务端仍会 `ORDER_LOCKED`）。
+`list` 的 `nextCursor` 无人消费。editor 状态条固定 `limit: 50`，审合抽屉（owner / editor 共用）固定 `limit: 200`。超出窗口的包在面板里不可见；若更早的开放包落在窗口外，UI 可能把次早包显示成可操作（服务端仍会 `ORDER_LOCKED`）。
 
-### 10.5 状态条与审合抽屉的「未发布」提示可能不一致
-
-状态条用本地 `unpublished` 标记，审合抽屉用自己的 `pendingResolutions`。跨入口打开或切树后，两处提示可能短暂不同步。
-
-### 10.6 记账失败不回滚
+### 10.5 记账失败不回滚
 
 `publishPending` 中 `resolveAll` 失败只弹 warning，本机与云端已一致但 item 仍 `pending`。该包在服务端仍算开放，会继续挡住同作者后续包，需人工处理。
 
@@ -489,7 +493,7 @@ src/composables/useCloudSync.js       # 推送编排 + 发布闸门短路
 src/composables/useDataValidation.js  # 编辑页防抖校验
 src/composables/useTreeValidation.js  # 按 treeId 校验任意树
 src/utils/validators/index.js         # validateFamilyData：唯一规则入口
-src/stores/changeReviewStore.js       # 审合入口 + 闸门状态
+src/stores/changeReviewStore.js       # 审合入口 + 闸门状态 + 未发布清单
 
 # 前端 · UI
 src/components/panels/ChangeStatusBar.vue       # 编辑页顶部状态条

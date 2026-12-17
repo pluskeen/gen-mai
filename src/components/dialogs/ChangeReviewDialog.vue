@@ -393,7 +393,7 @@ async function confirmAccept() {
     confirmVisible.value = false
     pendingConfirm = null
     ElMessage.success(`已写入本机整包 ${result.appliedIds.length} 条，请点「立即发布」`)
-    emit('reviewed', { unpublished: true })
+    emit('reviewed')
     await refresh()
   } finally {
     busy.value = false
@@ -410,7 +410,7 @@ async function publishNow() {
       return
     }
     ElMessage.success(`已发布到云端，${result.count} 条已记为接受`)
-    emit('reviewed', { unpublished: false })
+    emit('reviewed')
     await refresh()
   } finally {
     busy.value = false
@@ -420,7 +420,7 @@ async function publishNow() {
 /** 撤回本机已写入但未发布的改动 */
 async function discard() {
   review.discardPending()
-  emit('reviewed', { unpublished: false })
+  emit('reviewed')
   await refresh()
   ElMessage.info('已撤回本机写入')
 }
@@ -452,7 +452,7 @@ async function confirmReject() {
     rejectVisible.value = false
     pendingReject = null
     ElMessage.success('已拒绝整包')
-    emit('reviewed', { unpublished: false })
+    emit('reviewed')
     await refresh()
   } finally {
     busy.value = false
