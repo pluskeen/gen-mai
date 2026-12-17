@@ -22,7 +22,9 @@ import { applyItems, detectConflicts, planClosure } from '../services/changeAppl
 import {
   canMergeSubmission,
   isOpenItem,
+  PUBLISH_QUEUE_REASON,
   sortSubmissionsAsc,
+  unresolvedOpenSubmissionIds,
 } from '../services/changeReviewOrder'
 import {
   ChangeSubmitError,
@@ -69,7 +71,7 @@ export function useChangeReview(treeIdRef) {
     return raw
   }
 
-  /** 切树时清掉未发布状态，避免旧树的 pendingResolutions / 快照串到新树（§9.5） */
+  /** 切树时清掉未发布状态，避免旧树的 pendingResolutions / 快照串到新树（§10.5） */
   watch(
     () => treeId(),
     (next, prev) => {
@@ -136,6 +138,16 @@ export function useChangeReview(treeIdRef) {
   )
 
   const hasUnpublished = computed(() => unpublishedCount.value > 0)
+
+  /** 开放但尚未写入本机待发布清单的包（§1.1 A / §7） */
+  const unresolvedOpenIds = computed(() =>
+    unresolvedOpenSubmissionIds(groups.value, pendingResolutions.value),
+  )
+
+  const hasUnresolvedOpen = computed(() => unresolvedOpenIds.value.length > 0)
+
+  /** 有待发布写入，且无未处理开放包时才可「立即发布」 */
+  const canPublishNow = computed(() => hasUnpublished.value && !hasUnresolvedOpen.value)
 
   async function refresh() {
     const id = treeId()
@@ -283,7 +295,7 @@ export function useChangeReview(treeIdRef) {
    * 早前这里按 (graph) 传参，treeId 收到的是对象，publishTree 找不到树返回 null，
    * 表现为「发布未完成，本机已回滚」——审合的最后一步永远走不通。
    *
-   * @param {(treeId: string) => Promise<{ updatedAt: string } | null>} publish
+   * @param {(treeId: string, options?: { resolvingSubmissionIds?: string[] }) => Promise<{ updatedAt: string } | null>} publish
    * @returns {Promise<{ ok: boolean, count?: number, reason?: string }>}
    */
   async function publishPending(publish) {
@@ -291,11 +303,22 @@ export function useChangeReview(treeIdRef) {
     const id = treeId()
     if (!id) return { ok: false, reason: '缺少族谱' }
 
+    // 发布前刷新队列，避免漏掉审合期间新到的开放包
+    await refresh()
+    if (lastError.value) {
+      return { ok: false, reason: lastError.value?.message ?? '无法确认待审队列，请稍后重试' }
+    }
+    if (hasUnresolvedOpen.value) {
+      return { ok: false, reason: PUBLISH_QUEUE_REASON }
+    }
+
     publishing.value = true
     lastError.value = null
     const entries = [...pendingResolutions.value]
+    // 本机待发布的这些包，服务端按清单豁免「队列非空」闸门（§1.1 A）
+    const resolvingSubmissionIds = entries.map(e => e.submissionId)
     try {
-      const pushed = await publish(id)
+      const pushed = await publish(id, { resolvingSubmissionIds })
       if (!pushed?.updatedAt) {
         // 发布被取消（破坏性收缩拦截）或失败：整批回滚，item 保持 pending
         if (rollbackSnapshot) restoreLocal(rollbackSnapshot)
@@ -389,6 +412,8 @@ export function useChangeReview(treeIdRef) {
     unpublishedCount,
     hasUnpublished,
     hasPending,
+    hasUnresolvedOpen,
+    canPublishNow,
     refresh,
     isAligned,
     applySelection,
@@ -398,5 +423,7 @@ export function useChangeReview(treeIdRef) {
     rejectAll,
   }
 }
+
+export { PUBLISH_QUEUE_REASON }
 
 export { ChangeSubmitError }

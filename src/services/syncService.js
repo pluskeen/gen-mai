@@ -98,6 +98,8 @@ function rowToRel(row) {
 const SYNC_CONFLICT_CODE = 'GM409'
 /** push_tree 服务端结构校验失败时抛出的 SQLSTATE */
 const PAYLOAD_INVALID_CODE = '22023'
+/** push_tree 拒绝在有未处理变更包时推进 tip（§1.1 A）的 SQLSTATE */
+const PUBLISH_QUEUE_CODE = 'GM425'
 
 /** 推送遇到乐观锁冲突时抛出：expectedCloudTs 传入后，云端 trees.updated_at 在检测后已被其他设备改写 */
 export class SyncConflictError extends Error {
@@ -119,6 +121,15 @@ export class TreePayloadInvalidError extends Error {
   get summary() {
     if (!this.problems.length) return '数据校验未通过'
     return this.problems.map(p => `${p.message}（${p.items?.length ?? 0} 处）`).join('；')
+  }
+}
+
+/** 仍有未处理变更包时，服务端拒绝推进正式版（§1.1 A） */
+export class PublishQueueError extends Error {
+  constructor(openCount = null) {
+    super('请先处理完所有提交')
+    this.code = 'PUBLISH_QUEUE_BLOCKED'
+    this.openCount = openCount
   }
 }
 
@@ -180,11 +191,17 @@ function pushableRelationships(relationships, memberIdSet) {
  * 把整棵族谱推送到云端（一个事务内完成，见 push_tree）。
  * @param {string|null} expectedCloudTs - 乐观锁基准：仅当云端 trees.updated_at 仍等于此值才允许推送；
  *   null 表示首次同步 / 强制覆盖
+ * @param {{ resolvingSubmissionIds?: string[]|null }} [options] - 本次发布要一并记账的变更包。
+ *   传了才允许在「仍有开放包」时推进 tip（§1.1 A）；常规同步必须不传。
  * @returns {{ updatedAt: string }} 本次写入云端的 updated_at，供调用方记录为新的本地基准时间戳
  */
-export async function pushTree(treeId, treeName, familyData, expectedCloudTs = null) {
+export async function pushTree(treeId, treeName, familyData, expectedCloudTs = null, options = {}) {
   const { members, relationships } = familyData
   const memberIdSet = new Set(members.map(m => m.id))
+  // 本次发布会一并记账的变更包（§1.1 A）；为空时按「常规推送」处理
+  const resolving = Array.isArray(options.resolvingSubmissionIds) && options.resolvingSubmissionIds.length
+    ? options.resolvingSubmissionIds
+    : null
   const { data, error } = await supabase.rpc('push_tree', {
     p_tree: {
       id:              treeId,
@@ -196,10 +213,12 @@ export async function pushTree(treeId, treeName, familyData, expectedCloudTs = n
     p_members:             members.map(memberToRow),
     p_relationships:       pushableRelationships(relationships, memberIdSet).map(relToRow),
     p_expected_updated_at: expectedCloudTs,
+    p_resolving:           resolving,
   })
   if (error) {
     if (error.code === SYNC_CONFLICT_CODE) throw new SyncConflictError()
     if (error.code === PAYLOAD_INVALID_CODE) throw new TreePayloadInvalidError(parsePayloadProblems(error))
+    if (error.code === PUBLISH_QUEUE_CODE) throw new PublishQueueError()
     // 重名：RPC 里抛的类名是 trees_user_name_unique，判据与表更新一致
     throw toReadableTreeError(error, treeName)
   }

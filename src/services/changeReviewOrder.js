@@ -1,13 +1,37 @@
 /**
  * owner 审合顺序：同作者多次提交必须按时间正序整包处理。
+ * 另含发布闸门辅助（§1.1 A）：未纳入本机待发布清单的开放包。
  */
+
+/** 与 UI / publishPending 同一句 */
+export const PUBLISH_QUEUE_REASON = '请先处理完所有提交'
 
 export function isOpenItem(item) {
   return item?.status === 'pending' || item?.status === 'conflict'
 }
 
 export function isOpenSubmission(sub) {
-  return (sub?.items ?? []).some(isOpenItem)
+  if ((sub?.items ?? []).some(isOpenItem)) return true
+  // list 摘要偶发无 items 时回退 counts
+  const pending = sub?.counts?.pending ?? 0
+  const conflict = sub?.counts?.conflict ?? 0
+  return pending + conflict > 0
+}
+
+/**
+ * 仍待处理的开放包 id：开放，且尚未写入本机待发布清单。
+ * @param {Array<{ submissions?: object[] }>} groups
+ * @param {Array<{ submissionId: string }>} pendingResolutions
+ */
+export function unresolvedOpenSubmissionIds(groups = [], pendingResolutions = []) {
+  const accepted = new Set(pendingResolutions.map(e => e.submissionId))
+  const ids = []
+  for (const g of groups) {
+    for (const sub of g.submissions ?? []) {
+      if (isOpenSubmission(sub) && !accepted.has(sub.id)) ids.push(sub.id)
+    }
+  }
+  return ids
 }
 
 /** 组内按提交时间从早到晚 */

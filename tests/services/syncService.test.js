@@ -61,6 +61,7 @@ vi.mock("../../src/services/supabaseClient.js", () => ({
 
 const {
   pushTree,
+  PublishQueueError,
   SyncConflictError,
   TreePayloadInvalidError,
   getLocalCloudTs,
@@ -121,6 +122,29 @@ describe("syncService", () => {
       const boom = { code: "42501", message: "permission denied" };
       mock.setRpcResult({ data: null, error: boom });
       await expect(pushTree("t1", "族谱", familyData, null)).rejects.toBe(boom);
+    });
+
+    it("服务端发布闸门（GM425）拒绝推进 tip 时抛出 PublishQueueError", async () => {
+      mock.setRpcResult({
+        data: null,
+        error: { code: "GM425", message: "tree has unresolved change submissions" },
+      });
+      const err = await pushTree("t1", "族谱", familyData, "2026-01-01T00:00:00.000Z").catch(e => e);
+      expect(err).toBeInstanceOf(PublishQueueError);
+      expect(err.code).toBe("PUBLISH_QUEUE_BLOCKED");
+      expect(err.message).toBe("请先处理完所有提交");
+    });
+
+    it("只有审合发布传 p_resolving，常规推送不带豁免清单", async () => {
+      await pushTree("t1", "族谱", familyData, null);
+      expect(mock.rpcCalls[0].args.p_resolving).toBeNull();
+
+      await pushTree("t1", "族谱", familyData, null, { resolvingSubmissionIds: ["s1", "s2"] });
+      expect(mock.rpcCalls[1].args.p_resolving).toEqual(["s1", "s2"]);
+
+      // 空数组等价于「没有要豁免的包」，不能变成「豁免全部」
+      await pushTree("t1", "族谱", familyData, null, { resolvingSubmissionIds: [] });
+      expect(mock.rpcCalls[2].args.p_resolving).toBeNull();
     });
 
     it("服务端结构校验失败（22023 + DETAIL JSON）时抛出 TreePayloadInvalidError", async () => {

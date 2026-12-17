@@ -10,16 +10,25 @@
       <!-- 说明放顶部；未发布时在此发布，不再用 drawer footer -->
       <div v-if="!loading" class="crd-top">
         <template v-if="canReview">
-          <p class="crd-rule-hint">接受会先写入本机</p>
-          <p class="crd-rule-hint">同作者按时间依次合并；不同协作者可分别处理</p>
+          <p class="crd-rule-hint">接受会先写入本机；全部提交处理完后才能发布</p>
+          <p class="crd-rule-hint">同作者按时间依次合并</p>
         </template>
         <p v-else class="crd-rule-hint">
           提交后由拥有者合并，通过后才会进入正式版
         </p>
         <div v-if="hasUnpublished" class="crd-publish-bar">
-          <span class="crd-publish-hint">已写入本机 {{ unpublishedCount }} 条，尚未发布到云端</span>
+          <span class="crd-publish-hint">
+            已写入本机 {{ unpublishedCount }} 条，尚未发布到云端
+            <template v-if="!canPublishNow"> · 请先处理完所有提交</template>
+          </span>
           <el-button size="small" :disabled="busy" @click="discard">撤回写入</el-button>
-          <el-button type="primary" size="small" :loading="busy" @click="publishNow">
+          <el-button
+            type="primary"
+            size="small"
+            :loading="busy"
+            :disabled="!canPublishNow"
+            @click="publishNow"
+          >
             立即发布
           </el-button>
         </div>
@@ -216,6 +225,7 @@ const expanded = reactive({})
 
 const hasUnpublished = computed(() => review.hasUnpublished.value)
 const unpublishedCount = computed(() => review.unpublishedCount.value)
+const canPublishNow = computed(() => review.canPublishNow.value)
 
 const confirmVisible = ref(false)
 const confirmCount = ref(0)

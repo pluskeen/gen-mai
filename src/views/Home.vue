@@ -36,7 +36,7 @@
       :members="treeStore.members"
       :relationships="treeStore.relationships"
       :current-member="treeStore.currentMember"
-      :select-mode="selectMode && !focusMode"
+      :select-mode="selectMode && !focusMode && !canvasReadonly"
       :selected-ids="selectedIds"
       :layout-mode="viewSchemeStore.currentScheme.layoutMode"
       :edge-style="viewSchemeStore.currentScheme.edgeStyle"
@@ -45,6 +45,7 @@
       :chrome="viewSchemeStore.currentScheme.chrome"
       :card-style="viewSchemeStore.currentScheme.cardStyle"
       :title-aliases="treeStore.titleAliases"
+      :readonly="canvasReadonly"
       show-sensitive-tags
       @member-click="handleMemberClick"
       @edit-member="dialogs.openEditDialog"
@@ -69,6 +70,7 @@
       :has-member="treeStore.members.length > 0"
       :errors="validationResult.errors"
       :warnings="validationResult.warnings"
+      :readonly="canvasReadonly"
       @zoom-in="familyTreeRef?.zoomIn()"
       @zoom-out="familyTreeRef?.zoomOut()"
       @reset-view="familyTreeRef?.resetView()"
@@ -87,7 +89,7 @@
       @spouse-member-manage="dialogs.handleSideSpouseMemberManage"
       @validation-refresh="runFullValidation"
       @locate-member="handleLocateIssue"
-      @edit-issue-member="handleEditIssueMember"
+      @edit-issue-member="handleEditIssueMemberGuarded"
       @sync="handleManualSync"
       @tree-switch="handleTreeSwitch"
       @export-poster="handleExportPoster"
@@ -98,6 +100,7 @@
     <BottomActions v-model:focus-mode="focusMode" />
 
     <HomeDialogs
+      :readonly="canvasReadonly"
       v-model:show-history="dialogs.showHistory"
       v-model:sample-dialog-visible="dialogs.sampleDialogVisible"
       v-model:add-member-dialog-visible="dialogs.addMemberDialogVisible"
@@ -136,6 +139,7 @@ import { useIssueNavigation } from "../composables/useIssueNavigation";
 import { useSelectMode } from "../composables/useSelectMode";
 import { useTreeActions } from "../composables/useTreeActions";
 import { exportPosterPng } from "../services/posterExportService";
+import { useChangeReviewStore } from "../stores/changeReviewStore";
 import { useTreeListStore } from "../stores/treeListStore";
 import { useTreeStore } from "../stores/treeStore";
 import { useViewSchemeStore } from "../stores/viewSchemeStore";
@@ -143,8 +147,14 @@ import { useViewSchemeStore } from "../stores/viewSchemeStore";
 const treeStore = useTreeStore();
 const treeListStore = useTreeListStore();
 const viewSchemeStore = useViewSchemeStore();
+const changeReviewStore = useChangeReviewStore();
 const familyTreeRef = ref(null);
 const focusMode = ref(false);
+
+/** §1.1 B：协作者未对齐云端时画布与侧栏只读 */
+const canvasReadonly = computed(() =>
+  changeReviewStore.isEditorCanvasReadonly(treeListStore.activeTreeId),
+);
 
 const treeZoom = computed(() => {
   const zoom = familyTreeRef.value?.currentZoom;
@@ -157,6 +167,10 @@ function focusFamilyTree() {
 
 const { selectMode, selectedIds, enterSelectMode, exitSelectMode, toggleSelectId } =
   useSelectMode();
+
+watch(canvasReadonly, (ro) => {
+  if (ro && selectMode.value) exitSelectMode();
+});
 
 // reactive 包裹以便模板里自动解包内部 ref，支持 v-model
 const dialogs = reactive(
@@ -175,6 +189,14 @@ const { handleLocateIssue, handleEditIssueMember } = useIssueNavigation({
   familyTreeRef,
   openEditDialog: dialogs.openEditDialog,
 });
+
+function handleEditIssueMemberGuarded(payload) {
+  if (canvasReadonly.value) {
+    ElMessage.warning('云端已更新，请先合并后再编辑')
+    return
+  }
+  handleEditIssueMember(payload)
+}
 
 onMounted(async () => {
   // 不再自动创建「默认家谱」：空列表就是空状态，由用户显式点击「新建族谱」。

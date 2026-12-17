@@ -15,7 +15,9 @@ import {
   TreePayloadInvalidError,
   updateTreeMeta,
 } from '../services/syncService'
+import { PUBLISH_QUEUE_REASON } from '../services/changeReviewOrder'
 import { useAuthStore } from '../stores/authStore'
+import { useChangeReviewStore } from '../stores/changeReviewStore'
 import { useTreeListStore } from '../stores/treeListStore'
 import { useTreeStore } from '../stores/treeStore'
 import { askSyncConflict } from './askSyncConflict'
@@ -35,6 +37,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
   const treeStore = useTreeStore()
   const treeListStore = useTreeListStore()
   const authStore = useAuthStore()
+  const changeReviewStore = useChangeReviewStore()
 
   /** 本次会话已确认过「缩减云端」的签名，避免自动同步反复弹窗 */
   const confirmedShrinkSigs = new Set()
@@ -234,9 +237,14 @@ export function useCloudSync({ onTreeChanged } = {}) {
    *
    * 只有 owner 能发布正式树：editor 走变更包，不经过这里。
    *
-   * @returns {{ updatedAt: string } | null} 用户取消破坏性推送时返回 null
+   * §1.1 A 的发布闸门：前端只在「已确认有未处理提交」时短路，真正的判定
+   * 由服务端 push_tree 承担（GM425）。这样状态条没挂载、请求失败、旧版客户端
+   * 都绕不过；也不会因为多打一个查询而在离线时把正常同步卡死。
+   *
+   * @param {{ resolvingSubmissionIds?: string[]|null }} [options]
+   * @returns {{ updatedAt: string } | null} 用户取消破坏性推送 / 闸门未过时返回 null
    */
-  async function pushGuarded(treeId, treeName, familyData, expectedTs) {
+  async function pushGuarded(treeId, treeName, familyData, expectedTs, options = {}) {
     if (!authStore.isLoggedIn) return null
 
     const tree = treeListStore.trees.find(t => t.id === treeId)
@@ -260,13 +268,20 @@ export function useCloudSync({ onTreeChanged } = {}) {
       console.warn('[sync] refuse to push draft tree', treeId)
       return null
     }
+    // §1.1 A：已确认仍有未处理提交时，前端直接短路（真正的判定在服务端）
+    if (!options.resolvingSubmissionIds?.length && changeReviewStore.isGateBlocked(treeId)) {
+      authStore.setSyncError(PUBLISH_QUEUE_REASON)
+      return null
+    }
     if (!(await confirmDestructiveShrink(treeId))) {
       authStore.setSyncConflict()
       return null
     }
     authStore.setSyncing()
     try {
-      const res = await pushTree(treeId, treeName, familyData, expectedTs)
+      const res = await pushTree(treeId, treeName, familyData, expectedTs, {
+        resolvingSubmissionIds: options.resolvingSubmissionIds ?? null,
+      })
       setLocalCloudTs(treeId, res.updatedAt)
       authStore.setSyncSuccess()
       return res
@@ -274,6 +289,11 @@ export function useCloudSync({ onTreeChanged } = {}) {
       if (e instanceof SyncConflictError) {
         authStore.setSyncConflict()
         ElMessage.warning('云端已有更新，请点同步按钮选择「拉取云端」')
+      } else if (e?.code === 'PUBLISH_QUEUE_BLOCKED' || e?.code === 'GM425') {
+        // §1.1 A：服务端权威判定；把结论写回闸门，后续推送直接短路
+        changeReviewStore.markGateVerified(treeId, { blocked: true })
+        authStore.setSyncError(PUBLISH_QUEUE_REASON)
+        ElMessage.warning(PUBLISH_QUEUE_REASON)
       } else if (e instanceof TreePayloadInvalidError) {
         authStore.setSyncError(e.summary)
         ElMessage.error(`同步被拒绝：${e.summary}`)
@@ -303,6 +323,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
     if (treeListStore.isDraft(tree)) return
     // editor 没有发布通道：改动必须走变更包，这里直接返回
     if (!isOwner(treeId)) return
+    // §1.1 A：已确认有未处理提交时直接跳过，不发明知会被拒的请求
+    if (changeReviewStore.isGateBlocked(treeId)) return
     const localTs = getLocalCloudTs(treeId)
     const expectedTs = force ? null : localTs
     try {
@@ -393,7 +415,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
         } else if (choice === 'push') {
           await syncToCloud(treeId, true)
           if (authStore.syncStatus === 'success') ElMessage.success('已强制推送到云端')
-          else if (authStore.syncStatus === 'error') ElMessage.error('同步失败：' + authStore.syncError)
+          else if (authStore.syncStatus === 'error') ElMessage.warning(authStore.syncError ?? '同步失败')
         } else {
           authStore.setSyncConflict()
           ElMessage.info('已取消，可稍后点同步处理')
@@ -852,7 +874,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
     handleManualSync,
     refreshCloudTrees,
     /** 供变更包流程复用：把本机图推成正式版，返回新的云端时间戳 */
-    publishTree: async (treeId) => {
+    publishTree: async (treeId, options = {}) => {
       const tree = treeListStore.trees.find(t => t.id === treeId)
       if (!tree) return null
       return pushGuarded(treeId, tree.name, {
@@ -861,7 +883,9 @@ export function useCloudSync({ onTreeChanged } = {}) {
         titleAliases:   treeStore.titleAliases,
         dateCalendar:   dateCalendarOf(treeId),
         marriagePolicy: marriagePolicyOf(treeId),
-      }, getLocalCloudTs(treeId))
+      }, getLocalCloudTs(treeId), {
+        resolvingSubmissionIds: options.resolvingSubmissionIds ?? null,
+      })
     },
     /** 用服务端返回的正式版覆盖本机（合并 / 拉取后） */
     applyCloudData,

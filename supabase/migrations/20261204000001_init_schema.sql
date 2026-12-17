@@ -22,6 +22,7 @@ DROP TABLE IF EXISTS public.trees CASCADE;
 DROP TABLE IF EXISTS public.feedback CASCADE;
 
 DROP FUNCTION IF EXISTS public.push_tree(jsonb, jsonb, jsonb, timestamptz);
+DROP FUNCTION IF EXISTS public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[]);
 DROP FUNCTION IF EXISTS public.push_tree_raw(jsonb, jsonb, jsonb, timestamptz);
 DROP FUNCTION IF EXISTS public.compute_tree_hash_from_db(text);
 DROP FUNCTION IF EXISTS public.compute_tree_content_hash(jsonb, jsonb, jsonb);
@@ -920,7 +921,9 @@ REVOKE ALL ON FUNCTION public.push_tree_raw(jsonb, jsonb, jsonb, timestamptz)
   FROM PUBLIC, anon, authenticated;
 
 -- ── push_tree：幂等包装（客户端唯一入口）─────────────────────
--- 不重写上面 170 行主体（重写极易引入回归），只加一层记账与幂等还原：
+-- 不重写上面 170 行主体（重写极易引入回归），只加两层：
+--   0. 发布闸门（§1.1 A）：树上仍有未处理变更包时拒绝推进 tip。
+--      例外只给「本次发布会一并记账」的那些包（p_resolving）。
 --   1. 调用 raw 完成鉴权、校验、写入、推进 updated_at
 --   2. 按库内实际行算指纹并落库到 trees.content_hash
 --   3. 若指纹与推送前完全一致 → 本次推送没改变任何数据，把 updated_at 还原
@@ -930,7 +933,8 @@ CREATE OR REPLACE FUNCTION public.push_tree(
   p_tree                jsonb,
   p_members             jsonb,
   p_relationships       jsonb,
-  p_expected_updated_at timestamptz DEFAULT NULL
+  p_expected_updated_at timestamptz DEFAULT NULL,
+  p_resolving           uuid[] DEFAULT NULL
 )
 RETURNS timestamptz
 LANGUAGE plpgsql
@@ -939,11 +943,34 @@ SET search_path = public
 AS $$
 DECLARE
   v_tree_id  text := p_tree->>'id';
+  v_uid      uuid := auth.uid();
+  v_owner    uuid;
+  v_blocking integer;
   v_old_ts   timestamptz;
   v_old_hash text;
   v_new_hash text;
   v_ts       timestamptz;
 BEGIN
+  -- 发布闸门：只约束「能通过鉴权的 owner」。
+  -- 非 owner 交给 raw 抛 42501，避免这里先泄露「该树有未处理提交」。
+  -- 新树（v_owner IS NULL）没有变更包，闸门自然放行。
+  SELECT user_id INTO v_owner FROM public.trees WHERE id = v_tree_id;
+  IF v_owner IS NULL OR v_owner IS NOT DISTINCT FROM v_uid THEN
+    SELECT count(*)
+      INTO v_blocking
+      FROM public.tree_change_submissions s
+     WHERE s.tree_id = v_tree_id
+       AND s.status IN ('pending', 'partial')
+       AND (p_resolving IS NULL OR s.id <> ALL (p_resolving));
+
+    IF v_blocking > 0 THEN
+      RAISE EXCEPTION 'tree has unresolved change submissions'
+        USING ERRCODE = 'GM425',
+              DETAIL  = format('%s change submission(s) still pending', v_blocking),
+              HINT    = '请先处理完所有提交，再发布到云端';
+    END IF;
+  END IF;
+
   -- 推送前快照：旧版本号与旧指纹
   SELECT updated_at, content_hash
     INTO v_old_ts, v_old_hash
@@ -969,8 +996,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz) TO authenticated;
+REVOKE ALL ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[]) TO authenticated;
 
 -- ── 列级权限收敛（PostgREST 层唯一不可绕过的闸门）─────────────
 -- 为什么必须显式 REVOKE：Supabase 的 default privileges 会把新表整表授权给

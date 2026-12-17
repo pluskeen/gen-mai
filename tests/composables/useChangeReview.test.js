@@ -231,7 +231,7 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
     expect(result.ok).toBe(true)
     expect(result.count).toBe(1)
     // publish 的签名是 (treeId)：本机树已在阶段一写好，发布方自己从 store 读图
-    expect(publish).toHaveBeenCalledWith(TREE_ID)
+    expect(publish).toHaveBeenCalledWith(TREE_ID, { resolvingSubmissionIds: ['s1'] })
     expect(api.resolveAllChanges).toHaveBeenCalledWith({
       submissionId: 's1',
       decision: 'accept',
@@ -276,6 +276,52 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
     const result = await review.publishPending(vi.fn())
     expect(result.ok).toBe(false)
     expect(result.reason).toBe('没有待发布的变更')
+  })
+
+  it('仍有未处理开放包时禁止立即发布', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const other = {
+      ...OPEN_SUB,
+      id: 's2',
+      createdAt: '2026-12-16T11:00:00.000Z',
+      items: [{
+        ...ITEM_ADD,
+        id: 'i2',
+        targetMemberId: 10,
+        after: { id: 10, name: '另一人', gender: 'male' },
+      }],
+    }
+    // 两位不同作者各一笔：可分别接受，但未处理完不能发布
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      updatedAt: CLOUD_TS,
+      groups: [
+        {
+          authorId: 'editor-1',
+          authorName: 'alice@example.com',
+          authorActive: true,
+          submissions: [OPEN_SUB],
+        },
+        {
+          authorId: 'editor-2',
+          authorName: 'bob@example.com',
+          authorActive: true,
+          submissions: [other],
+        },
+      ],
+    })
+    const { review } = setup()
+    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
+
+    await review.refresh()
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    expect(review.canPublishNow.value).toBe(false)
+
+    const result = await review.publishPending(publish)
+    expect(result.ok).toBe(false)
+    expect(result.reason).toBe('请先处理完所有提交')
+    expect(publish).not.toHaveBeenCalled()
+    expect(api.resolveAllChanges).not.toHaveBeenCalled()
   })
 
   it('记账失败时提示，但不回滚已发布的本机内容', async () => {

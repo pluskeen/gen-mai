@@ -71,19 +71,6 @@
       </div>
 
       <div v-if="!isEditor" class="sc-section">
-        <div class="sc-section-title">
-          变更合并
-          <el-tooltip
-            content="按协作者分组；同作者按时间依次整包合并，不同协作者可分别处理。"
-            placement="top"
-          >
-            <span class="sc-help-icon" aria-hidden="true">!</span>
-          </el-tooltip>
-        </div>
-        <button class="sc-gen-btn" @click="openReview">合并变更</button>
-      </div>
-
-      <div v-if="!isEditor" class="sc-section">
         <div class="sc-section-title">有效邀请</div>
         <div v-if="collabLoading" class="sc-muted">加载中…</div>
         <div v-else-if="!invites.length" class="sc-muted">暂无有效邀请</div>
@@ -242,7 +229,6 @@ import {
 } from '../../services/collabService'
 import { generateShareToken, getShareToken, revokeShareToken } from '../../services/syncService'
 import { normalizeMarriagePolicy } from '../../config/relationTypes'
-import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeValidation } from '../../composables/useTreeValidation'
 import DataValidationDialog from './DataValidationDialog.vue'
@@ -263,7 +249,6 @@ const treeListStore = useTreeListStore()
 const currentTree = computed(() => treeListStore.trees.find(t => t.id === props.treeId))
 const isEditor = computed(() => currentTree.value?.myRole === 'editor')
 
-const reviewStore = useChangeReviewStore()
 const { validateTree } = useTreeValidation()
 
 const ownerLoading = ref(false)
@@ -333,16 +318,6 @@ function openHealthChecks() {
 watch(healthVisible, (visible) => {
   if (!visible) refreshInviteGuard()
 })
-
-/** 打开审合面板：先关掉本弹窗，避免两层遮罩叠加 */
-function openReview() {
-  // 发布只认激活树；非激活树先切过去，避免写 A 推 B
-  if (props.treeId && props.treeId !== treeListStore.activeTreeId) {
-    treeListStore.switchTree(props.treeId)
-  }
-  reviewStore.open(props.treeId)
-  emit('update:modelValue', false)
-}
 
 // ── 协作 ─────────────────────────────────────────────────────
 const creating = ref(false)

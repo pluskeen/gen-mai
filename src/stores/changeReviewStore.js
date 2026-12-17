@@ -2,19 +2,44 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
 /**
- * 变更审合面板的开关。
+ * 变更审合面板的开关 + 协作写路径闸门（§1.1）。
  *
- * 三个入口（顶栏状态条、协作面板、树列表「我的提交」）需要打开同一个面板，
+ * 三个入口（顶栏状态条、树列表「我的提交」、审合抽屉）需要打开同一个面板，
  * 而 `publish` 只能有一个来源（Home 的 useCloudSync）。
  * 用这个极小的 store 做开关，把「谁来开」和「谁来发布」解耦，
  * 避免为了传 prop 把 publish 一路往下穿透。
  *
  * treeId 是「面板正在看的那棵树」，不一定等于 activeTreeId：
  * 从树列表直接打开另一棵树时不会切换激活树。
+ *
+ * ── 闸门语义 ────────────────────────────────────────────────
+ * 这里只记录「前端已经确认过」的结论，用于两件事：
+ *   1. 已确认 blocked → 别再发注定被拒的推送
+ *   2. 协作者只读等展示
+ *
+ * 权威判定在服务端 push_tree（GM425），所以本 store 默认 'unknown' 不需要
+ * 当成「拦截」：状态条没挂载 / 查询失败时，推送照常发，服务端会拒。
+ * 只有当状态条明确查到有开放包（blocked）时，前端才会主动短路。
+ * 有效期只是为了避免长期沿用过期结论（例如别处已把提交处理掉）。
  */
+
+/** 确认结果的有效期：过期后不再据此短路（服务端仍会兜底） */
+export const GATE_TTL_MS = 10_000
+
 export const useChangeReviewStore = defineStore('change-review', () => {
   const visible = ref(false)
   const treeId = ref(null)
+
+  /** 最近一次确认过的树与结论 */
+  const gateTreeId = ref(null)
+  const gateState = ref('unknown') // unknown | clear | blocked
+  const gateVerifiedAt = ref(0)
+  const gateOpenCount = ref(0)
+
+  /** 协作者未对齐云端 → 画布只读（展示层） */
+  const editorStale = ref(false)
+  /** 仍有未处理开放包 → 「立即发布」置灰（展示层） */
+  const reviewPublishBlocked = ref(false)
 
   function open(id) {
     treeId.value = id ?? null
@@ -29,5 +54,89 @@ export const useChangeReviewStore = defineStore('change-review', () => {
     visible.value = Boolean(next)
   }
 
-  return { visible, treeId, open, close, setVisible }
+  /**
+   * 记录一次「已确认」的闸门结论。
+   * blocked 的含义：这次常规 push 不该发 —— 要么服务端会拒（仍有开放包），
+   * 要么产品上要求先走审合「立即发布」（已接受写入但还没发布）。
+   * @param {string} id
+   * @param {{ blocked: boolean, openCount?: number, at?: number }} result
+   */
+  function markGateVerified(id, { blocked, openCount = 0, at = Date.now() } = {}) {
+    if (!id) return
+    gateTreeId.value = id
+    gateState.value = blocked ? 'blocked' : 'clear'
+    gateVerifiedAt.value = at
+    gateOpenCount.value = openCount
+  }
+
+  /** 查询失败等：结论不可信，回到「未知」 */
+  function markGateUnknown() {
+    gateState.value = 'unknown'
+    gateVerifiedAt.value = 0
+    gateOpenCount.value = 0
+  }
+
+  /** 当前树的闸门快照；换树后自动视为未知 */
+  function gateFor(id) {
+    if (!id || gateTreeId.value !== id) {
+      return { state: 'unknown', verifiedAt: 0, openCount: 0 }
+    }
+    return {
+      state: gateState.value,
+      verifiedAt: gateVerifiedAt.value,
+      openCount: gateOpenCount.value,
+    }
+  }
+
+  /** 只有「新鲜且确认 blocked」才算确定要拦；其余交给服务端 */
+  function isGateBlocked(id, ttl = GATE_TTL_MS) {
+    const gate = gateFor(id)
+    if (gate.state !== 'blocked') return false
+    return Date.now() - gate.verifiedAt < ttl
+  }
+
+  /** 协作者画布只读：与闸门同一棵树才生效 */
+  function isEditorCanvasReadonly(id) {
+    return Boolean(id) && gateTreeId.value === id && editorStale.value
+  }
+
+  /** 状态条一次写入展示层标记（不改变 gateState 结论） */
+  function setCollabGate(id, {
+    editorStale: stale = false,
+    reviewPublishBlocked: reviewBlocked = false,
+  } = {}) {
+    gateTreeId.value = id ?? null
+    editorStale.value = Boolean(stale)
+    reviewPublishBlocked.value = Boolean(reviewBlocked)
+  }
+
+  function clearCollabGate() {
+    gateTreeId.value = null
+    gateState.value = 'unknown'
+    gateVerifiedAt.value = 0
+    gateOpenCount.value = 0
+    editorStale.value = false
+    reviewPublishBlocked.value = false
+  }
+
+  return {
+    visible,
+    treeId,
+    open,
+    close,
+    setVisible,
+    gateTreeId,
+    gateState,
+    gateVerifiedAt,
+    gateOpenCount,
+    editorStale,
+    reviewPublishBlocked,
+    markGateVerified,
+    markGateUnknown,
+    gateFor,
+    isGateBlocked,
+    isEditorCanvasReadonly,
+    setCollabGate,
+    clearCollabGate,
+  }
 })

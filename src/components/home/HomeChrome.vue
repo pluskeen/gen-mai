@@ -30,6 +30,7 @@
       :select-mode="selectMode"
       :selected-count="selectedCount"
       :has-member="hasMember"
+      :readonly="readonly"
       @add-member="emit('add-member')"
       @add-sample="emit('add-sample')"
       @clear-all="emit('clear-all')"
@@ -93,6 +94,8 @@ defineProps({
   hasMember: { type: Boolean, default: false },
   errors: { type: Array, default: () => [] },
   warnings: { type: Array, default: () => [] },
+  /** 协作者未对齐云端时侧栏编辑入口置灰（§1.1 B） */
+  readonly: { type: Boolean, default: false },
   /** 发布本机正式树（由 Home 的 useCloudSync 提供） */
   publish: { type: Function, required: true },
 });

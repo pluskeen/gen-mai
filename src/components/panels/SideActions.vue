@@ -4,32 +4,44 @@
     <div
       v-if="isEmpty"
       class="side-btn side-btn--glow"
-      @click="emit('add-member')"
+      :class="{ 'side-btn--disabled': readonly }"
+      @click="!readonly && emit('add-member')"
     >
       <el-icon><Plus /></el-icon>
       <span>添加成员</span>
     </div>
 
-    <div v-if="!hasMember" class="side-btn" @click="emit('add-sample')">
+    <div
+      v-if="!hasMember"
+      class="side-btn"
+      :class="{ 'side-btn--disabled': readonly }"
+      @click="!readonly && emit('add-sample')"
+    >
       <el-icon><MagicStick /></el-icon>
       <span>添加示例</span>
     </div>
 
     <!-- 选中成员时的快捷入口：就地操作用右键/长按；侧栏仅保留高频扩树与称呼 -->
-    <div v-if="currentMember" class="side-btn side-btn--action" @click="emit('quick-add')">
+    <div
+      v-if="currentMember"
+      class="side-btn side-btn--action"
+      :class="{ 'side-btn--disabled': readonly }"
+      @click="!readonly && emit('quick-add')"
+    >
       <el-icon><CirclePlus /></el-icon>
       <span>快速添加</span>
     </div>
     <div
       v-if="currentMember && (currentHasChildren || currentMember.isSpouseMember)"
       class="side-btn side-btn--action"
-      @click="emit('spouse-member-manage')"
+      :class="{ 'side-btn--disabled': readonly }"
+      @click="!readonly && emit('spouse-member-manage')"
     >
       <el-icon><UserFilled /></el-icon>
       <span>子女归属</span>
     </div>
 
-    <!-- 称呼查询：选中成员时显示 -->
+    <!-- 称呼查询：选中成员时显示（只读也可用） -->
     <div v-if="currentMember" class="side-btn side-btn--review" @click="emit('kinship-review')">
       <el-icon><DataAnalysis /></el-icon>
       <span>称呼查询</span>
@@ -41,11 +53,16 @@
     </div>
 
     <!-- 批量删除 -->
-    <div v-if="hasMember && !selectMode" class="side-btn side-btn--danger" @click="emit('enter-select-mode')">
+    <div
+      v-if="hasMember && !selectMode"
+      class="side-btn side-btn--danger"
+      :class="{ 'side-btn--disabled': readonly }"
+      @click="!readonly && emit('enter-select-mode')"
+    >
       <el-icon><Delete /></el-icon>
       <span>批量删除</span>
     </div>
-    <div v-if="selectMode" class="sa-select-row">
+    <div v-if="selectMode && !readonly" class="sa-select-row">
       <div class="side-btn side-btn--danger side-btn--compact"
         :class="{ 'side-btn--disabled': selectedCount === 0 }"
         @click="selectedCount > 0 && emit('confirm-delete')"
@@ -59,7 +76,12 @@
     </div>
 
     <!-- 清空图谱 -->
-    <div v-if="hasMember" class="side-btn side-btn--danger" @click="emit('clear-all')">
+    <div
+      v-if="hasMember"
+      class="side-btn side-btn--danger"
+      :class="{ 'side-btn--disabled': readonly }"
+      @click="!readonly && emit('clear-all')"
+    >
       <el-icon><Close /></el-icon>
       <span>清空图谱</span>
     </div>
@@ -76,6 +98,8 @@ defineProps({
   selectMode:       { type: Boolean, default: false },
   selectedCount:    { type: Number,  default: 0 },
   hasMember:        { type: Boolean, default: false },
+  /** 协作者未对齐云端：编辑类入口置灰，查询/历史仍可用 */
+  readonly:         { type: Boolean, default: false },
 })
 const emit = defineEmits(['add-member', 'add-sample', 'clear-all', 'kinship-review', 'history', 'enter-select-mode', 'exit-select-mode', 'confirm-delete', 'quick-add', 'spouse-member-manage'])
 </script>

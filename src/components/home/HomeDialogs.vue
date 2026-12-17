@@ -1,5 +1,10 @@
 <template>
-  <HistoryPanel :model-value="showHistory" @update:model-value="emit('update:showHistory', $event)" @restored="emit('history-restored')" />
+  <HistoryPanel
+    :model-value="showHistory"
+    :readonly="readonly"
+    @update:model-value="emit('update:showHistory', $event)"
+    @restored="emit('history-restored')"
+  />
   <SampleDialog :model-value="sampleDialogVisible" @update:model-value="emit('update:sampleDialogVisible', $event)" @generated="emit('sample-generated', $event)" />
   <AddMemberDialog :model-value="addMemberDialogVisible" @update:model-value="emit('update:addMemberDialogVisible', $event)" />
   <QuickAddDialog
@@ -38,6 +43,7 @@ import HistoryPanel from "../panels/HistoryPanel.vue";
 import KinshipReview from "../panels/KinshipReview.vue";
 
 defineProps({
+  readonly: { type: Boolean, default: false },
   showHistory: { type: Boolean, default: false },
   sampleDialogVisible: { type: Boolean, default: false },
   addMemberDialogVisible: { type: Boolean, default: false },

@@ -84,10 +84,17 @@ const {
   submitting,
   rejectedCount,
   awaitingCount,
+  lastError: submitError,
   refresh: refreshSubmit,
 } = submitState
 
-const { pendingTotal, refresh: refreshReview } = reviewState
+const {
+  pendingTotal,
+  hasUnpublished: reviewHasUnpublished,
+  hasUnresolvedOpen,
+  lastError: reviewError,
+  refresh: refreshReview,
+} = reviewState
 
 const submitDialogVisible = ref(false)
 const mergeDialogVisible = ref(false)
@@ -117,8 +124,12 @@ const displayTone = ref('synced')
 
 const isInitialLoading = computed(() => statusLoading.value && !hasLoadedOnce.value)
 
+/** 查询失败：保留可点重试的入口（失败时不能静默变成「没有待审」） */
+const refreshFailed = ref(false)
+
 const contentVisible = computed(() => {
   if (!activeTreeId.value) return false
+  if (refreshFailed.value) return true
   if (role.value === 'editor') return true
   return pendingTotal.value > 0 || unpublished.value
 })
@@ -133,6 +144,7 @@ const showBar = computed(() => {
 const canClick = computed(() => hasLoadedOnce.value && contentVisible.value && !isInitialLoading.value)
 
 const liveTone = computed(() => {
+  if (refreshFailed.value) return 'warn'
   if (unpublished.value) return 'warn'
   if (role.value === 'owner') return 'pending'
   if (isStale.value) return 'warn'
@@ -144,7 +156,12 @@ const liveTone = computed(() => {
 
 /** 协作者可同时展示多项（如「3 条待合并 · 2 处待提交」），不再互斥盖住 */
 const liveLabel = computed(() => {
-  if (unpublished.value) return '已写入本机，尚未发布到云端'
+  if (refreshFailed.value) return '状态查询失败，点击重试'
+  if (unpublished.value) {
+    return hasUnresolvedOpen.value
+      ? '已写入本机，请先处理完所有提交'
+      : '已写入本机，尚未发布到云端'
+  }
   if (role.value === 'owner') {
     return pendingTotal.value > 0 ? `${pendingTotal.value} 条待合并` : '与云端一致'
   }
@@ -156,13 +173,45 @@ const liveLabel = computed(() => {
   return parts.length ? parts.join(' · ') : '与云端一致'
 })
 
+/** §1.1：把闸门结论与展示标记同步到 store，供 Home / useCloudSync 使用 */
+function syncCollabGate() {
+  const id = activeTreeId.value
+  if (!id) {
+    reviewStore.clearCollabGate()
+    return
+  }
+  // 查询失败时结论不可信：展示标记清空，闸门交回服务端判定
+  if (refreshFailed.value) {
+    reviewStore.setCollabGate(id, { editorStale: false, reviewPublishBlocked: false })
+    reviewStore.markGateUnknown()
+    return
+  }
+  reviewStore.setCollabGate(id, {
+    editorStale: role.value === 'editor' && isStale.value,
+    reviewPublishBlocked: role.value === 'owner' && hasUnresolvedOpen.value,
+  })
+  // owner 的实际结论：有待审包或未发布接受，就禁止常规 push
+  if (role.value === 'owner') {
+    reviewStore.markGateVerified(id, {
+      blocked: pendingTotal.value > 0 || reviewHasUnpublished.value || unpublished.value,
+      openCount: pendingTotal.value > 0 ? 1 : 0,
+    })
+  } else {
+    reviewStore.markGateUnknown()
+  }
+}
+
 function commitDisplay() {
   displayLabel.value = liveLabel.value
   displayTone.value = liveTone.value
 }
 
-/** 整条可点：按当前状态打开对应面板 */
+/** 整条可点：按当前状态打开对应面板；查询失败则重试 */
 function handleBarClick() {
+  if (refreshFailed.value) {
+    refreshAll()
+    return
+  }
   if (!canClick.value) return
 
   if (unpublished.value) {
@@ -195,13 +244,15 @@ async function refreshAll() {
   try {
     await refreshSubmit()
     if (role.value === 'owner') await refreshReview()
+    // refreshReview 失败时会记录 lastError，但不抛错；两处都要看
+    const failed = Boolean(submitError.value) || Boolean(reviewError.value)
+    refreshFailed.value = failed
     commitDisplay()
   } catch (e) {
     console.warn('[change status] refresh', e)
-    if (!hasLoadedOnce.value) {
-      displayLabel.value = '同步失败'
-      displayTone.value = 'muted'
-    }
+    refreshFailed.value = true
+    displayLabel.value = '状态查询失败，点击重试'
+    displayTone.value = 'warn'
   } finally {
     statusLoading.value = false
     hasLoadedOnce.value = true
@@ -220,6 +271,21 @@ watch(
     refreshAll()
   },
   { immediate: true },
+)
+
+watch(
+  [
+    activeTreeId,
+    role,
+    isStale,
+    pendingTotal,
+    reviewHasUnpublished,
+    hasUnresolvedOpen,
+    unpublished,
+    refreshFailed,
+  ],
+  () => { syncCollabGate() },
+  { flush: 'sync', immediate: true },
 )
 
 // 本地编辑导致 status / pending 变化时同步展示（非远端查询跳变）
@@ -244,7 +310,7 @@ async function handleSubmit() {
 function handleMerged() {
   mergeDialogVisible.value = false
   refreshAll()
-  ElMessage.success('已合并，可以提交')
+  ElMessage.success('已合并，可以编辑并提交')
 }
 
 async function handleReviewed({ unpublished: hasUnpublished } = {}) {

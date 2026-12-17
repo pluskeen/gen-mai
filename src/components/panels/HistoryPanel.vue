@@ -25,7 +25,14 @@
               {{ formatTime(snap.ts) }} · 操作前 {{ snap.members.length }} 人 / {{ snap.relationships.length }} 条关系
             </div>
           </div>
-          <button class="hp-btn" @click="restore(i)">恢复</button>
+          <button
+            class="hp-btn"
+            :class="{ 'hp-btn--disabled': readonly }"
+            :disabled="readonly"
+            @click="restore(i)"
+          >
+            恢复
+          </button>
         </div>
       </div>
 
@@ -45,6 +52,8 @@ import { useTreeListStore } from '../../stores/treeListStore'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
+  /** 协作者未对齐云端时不允许恢复快照（会直接改本机树，§1.1 B） */
+  readonly: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:modelValue', 'restored'])
 
@@ -67,6 +76,10 @@ watch(
 )
 
 async function restore(index) {
+  if (props.readonly) {
+    ElMessage.warning('云端已更新，请先合并后再恢复')
+    return
+  }
   const snap = snapshots.value[index]
   if (!snap) return
   try {
@@ -188,6 +201,11 @@ function formatTime(ts) {
   transition: background 0.12s;
 }
 .hp-btn:hover { background: rgba(74, 124, 87, 0.1); }
+.hp-btn--disabled,
+.hp-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 .hp-clear-row {
   padding-top: 4px;
