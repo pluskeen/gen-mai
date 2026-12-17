@@ -3,7 +3,7 @@
  * 由变更条目的 before / after 重建中文摘要。
  *
  * 摘要**不入库**：数据库只存结构化差异，展示时在前端拼。
- * 否则改个客户端就能让「新增张三」的包实际删掉 30 人（文档 §4.1）。
+ * 否则改个客户端就能让「新增张三」的包实际删掉 30 人（文档 §3.1）。
  */
 import { relationSentence, relationTypeLabel } from '../utils/relationLabels'
 
@@ -33,7 +33,7 @@ const RELATION_FIELD_LABELS = {
   attrs:        '附加信息',
 }
 
-/** 按 kind 取色彩语义，与全局色板一致（§9.2） */
+/** 按 kind 取色彩语义，与全局色板一致（§8.5） */
 export function itemTone(kind) {
   if (kind === 'member_add' || kind === 'relation_add') return 'add'
   if (kind === 'member_delete' || kind === 'relation_delete') return 'danger'

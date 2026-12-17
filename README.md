@@ -90,7 +90,7 @@ npm run dev
 ## 规划文档
 
 - 产品路线：[`docs/product-roadmap.md`](docs/product-roadmap.md)
-- 协作（变更审合模型，设计中）：[`docs/collaboration-mvp.md`](docs/collaboration-mvp.md)
+- 协作（变更审合模型，已实现）：[`docs/collaboration-mvp.md`](docs/collaboration-mvp.md)
 
 ## 交流群
 

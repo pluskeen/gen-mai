@@ -2,7 +2,7 @@
  * changeSubmit.js
  * 调用 tree-changes Edge Function 的唯一入口。
  *
- * 约定（文档 §5）：
+ * 约定（文档 §4）：
  *   - 全部 POST + { action, ... }
  *   - 时间戳字符串原样透传，绝不 new Date()/toISOString()
  *     （trees.updated_at 是微秒精度，转一次就永久 BASE_STALE）
@@ -14,7 +14,7 @@ import { supabase } from './supabaseClient'
 /** 单包条目上限，与服务端 MAX_ITEMS_PER_SUBMISSION 一致 */
 export const MAX_ITEMS_PER_SUBMISSION = 500
 
-/** 错误码 -> 面向用户的文案（只讲事实与后果，§9.5） */
+/** 错误码 -> 面向用户的文案（只讲事实与后果，§8.6） */
 const MESSAGES = {
   INVALID_PARAMS:          '提交内容有误，请检查后重试',
   UNAUTHORIZED:            '登录已失效，请重新登录',
