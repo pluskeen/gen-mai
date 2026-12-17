@@ -322,7 +322,7 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
     expect(api.resolveAllChanges).not.toHaveBeenCalled()
   })
 
-  it('记账失败时提示，但不回滚已发布的本机内容', async () => {
+  it('确认接受失败时提示，不回滚本机，并保留清单供重试', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { tree, review } = setup()
     const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
@@ -331,13 +331,78 @@ describe('useChangeReview · 发布并记账（阶段二）', () => {
     await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
     const result = await review.publishPending(publish)
 
-    expect(result.ok).toBe(true)
+    expect(result.ok).toBe(false)
+    expect(result.needsRecord).toBe(true)
     expect(result.count).toBe(0)
     // 本机已发布，不能因为记账失败就回滚（那会让云端与本机不一致）
     expect(tree.members.map(m => m.id)).toEqual([1, 9])
+    expect(review.hasUnpublished.value).toBe(true)
+    expect(review.needsRecord.value).toBe(true)
+    expect(review.canPublishNow.value).toBe(false)
+    expect(review.canRecordNow.value).toBe(true)
     expect(msg.warning).toHaveBeenCalledWith(
-      expect.stringContaining('部分提交记账失败'),
+      expect.stringContaining('确认接受'),
     )
+    // 已发布后不可撤回本机（会与云端分叉）
+    const discard = review.discardPending()
+    expect(discard.ok).toBe(false)
+    expect(discard.reason).toContain('不能撤回')
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+  })
+
+  it('重试确认只调 resolveAll，不再 push', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review } = setup()
+    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
+    api.resolveAllChanges
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({ status: 'accepted' })
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    await review.publishPending(publish)
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(review.needsRecord.value).toBe(true)
+
+    // 云端已推进到本次 push 的版本
+    mockOwnerGroups([OPEN_SUB])
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      updatedAt: NEW_TS,
+      groups: [{ authorId: 'editor-1', authorName: '李明', authorActive: true, submissions: [OPEN_SUB] }],
+    })
+
+    const retry = await review.publishPending(publish)
+    expect(retry.ok).toBe(true)
+    expect(retry.count).toBe(1)
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(api.resolveAllChanges).toHaveBeenCalledTimes(2)
+    expect(api.resolveAllChanges).toHaveBeenLastCalledWith({
+      submissionId: 's1',
+      decision: 'accept',
+      appliedUpdatedAt: NEW_TS,
+    })
+    expect(review.hasUnpublished.value).toBe(false)
+    expect(review.needsRecord.value).toBe(false)
+  })
+
+  it('补确认前云端又被推进 → 不重试，提示重新处理', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review } = setup()
+    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
+    api.resolveAllChanges.mockRejectedValueOnce(new Error('network'))
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    await review.publishPending(publish)
+
+    // 云端已不是那次 push 的版本（例如别的设备推过）
+    const retry = await review.publishPending(publish)
+    expect(retry.ok).toBe(false)
+    expect(retry.reason).toContain('云端已被更新')
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(api.resolveAllChanges).toHaveBeenCalledTimes(1)
+    // 补记账已无意义：清掉待记账标记，包在服务端仍开放，回列表重新处理
+    expect(review.hasUnpublished.value).toBe(false)
+    expect(review.needsRecord.value).toBe(false)
   })
 })
 

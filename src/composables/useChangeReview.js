@@ -16,6 +16,9 @@
  * 回滚：第一次写入本机前拍快照，发布失败（GM409 / 22023 / 用户取消）时整批回滚，
  * 云端零改动、item 保持 pending。
  *
+ * 确认失败（push 已成功）：不回滚本机；保留失败包与 publishedAt，按钮改为「确认接受」
+ * （只调 resolveAll，不再 push）。见 §7 步骤 9 / §10.5。
+ *
  * 未发布清单挂在 changeReviewStore：状态条与审合抽屉各自调用本 composable，
  * 必须共用同一份 pendingResolutions，避免两处提示不一致。
  */
@@ -40,6 +43,12 @@ import { useTreeStore } from '../stores/treeStore'
 
 /** 与 UI / Edge ORDER_LOCKED 同一句 */
 const ORDER_LOCKED_REASON = '需先合并该协作者更早的提交'
+
+/** 与 UI 文案一致：push 成功后仍有条目的接受未落库 */
+const RECORD_RETRY_REASON = '已发布到云端，但部分提交未确认接受，请点击「确认接受」'
+
+/** 补确认前发现云端已被推进：旧 appliedUpdatedAt 注定 NOT_PUBLISHED，只能回列表重处理 */
+const CLOUD_MOVED_REASON = '云端已被更新，本次确认已放弃；请刷新后重新处理该提交'
 
 export function useChangeReview(treeIdRef) {
   const treeStore = useTreeStore()
@@ -139,8 +148,16 @@ export function useChangeReview(treeIdRef) {
 
   const hasUnresolvedOpen = computed(() => unresolvedOpenIds.value.length > 0)
 
-  /** 有待发布写入，且无未处理开放包时才可「立即发布」 */
-  const canPublishNow = computed(() => hasUnpublished.value && !hasUnresolvedOpen.value)
+  /** push 已成功、清单里还有未记账的包 */
+  const needsRecord = computed(() => reviewStore.needsRecordFor(treeId()))
+
+  /** 有待发布写入、尚未 push、且无未处理开放包时才可「立即发布」 */
+  const canPublishNow = computed(() =>
+    hasUnpublished.value && !needsRecord.value && !hasUnresolvedOpen.value,
+  )
+
+  /** 已发布但记账未完成 → 只允许重新记账 */
+  const canRecordNow = computed(() => needsRecord.value)
 
   async function refresh() {
     const id = treeId()
@@ -187,6 +204,10 @@ export function useChangeReview(treeIdRef) {
   async function applySelection({ submissionId, items, selectedIds, validate }) {
     const id = treeId()
     if (!id) return { ok: false, reason: '缺少族谱' }
+
+    if (needsRecord.value) {
+      return { ok: false, reason: '上一轮已发布但确认未完成，请先点「确认接受」' }
+    }
 
     if (pendingResolutions.value.some(e => e.submissionId === submissionId)) {
       return { ok: false, reason: '该提交已写入本机，请先发布或撤回' }
@@ -280,7 +301,48 @@ export function useChangeReview(treeIdRef) {
   }
 
   /**
+   * 对清单内剩余包只调 resolveAll（不再 push）。
+   * 成功的包从清单移除；失败的留下，publishedAt 保留供重试。
+   */
+  async function recordPending(appliedUpdatedAt) {
+    const id = treeId()
+    const entries = [...pendingResolutions.value]
+    const failed = []
+    let recorded = 0
+    let warned = false
+
+    for (const entry of entries) {
+      try {
+        await resolveAllChanges({
+          submissionId: entry.submissionId,
+          decision: 'accept',
+          appliedUpdatedAt,
+        })
+        recorded += entry.itemIds.length
+      } catch (e) {
+        lastError.value = e
+        failed.push(entry)
+        if (!warned) {
+          ElMessage.warning(RECORD_RETRY_REASON)
+          warned = true
+        }
+      }
+    }
+
+    if (failed.length === 0) {
+      reviewStore.clearUnpublished()
+      await refresh()
+      return { ok: true, count: recorded }
+    }
+
+    reviewStore.retainPendingResolutions(id, failed)
+    await refresh()
+    return { ok: false, count: recorded, reason: RECORD_RETRY_REASON, needsRecord: true }
+  }
+
+  /**
    * 阶段二：发布本机正式树，成功后批量记账。
+   * 若上次 push 已成功、仅记账失败，则跳过 push，只重试 resolveAll。
    *
    * `publish` 的签名是 (treeId) —— 本机树已经在 applySelection 里改好，
    * 发布方（useCloudSync.publishTree）直接读 store 推送。
@@ -288,29 +350,43 @@ export function useChangeReview(treeIdRef) {
    * 表现为「发布未完成，本机已回滚」——审合的最后一步永远走不通。
    *
    * @param {(treeId: string, options?: { resolvingSubmissionIds?: string[] }) => Promise<{ updatedAt: string } | null>} publish
-   * @returns {Promise<{ ok: boolean, count?: number, reason?: string }>}
+   * @returns {Promise<{ ok: boolean, count?: number, reason?: string, needsRecord?: boolean }>}
    */
   async function publishPending(publish) {
     if (!pendingResolutions.value.length) return { ok: false, reason: '没有待发布的变更' }
     const id = treeId()
     if (!id) return { ok: false, reason: '缺少族谱' }
 
-    // 发布前刷新队列，避免漏掉审合期间新到的开放包
-    await refresh()
-    if (lastError.value) {
-      return { ok: false, reason: lastError.value?.message ?? '无法确认待审队列，请稍后重试' }
-    }
-    if (hasUnresolvedOpen.value) {
-      return { ok: false, reason: PUBLISH_QUEUE_REASON }
-    }
-
     publishing.value = true
     lastError.value = null
-    const entries = [...pendingResolutions.value]
-    const snapshot = reviewStore.rollbackSnapshot
-    // 本机待发布的这些包，服务端按清单豁免「队列非空」闸门（§1.1 A）
-    const resolvingSubmissionIds = entries.map(e => e.submissionId)
     try {
+      const alreadyAt = reviewStore.publishedAtFor(id)
+      if (alreadyAt) {
+        // 补记账前确认云端仍停在那次 push 的版本：appliedUpdatedAt 是硬校验，
+        // 若别的设备已推进，直接重试只会拿到 NOT_PUBLISHED，且永远不会成功。
+        // 查询失败不阻塞：交给服务端兜底判定。
+        await refresh()
+        if (!lastError.value && updatedAt.value && updatedAt.value !== alreadyAt) {
+          // 放弃待记账标记（包在服务端仍开放），回到列表重新处理
+          reviewStore.clearUnpublished()
+          return { ok: false, reason: CLOUD_MOVED_REASON }
+        }
+        return await recordPending(alreadyAt)
+      }
+
+      // 发布前刷新队列，避免漏掉审合期间新到的开放包
+      await refresh()
+      if (lastError.value) {
+        return { ok: false, reason: lastError.value?.message ?? '无法确认待审队列，请稍后重试' }
+      }
+      if (hasUnresolvedOpen.value) {
+        return { ok: false, reason: PUBLISH_QUEUE_REASON }
+      }
+
+      const entries = [...pendingResolutions.value]
+      const snapshot = reviewStore.rollbackSnapshot
+      // 本机待发布的这些包，服务端按清单豁免「队列非空」闸门（§1.1 A）
+      const resolvingSubmissionIds = entries.map(e => e.submissionId)
       const pushed = await publish(id, { resolvingSubmissionIds })
       if (!pushed?.updatedAt) {
         // 发布被取消（破坏性收缩拦截）或失败：整批回滚，item 保持 pending
@@ -319,40 +395,34 @@ export function useChangeReview(treeIdRef) {
         return { ok: false, reason: '发布未完成，本机已回滚' }
       }
 
-      // 记账：整包 resolveAll，服务端校验 appliedUpdatedAt == trees.updated_at
-      let recorded = 0
-      for (const entry of entries) {
-        try {
-          await resolveAllChanges({
-            submissionId: entry.submissionId,
-            decision: 'accept',
-            appliedUpdatedAt: pushed.updatedAt,
-          })
-          recorded += entry.itemIds.length
-        } catch (e) {
-          lastError.value = e
-          ElMessage.warning('已发布到云端，但部分提交记账失败，请稍后重试')
-        }
-      }
-
-      reviewStore.clearUnpublished()
-      await refresh()
-      return { ok: true, count: recorded }
+      // 云端已一致：清掉回滚快照，记下版本；之后失败只重试记账
+      reviewStore.markPublished(id, pushed.updatedAt)
+      return await recordPending(pushed.updatedAt)
     } catch (e) {
-      if (snapshot) restoreLocal(snapshot)
-      reviewStore.clearUnpublished()
+      // 仅 push 阶段抛错才会走到这里；记账失败由 recordPending 吃掉
+      if (!reviewStore.publishedAtFor(id)) {
+        const snapshot = reviewStore.rollbackSnapshot
+        if (snapshot) restoreLocal(snapshot)
+        reviewStore.clearUnpublished()
+        lastError.value = e
+        return { ok: false, reason: e?.message ?? '发布失败，本机已回滚' }
+      }
       lastError.value = e
-      return { ok: false, reason: e?.message ?? '发布失败，本机已回滚' }
+      return { ok: false, count: 0, reason: RECORD_RETRY_REASON, needsRecord: true }
     } finally {
       publishing.value = false
     }
   }
 
-  /** 放弃本机已写入但未发布的改动（整批回滚） */
+  /** 放弃本机已写入但未发布的改动（整批回滚）；已发布待记账时不可撤 */
   function discardPending() {
+    if (needsRecord.value) {
+      return { ok: false, reason: '已发布到云端，不能撤回；请点「确认接受」' }
+    }
     const snapshot = reviewStore.rollbackSnapshot
     if (snapshot) restoreLocal(snapshot)
     reviewStore.clearUnpublished()
+    return { ok: true }
   }
 
   /** 整包拒绝（同样受同作者时间正序约束） */
@@ -391,7 +461,9 @@ export function useChangeReview(treeIdRef) {
     hasUnpublished,
     hasPending,
     hasUnresolvedOpen,
+    needsRecord,
     canPublishNow,
+    canRecordNow,
     refresh,
     isAligned,
     applySelection,
@@ -401,6 +473,6 @@ export function useChangeReview(treeIdRef) {
   }
 }
 
-export { PUBLISH_QUEUE_REASON }
+export { PUBLISH_QUEUE_REASON, RECORD_RETRY_REASON, CLOUD_MOVED_REASON }
 
 export { ChangeSubmitError }

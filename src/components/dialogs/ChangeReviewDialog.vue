@@ -17,20 +17,36 @@
           提交后由拥有者合并，通过后才会进入正式版
         </p>
         <div v-if="hasUnpublished" class="crd-publish-bar">
-          <span class="crd-publish-hint">
-            已写入本机 {{ unpublishedCount }} 条，尚未发布到云端
-            <template v-if="!canPublishNow"> · 请先处理完所有提交</template>
-          </span>
-          <el-button size="small" :disabled="busy" @click="discard">撤回写入</el-button>
-          <el-button
-            type="primary"
-            size="small"
-            :loading="busy"
-            :disabled="!canPublishNow"
-            @click="publishNow"
-          >
-            立即发布
-          </el-button>
+          <template v-if="needsRecord">
+            <span class="crd-publish-hint">
+              已发布到云端，{{ unpublishedCount }} 条待确认接受
+            </span>
+            <el-button
+              type="primary"
+              size="small"
+              :loading="busy"
+              :disabled="!canRecordNow"
+              @click="publishNow"
+            >
+              确认接受
+            </el-button>
+          </template>
+          <template v-else>
+            <span class="crd-publish-hint">
+              已写入本机 {{ unpublishedCount }} 条，尚未发布到云端
+              <template v-if="!canPublishNow"> · 请先处理完所有提交</template>
+            </span>
+            <el-button size="small" :disabled="busy" @click="discard">撤回写入</el-button>
+            <el-button
+              type="primary"
+              size="small"
+              :loading="busy"
+              :disabled="!canPublishNow"
+              @click="publishNow"
+            >
+              立即发布
+            </el-button>
+          </template>
         </div>
       </div>
 
@@ -225,7 +241,9 @@ const expanded = reactive({})
 
 const hasUnpublished = computed(() => review.hasUnpublished.value)
 const unpublishedCount = computed(() => review.unpublishedCount.value)
+const needsRecord = computed(() => review.needsRecord.value)
 const canPublishNow = computed(() => review.canPublishNow.value)
+const canRecordNow = computed(() => review.canRecordNow.value)
 
 const confirmVisible = ref(false)
 const confirmCount = ref(0)
@@ -400,7 +418,7 @@ async function confirmAccept() {
   }
 }
 
-/** 阶段二：发布本机正式树，成功后记账 */
+/** 阶段二：发布本机正式树并确认接受；若已发布则只补确认 */
 async function publishNow() {
   busy.value = true
   try {
@@ -417,9 +435,13 @@ async function publishNow() {
   }
 }
 
-/** 撤回本机已写入但未发布的改动 */
+/** 撤回本机已写入但未发布的改动（已发布待记账时不可撤） */
 async function discard() {
-  review.discardPending()
+  const result = review.discardPending()
+  if (result?.ok === false) {
+    ElMessage.warning(result.reason ?? '不能撤回')
+    return
+  }
   emit('reviewed')
   await refresh()
   ElMessage.info('已撤回本机写入')

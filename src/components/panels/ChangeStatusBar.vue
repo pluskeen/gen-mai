@@ -92,6 +92,7 @@ const {
   pendingTotal,
   hasUnpublished: reviewHasUnpublished,
   hasUnresolvedOpen,
+  needsRecord: reviewNeedsRecord,
   lastError: reviewError,
   refresh: refreshReview,
 } = reviewState
@@ -155,6 +156,7 @@ const liveTone = computed(() => {
 const liveLabel = computed(() => {
   if (refreshFailed.value) return '状态查询失败，点击重试'
   if (reviewHasUnpublished.value) {
+    if (reviewNeedsRecord.value) return '已发布到云端，待确认接受'
     return hasUnresolvedOpen.value
       ? '已写入本机，请先处理完所有提交'
       : '已写入本机，尚未发布到云端'

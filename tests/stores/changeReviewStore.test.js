@@ -91,4 +91,23 @@ describe('changeReviewStore · 未发布清单', () => {
     expect(store.pendingResolutions).toEqual([{ submissionId: 's3', itemIds: ['i3'] }])
     expect(store.rollbackSnapshot).toEqual(snap2)
   })
+
+  it('markPublished 后进入待记账；retain 只留失败包', () => {
+    const store = useChangeReviewStore()
+    store.appendPendingResolution('t1', { submissionId: 's1', itemIds: ['i1'] }, { members: [] })
+    store.appendPendingResolution('t1', { submissionId: 's2', itemIds: ['i2'] })
+    store.markPublished('t1', '2026-12-15T07:00:00Z')
+
+    expect(store.publishedAtFor('t1')).toBe('2026-12-15T07:00:00Z')
+    expect(store.needsRecordFor('t1')).toBe(true)
+    expect(store.rollbackSnapshot).toBe(null)
+
+    store.retainPendingResolutions('t1', [{ submissionId: 's2', itemIds: ['i2'] }])
+    expect(store.pendingResolutions).toEqual([{ submissionId: 's2', itemIds: ['i2'] }])
+    expect(store.needsRecordFor('t1')).toBe(true)
+
+    store.retainPendingResolutions('t1', [])
+    expect(store.hasUnpublishedFor('t1')).toBe(false)
+    expect(store.publishedAtFor('t1')).toBe(null)
+  })
 })

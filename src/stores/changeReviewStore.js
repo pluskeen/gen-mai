@@ -16,6 +16,8 @@ import { computed, ref } from 'vue'
  * 接受只写本机、尚未 push 的包清单必须全应用一份真相：
  * 状态条与审合抽屉各自 `useChangeReview()`，若各持一份会不同步。
  * pendingResolutions / rollbackSnapshot 挂在本 store，按 unpublishedTreeId 归属。
+ * push 成功但 resolveAll 未全部完成时，publishedAt 记下那次云端版本号，
+ * 清单里剩下的包只需再调记账，不能撤回本机（云端已一致）。
  *
  * ── 闸门语义 ────────────────────────────────────────────────
  * 这里只记录「前端已经确认过」的结论，用于两件事：
@@ -44,6 +46,11 @@ export const useChangeReviewStore = defineStore('change-review', () => {
   const pendingResolutions = ref([])
   /** 第一次写入本机前的快照；发布失败 / 撤回时整批回滚 */
   const rollbackSnapshot = ref(null)
+  /**
+   * push 已成功、尚有包未记账时的云端 updated_at。
+   * 有值则只能「确认接受」，不可撤回本机、不可再追加未发布写入。
+   */
+  const publishedAt = ref(null)
 
   const unpublishedCount = computed(() =>
     pendingResolutions.value.reduce((sum, entry) => sum + (entry.itemIds?.length ?? 0), 0),
@@ -65,10 +72,21 @@ export const useChangeReviewStore = defineStore('change-review', () => {
     return unpublishedCount.value
   }
 
+  function publishedAtFor(id) {
+    if (!id || unpublishedTreeId.value !== id) return null
+    return publishedAt.value
+  }
+
+  /** 本树是否处于「已发布、待记账」 */
+  function needsRecordFor(id) {
+    return Boolean(publishedAtFor(id) && hasUnpublishedFor(id))
+  }
+
   function clearUnpublished() {
     unpublishedTreeId.value = null
     pendingResolutions.value = []
     rollbackSnapshot.value = null
+    publishedAt.value = null
   }
 
   /**
@@ -86,6 +104,26 @@ export const useChangeReviewStore = defineStore('change-review', () => {
       rollbackSnapshot.value = snapshot
     }
     pendingResolutions.value = [...pendingResolutions.value, entry]
+  }
+
+  /**
+   * push 成功：丢掉回滚快照（云端已一致，不能再撤），记下版本供只记账重试。
+   * @param {string} id
+   * @param {string} at
+   */
+  function markPublished(id, at) {
+    if (!id || !at || unpublishedTreeId.value !== id) return
+    publishedAt.value = at
+    rollbackSnapshot.value = null
+  }
+
+  /** 记账部分成功后，只保留仍失败的包 */
+  function retainPendingResolutions(id, entries) {
+    if (!id || unpublishedTreeId.value !== id) return
+    pendingResolutions.value = Array.isArray(entries) ? [...entries] : []
+    if (pendingResolutions.value.length === 0) {
+      clearUnpublished()
+    }
   }
 
   /** 最近一次确认过的树与结论 */
@@ -186,13 +224,18 @@ export const useChangeReviewStore = defineStore('change-review', () => {
     unpublishedTreeId,
     pendingResolutions,
     rollbackSnapshot,
+    publishedAt,
     unpublishedCount,
     hasUnpublished,
     pendingResolutionsFor,
     hasUnpublishedFor,
     unpublishedCountFor,
+    publishedAtFor,
+    needsRecordFor,
     clearUnpublished,
     appendPendingResolution,
+    markPublished,
+    retainPendingResolutions,
     gateTreeId,
     gateState,
     gateVerifiedAt,
