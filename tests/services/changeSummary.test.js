@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildMemberMap,
+  canExpandItem,
   countsText,
   describeItem,
   isDeleteItem,
+  itemDetailRows,
   itemTone,
   summarizeCounts,
   summarizeItems,
@@ -49,6 +51,16 @@ describe('describeItem · 成员', () => {
         memberMap,
       ),
     ).toBe('修改成员【张三】：姓名、备注')
+  })
+
+  it('targetMemberId 为字符串时仍能解析名字（避免显示 #id）', () => {
+    const map = buildMemberMap([{ id: 1797474446302534, name: '龙露琳' }])
+    expect(
+      describeItem(
+        { kind: 'member_update', targetMemberId: '1797474446302534', after: { avatar: 'x' } },
+        map,
+      ),
+    ).toBe('修改成员【龙露琳】：头像')
   })
 
   it('删除成员用 before 里的名字（成员已不存在）', () => {
@@ -133,6 +145,61 @@ describe('summarizeCounts / countsText', () => {
 
   it('全零给空串', () => {
     expect(countsText({ add: 0, update: 0, delete: 0, relation: 0 })).toBe('')
+  })
+})
+
+describe('canExpandItem / itemDetailRows', () => {
+  it('仅新增/修改成员可展开', () => {
+    expect(canExpandItem({ kind: 'member_add' })).toBe(true)
+    expect(canExpandItem({ kind: 'member_update' })).toBe(true)
+    expect(canExpandItem({ kind: 'member_delete' })).toBe(false)
+    expect(canExpandItem({ kind: 'relation_add' })).toBe(false)
+    expect(canExpandItem({ kind: 'relation_delete' })).toBe(false)
+    expect(canExpandItem({ kind: 'relation_update' })).toBe(false)
+  })
+
+  it('修改成员只列出有变化的字段，头像不甩原始串', () => {
+    const rows = itemDetailRows({
+      kind: 'member_update',
+      before: { avatar: '', birthDateLunar: '一九九〇年正月初一', notes: '旧' },
+      after:  { avatar: 'data:image/png;base64,xxx', birthDateLunar: '一九九〇年正月初二', notes: '旧' },
+    })
+    expect(rows.map(r => r.field).sort()).toEqual(['avatar', 'birthDateLunar'])
+    expect(rows.find(r => r.field === 'avatar')).toMatchObject({
+      before: '（空）',
+      after: '已设置',
+    })
+  })
+
+  it('新增成员跳过仍为空的字段', () => {
+    const rows = itemDetailRows({
+      kind: 'member_add',
+      before: {},
+      after: { name: '赵云', gender: 'male', notes: '', phones: [], attrs: {} },
+    })
+    expect(rows.map(r => r.field).sort()).toEqual(['gender', 'name'])
+    expect(rows.find(r => r.field === 'gender').after).toBe('男')
+  })
+
+  it('明细顺序让公历/农历生日相邻', () => {
+    const rows = itemDetailRows({
+      kind: 'member_add',
+      before: {},
+      after: {
+        name: '甲',
+        birthDateLunar: '正月初一',
+        gender: 'male',
+        birthDate: '1990-01-01',
+      },
+    })
+    expect(rows.map(r => r.field)).toEqual(['name', 'gender', 'birthDate', 'birthDateLunar'])
+  })
+
+  it('不可展开的 kind 返回空明细', () => {
+    expect(itemDetailRows({
+      kind: 'relation_add',
+      after: { memberId: 1, relatedId: 2, relationType: 'child' },
+    })).toEqual([])
   })
 })
 

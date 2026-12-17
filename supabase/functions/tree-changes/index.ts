@@ -173,20 +173,20 @@ async function loadItems(admin: any, submissionIds: string[]) {
   return data ?? [];
 }
 
+/** 审合列表作者标识：完整邮箱（无邮箱时退回昵称） */
 async function resolveUserDisplayName(admin: any, userId: string): Promise<string | null> {
   try {
     const { data, error } = await admin.auth.admin.getUserById(userId);
     if (error) return null;
     const user = data?.user;
     if (!user) return null;
+    const email = typeof user.email === "string" ? user.email.trim() : "";
+    if (email) return email;
     const nickname =
       typeof user.user_metadata?.nickname === "string"
         ? user.user_metadata.nickname.trim()
         : "";
-    if (nickname) return nickname;
-    const email = typeof user.email === "string" ? user.email : "";
-    if (email.includes("@")) return email.split("@")[0];
-    return email || null;
+    return nickname || null;
   } catch {
     return null;
   }

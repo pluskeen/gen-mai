@@ -7,6 +7,24 @@
     @update:model-value="(v) => emit('update:modelValue', v)"
   >
     <div class="crd-body">
+      <!-- 说明放顶部；未发布时在此发布，不再用 drawer footer -->
+      <div v-if="!loading" class="crd-top">
+        <template v-if="canReview">
+          <p class="crd-rule-hint">接受会先写入本机</p>
+          <p class="crd-rule-hint">同作者按时间依次合并；不同协作者可分别处理</p>
+        </template>
+        <p v-else class="crd-rule-hint">
+          提交后由拥有者合并，通过后才会进入正式版
+        </p>
+        <div v-if="hasUnpublished" class="crd-publish-bar">
+          <span class="crd-publish-hint">已写入本机 {{ unpublishedCount }} 条，尚未发布到云端</span>
+          <el-button size="small" :disabled="busy" @click="discard">撤回写入</el-button>
+          <el-button type="primary" size="small" :loading="busy" @click="publishNow">
+            立即发布
+          </el-button>
+        </div>
+      </div>
+
       <div v-if="loading" class="crd-muted">加载中…</div>
 
       <div v-else-if="!groups.length" class="crd-empty">
@@ -19,7 +37,7 @@
           <div v-if="canReview" class="crd-group-head">
             <span class="crd-author">{{ group.authorName }}</span>
             <span v-if="group.authorActive === false" class="crd-author-gone">已离开</span>
-            <span class="crd-group-meta">{{ group.submissions.length }} 次提交 · 同作者按时间依次合并（不同协作者可分别处理）</span>
+            <span class="crd-group-meta">{{ group.submissions.length }} 次提交</span>
           </div>
 
           <article
@@ -48,16 +66,25 @@
                 :class="[`crd-item--${itemTone(item.kind)}`, { 'is-settled': !isOpen(item) }]"
               >
                 <div class="crd-item-main">
-                  <button class="crd-item-text" type="button" @click="toggleExpand(item.id)">
+                  <button
+                    v-if="canExpand(item)"
+                    class="crd-item-text"
+                    type="button"
+                    @click="toggleExpand(item.id)"
+                  >
                     {{ describe(item) }}
                   </button>
-                  <div v-if="expanded[item.id]" class="crd-item-detail">
-                    <div v-for="row in detailRows(item)" :key="row.field" class="crd-detail-row">
-                      <span class="crd-detail-k">{{ row.label }}</span>
-                      <span class="crd-detail-before">{{ row.before }}</span>
-                      <span class="crd-arrow">→</span>
-                      <span class="crd-detail-after">{{ row.after }}</span>
-                    </div>
+                  <span v-else class="crd-item-text is-static">{{ describe(item) }}</span>
+                  <div v-if="canExpand(item) && expanded[item.id]" class="crd-item-detail">
+                    <template v-for="rows in [detailRows(item)]" :key="item.id">
+                      <div v-for="row in rows" :key="row.field" class="crd-detail-row">
+                        <span class="crd-detail-k">{{ row.label }}</span>
+                        <span class="crd-detail-before">{{ row.before }}</span>
+                        <span class="crd-arrow">→</span>
+                        <span class="crd-detail-after">{{ row.after }}</span>
+                      </div>
+                      <p v-if="!rows.length" class="crd-detail-empty">无字段明细</p>
+                    </template>
                   </div>
                   <p v-if="item.status === 'conflict'" class="crd-conflict">正式版已改动</p>
                   <p v-else-if="item.status === 'rejected' && item.resolveNote" class="crd-note">
@@ -90,14 +117,14 @@
                   :loading="busy"
                   @click="handleAcceptAll(sub)"
                 >
-                  接受整包
+                  接受
                 </el-button>
                 <el-button
                   size="small"
                   :disabled="busy"
                   @click="handleRejectAll(sub)"
                 >
-                  拒绝整包
+                  拒绝
                 </el-button>
               </template>
             </footer>
@@ -106,31 +133,10 @@
       </template>
     </div>
 
-    <!-- 常驻发布条：接受只改本机，必须再发布才生效 -->
-    <template #footer>
-      <div class="crd-footer">
-        <template v-if="hasUnpublished">
-          <span class="crd-footer-hint">已写入本机 {{ unpublishedCount }} 条，尚未发布到云端</span>
-          <el-button size="small" :disabled="busy" @click="discard">撤回写入</el-button>
-          <el-button type="primary" size="small" :loading="busy" @click="publishNow">
-            立即发布
-          </el-button>
-        </template>
-        <template v-else-if="canReview">
-          <span class="crd-footer-hint">整包接受会先写入本机，确认无误后再发布</span>
-          <el-button size="small" @click="emit('update:modelValue', false)">关闭</el-button>
-        </template>
-        <template v-else>
-          <span class="crd-footer-hint">提交后由维护人合并，通过后才会进入正式版</span>
-          <el-button size="small" @click="emit('update:modelValue', false)">关闭</el-button>
-        </template>
-      </div>
-    </template>
-
     <!-- 拒绝确认：整包；理由可选，对方可见 -->
     <el-dialog
       v-model="rejectVisible"
-      title="拒绝整包"
+      title="拒绝"
       width="420px"
       align-center
       append-to-body
@@ -145,7 +151,7 @@
       />
       <template #footer>
         <el-button @click="rejectVisible = false">取消</el-button>
-        <el-button type="danger" :loading="busy" @click="confirmReject">拒绝整包</el-button>
+        <el-button type="danger" :loading="busy" @click="confirmReject">拒绝</el-button>
       </template>
     </el-dialog>
 
@@ -178,7 +184,14 @@ import {
   isOpenItem,
   isOpenSubmission,
 } from '../../services/changeReviewOrder'
-import { buildMemberMap, describeItem, itemTone, summarizeCounts } from '../../services/changeSummary'
+import {
+  buildMemberMap,
+  canExpandItem,
+  describeItem,
+  itemDetailRows,
+  itemTone,
+  summarizeCounts,
+} from '../../services/changeSummary'
 import { useTreeStore } from '../../stores/treeStore'
 
 const props = defineProps({
@@ -214,15 +227,28 @@ const rejectCount = ref(0)
 const rejectNote = ref('')
 let pendingReject = null
 
-const memberMap = computed(() => buildMemberMap(
-  treeStore.members,
-  groups.value.flatMap(g => g.submissions.flatMap(s => s.items))
-    .map(it => ({ id: it.targetMemberId, name: it.before?.name || it.after?.name }))
-    .filter(m => m.id !== undefined && m.id !== null),
-))
+const memberMap = computed(() => {
+  const items = groups.value.flatMap(g => g.submissions.flatMap(s => s.items))
+  const hints = []
+  for (const it of items) {
+    if (it.targetMemberId != null) {
+      hints.push({ id: it.targetMemberId, name: it.before?.name || it.after?.name })
+    }
+    for (const side of [it.before, it.after]) {
+      if (!side || typeof side !== 'object') continue
+      if (side.memberId != null) hints.push({ id: side.memberId })
+      if (side.relatedId != null) hints.push({ id: side.relatedId })
+    }
+  }
+  return buildMemberMap(treeStore.members, hints)
+})
 
 function describe(item) {
   return describeItem(item, memberMap.value)
+}
+
+function canExpand(item) {
+  return canExpandItem(item)
 }
 
 function isOpen(item) {
@@ -285,37 +311,8 @@ function countsLine(sub) {
   return parts.join(' · ') || '无条目'
 }
 
-const FIELD_LABELS = {
-  name: '姓名', gender: '性别', birthDate: '出生日期', deathDate: '去世日期',
-  birthDateLunar: '农历出生', deathDateLunar: '农历去世', isDeceased: '是否去世',
-  avatar: '头像', phones: '手机号', notes: '备注', isSpouseMember: '配偶标记',
-  attrs: '附加信息', relationType: '关系类型', memberId: '成员', relatedId: '关联成员',
-  code: '称谓', value: '别名',
-}
-
-function renderValue(value) {
-  if (value === null || value === undefined || value === '') return '（空）'
-  if (Array.isArray(value)) return value.length ? value.join('、') : '（空）'
-  if (typeof value === 'object') return JSON.stringify(value)
-  if (typeof value === 'boolean') return value ? '是' : '否'
-  return String(value)
-}
-
 function detailRows(item) {
-  const before = item.before ?? {}
-  const after = item.after ?? {}
-  const fields = new Set([...Object.keys(before), ...Object.keys(after)])
-  const rows = []
-  for (const field of fields) {
-    if (field === 'id') continue
-    rows.push({
-      field,
-      label: FIELD_LABELS[field] ?? field,
-      before: renderValue(before[field]),
-      after: renderValue(after[field]),
-    })
-  }
-  return rows
+  return itemDetailRows(item, memberMap.value)
 }
 
 function findGroup(sub) {
@@ -477,6 +474,34 @@ function formatTime(ts) {
   font-size: 13px;
 }
 
+.crd-top {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.crd-rule-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gm-text-muted);
+}
+.crd-publish-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(192, 117, 46, 0.08);
+  border: 1px solid rgba(192, 117, 46, 0.22);
+}
+.crd-publish-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gm-text-primary);
+  margin-right: auto;
+}
+
 .crd-group {
   display: flex;
   flex-direction: column;
@@ -487,6 +512,7 @@ function formatTime(ts) {
   display: flex;
   align-items: baseline;
   gap: 8px;
+  flex-wrap: wrap;
   padding-bottom: 4px;
   border-bottom: 1px solid rgba(200, 196, 188, 0.5);
 }
@@ -494,10 +520,12 @@ function formatTime(ts) {
   font-size: 13px;
   font-weight: 600;
   color: var(--gm-ink, #3a3832);
+  word-break: break-all;
 }
 .crd-group-meta {
   font-size: 11px;
   color: var(--gm-text-muted);
+  flex-shrink: 0;
 }
 
 /* 已离开的编辑者：中性灰调，避免被误读成「冲突/危险」 */
@@ -604,7 +632,16 @@ function formatTime(ts) {
   word-break: break-word;
   font-family: inherit;
 }
+.crd-item-text.is-static {
+  cursor: default;
+  display: block;
+}
 .crd-item--danger .crd-item-text { color: #a63d32; }
+.crd-detail-empty {
+  margin: 0;
+  font-size: 11px;
+  color: var(--gm-text-muted);
+}
 
 .crd-item-detail {
   display: flex;
@@ -616,14 +653,21 @@ function formatTime(ts) {
 }
 .crd-detail-row {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: baseline;
+  gap: 8px;
   font-size: 11px;
+  line-height: 1.45;
 }
-.crd-detail-k { color: var(--gm-text-muted); min-width: 56px; flex-shrink: 0; }
+/* 固定标签宽：最长「农历出生日期」六字不换行，后面的值左缘对齐 */
+.crd-detail-k {
+  width: 6em;
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--gm-text-muted);
+}
 .crd-detail-before { color: #8a8479; text-decoration: line-through; }
-.crd-arrow { color: #c4b9a8; }
-.crd-detail-after { color: var(--gm-text-primary); }
+.crd-arrow { color: #c4b9a8; flex-shrink: 0; }
+.crd-detail-after { color: var(--gm-text-primary); min-width: 0; word-break: break-word; }
 
 .crd-conflict {
   margin: 0;
@@ -684,24 +728,4 @@ function formatTime(ts) {
   line-height: 1.5;
 }
 
-/* 常驻发布条：提示文字在左、按钮在右，中间留白。
-   此前这两个类没有任何样式，提示与按钮直接挨在一起。 */
-.crd-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.crd-footer-hint {
-  /* 说明性文字，比正文小一档；13px 与 .crd-author 同级，保证可读性 */
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--gm-text-muted);
-  /* 撑开剩余空间，把按钮推到右端，文字不再紧贴按钮 */
-  margin-right: auto;
-  /* el-drawer__footer 自带 text-align:right，这里覆盖掉：
-     文字换行时要从左起排，不能右对齐 */
-  text-align: left;
-}
 </style>

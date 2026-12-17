@@ -31,13 +31,13 @@
         <span class="arrow" :class="{ open: panelOpen }">▾</span>
       </button>
 
-      <!-- 协作中：族谱名旁药丸；拥有者显示已加入人数 -->
+      <!-- 协作中：族谱名旁药丸；拥有者显示人数，协作者点开查看拥有者与族谱信息 -->
       <button
         v-if="showCollabPill"
         type="button"
         class="collab-pill"
         :disabled="!authStore.isLoggedIn"
-        :title="authStore.isLoggedIn ? '协作与分享' : '登录后可协作与分享'"
+        :title="collabPillTitle"
         @click="openShareCollabForActive"
       >
         <el-icon class="collab-pill-icon"><Connection /></el-icon>
@@ -114,21 +114,16 @@
               >
                 {{ tree.name }}
               </span>
-              <span
+              <button
                 v-if="tree.myRole === 'editor'"
+                type="button"
                 class="role-badge editor"
-                title="协作中，可编辑"
+                title="查看拥有者与族谱信息"
+                @click.stop="openShareCollabDialog(tree.id, tree.name)"
               >
                 协作
-              </span>
+              </button>
               <div class="item-actions">
-                <button
-                  class="act-btn"
-                  title="我的提交"
-                  @click.stop="openSubmitHistory(tree.id)"
-                >
-                  <el-icon><Tickets /></el-icon>
-                </button>
                 <button
                   class="act-btn"
                   title="导出（数据备份 / 海报）"
@@ -201,7 +196,6 @@ import {
   Download,
   EditPen,
   Right,
-  Tickets,
 } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
@@ -225,7 +219,6 @@ import {
 } from "../../services/syncService";
 import { MarriagePolicy, normalizeMarriagePolicy } from "../../config/relationTypes";
 import { useAuthStore } from "../../stores/authStore";
-import { useChangeReviewStore } from "../../stores/changeReviewStore";
 import { useTreeListStore } from "../../stores/treeListStore";
 import { useTreeStore } from "../../stores/treeStore";
 
@@ -251,6 +244,10 @@ const collabCount = ref(0);
 const showCollabCount = computed(
   () => showCollabPill.value && !isActiveEditor.value,
 );
+const collabPillTitle = computed(() => {
+  if (!authStore.isLoggedIn) return "登录后可协作与分享";
+  return isActiveEditor.value ? "查看拥有者与族谱信息" : "协作与分享";
+});
 
 let collabRefreshSeq = 0;
 
@@ -435,7 +432,7 @@ async function handleLeave(tree) {
     if (!ownerName && authStore.isLoggedIn) {
       try {
         const data = await getTreeOwner(id);
-        ownerName = data?.ownerName || "";
+        ownerName = data?.ownerEmail || data?.ownerName || "";
         if (ownerName) treeListStore.setOwnerName(id, ownerName);
       } catch {
         // 忽略：文案回退为「对方」
@@ -515,17 +512,6 @@ function openShareCollabForActive() {
 watch(shareCollabVisible, (visible, wasVisible) => {
   if (wasVisible && !visible) refreshActiveCollab();
 });
-
-/** 协作者看自己的提交（owner 也走同一入口，面板按角色切换文案） */
-const reviewStore = useChangeReviewStore();
-
-function openSubmitHistory(treeId) {
-  // 发布走 treeStore（只装当前激活树），非激活树必须先切过去，
-  // 否则审合写入的是 A 树、发布时推的是 B 树。
-  if (treeId !== treeListStore.activeTreeId) treeListStore.switchTree(treeId);
-  reviewStore.open(treeId);
-  panelOpen.value = false;
-}
 
 // ── 导出（数据备份 / 海报）────────────────────────────────
 const exportDialogVisible = ref(false);
@@ -767,11 +753,17 @@ async function handleImport(e) {
   padding: 1px 5px;
   border-radius: 8px;
   line-height: 1.4;
+  font-family: inherit;
+  cursor: pointer;
 }
 .role-badge.editor {
   background: rgba(74, 124, 87, 0.12);
   color: #4a7c57;
   border: 1px solid rgba(74, 124, 87, 0.25);
+  transition: background 0.12s;
+}
+.role-badge.editor:hover {
+  background: rgba(74, 124, 87, 0.2);
 }
 
 .item-actions {

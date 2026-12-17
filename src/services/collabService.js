@@ -73,7 +73,11 @@ export function leaveCollaborator(treeId) {
   return invokeInvite({ action: 'leave', treeId })
 }
 
-/** 查族谱创建者展示名（离开确认文案） @param {string} treeId @returns {Promise<{ ownerName: string, treeName: string }>} */
+/**
+ * 查族谱拥有者（完整邮箱）。
+ * @param {string} treeId
+ * @returns {Promise<{ ownerName: string, ownerEmail: string|null, treeName: string }>}
+ */
 export function getTreeOwner(treeId) {
   return invokeInvite({ action: 'getTreeOwner', treeId })
 }

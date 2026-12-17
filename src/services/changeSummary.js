@@ -45,6 +45,13 @@ export function isDeleteItem(item) {
   return item?.kind === 'member_delete' || item?.kind === 'relation_delete'
 }
 
+/** 成员 id 统一成可比较的 key（避免 number / string 对不上 → 摘要显示 #id） */
+export function memberKey(id) {
+  if (id === undefined || id === null || id === '') return null
+  const n = Number(id)
+  return Number.isFinite(n) ? n : id
+}
+
 /**
  * 合并多份成员列表为 id -> 成员 的查找表。
  * 变更包里的 after.name / before.name 也一并登记，
@@ -54,16 +61,21 @@ export function buildMemberMap(...lists) {
   const map = new Map()
   for (const list of lists) {
     for (const m of list ?? []) {
-      if (m?.id === undefined || m?.id === null) continue
-      map.set(m.id, m)
+      const key = memberKey(m?.id)
+      if (key === null) continue
+      const prev = map.get(key)
+      // 后写入的若缺 name，保留已有名字
+      const name = m.name || prev?.name
+      map.set(key, name ? { ...prev, ...m, id: key, name } : { ...prev, ...m, id: key })
     }
   }
   return map
 }
 
 function nameOf(memberMap, id) {
-  if (id === undefined || id === null) return '（未知成员）'
-  return memberMap.get(id)?.name || `#${id}`
+  const key = memberKey(id)
+  if (key === null) return '（未知成员）'
+  return memberMap.get(key)?.name || `#${id}`
 }
 
 /** 取出条目里代表「这条关系」的对象（新增/修改用 after，删除用 before） */
@@ -165,6 +177,121 @@ export function countsText(counts) {
   if (counts.delete) parts.push(`删除 ${counts.delete} 人`)
   if (counts.relation) parts.push(`关系 ${counts.relation} 条`)
   return parts.join(' · ')
+}
+
+/**
+ * 是否允许展开字段明细。
+ * 仅新增/修改成员需要看字段；关系与删除的一句摘要已够用。
+ */
+export function canExpandItem(item) {
+  const kind = item?.kind
+  return kind === 'member_add' || kind === 'member_update'
+}
+
+const DETAIL_FIELD_LABELS = {
+  ...MEMBER_FIELD_LABELS,
+  ...RELATION_FIELD_LABELS,
+  code:  '称谓',
+  value: '别名',
+}
+
+/** 明细展示顺序：公历/农历生日、去世日期各自挨着 */
+const DETAIL_FIELD_ORDER = [
+  'name',
+  'gender',
+  'birthDate',
+  'birthDateLunar',
+  'deathDate',
+  'deathDateLunar',
+  'isDeceased',
+  'avatar',
+  'phones',
+  'notes',
+  'isSpouseMember',
+  'attrs',
+  'relationType',
+  'memberId',
+  'relatedId',
+  'code',
+  'value',
+]
+
+function sortDetailFields(fields) {
+  const rank = new Map(DETAIL_FIELD_ORDER.map((f, i) => [f, i]))
+  return [...fields].sort((a, b) => {
+    const ra = rank.has(a) ? rank.get(a) : 1000
+    const rb = rank.has(b) ? rank.get(b) : 1000
+    if (ra !== rb) return ra - rb
+    return String(a).localeCompare(String(b))
+  })
+}
+
+function valuesEqual(a, b) {
+  return stableDetailKey(a) === stableDetailKey(b)
+}
+
+function stableDetailKey(value) {
+  if (value === null || value === undefined) return 'null'
+  if (Array.isArray(value)) return `[${value.map(stableDetailKey).join(',')}]`
+  if (typeof value === 'object') {
+    const keys = Object.keys(value).sort()
+    return `{${keys.map(k => `${JSON.stringify(k)}:${stableDetailKey(value[k])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+function isBlankDetailValue(value) {
+  if (value === null || value === undefined || value === '') return true
+  if (Array.isArray(value)) return value.length === 0
+  if (typeof value === 'object') return Object.keys(value).length === 0
+  return false
+}
+
+/** 面向审合面板的字段值展示（避免把 base64 / 原始 id 甩给用户） */
+export function renderDetailValue(field, value, memberMap = new Map()) {
+  if (field === 'avatar') return isBlankDetailValue(value) ? '（空）' : '已设置'
+  if (field === 'gender') {
+    if (value === 'male') return '男'
+    if (value === 'female') return '女'
+    return isBlankDetailValue(value) ? '（空）' : String(value)
+  }
+  if (field === 'memberId' || field === 'relatedId') {
+    return nameOf(memberMap, value)
+  }
+  if (value === null || value === undefined || value === '') return '（空）'
+  if (Array.isArray(value)) return value.length ? value.join('、') : '（空）'
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+/**
+ * 字段级明细行：只列真正有变化的字段。
+ * 新增成员：跳过仍为空的字段；修改成员：before/after 本身已是差集，再滤掉相等项。
+ * @returns {{ field: string, label: string, before: string, after: string }[]}
+ */
+export function itemDetailRows(item, memberMap = new Map()) {
+  if (!canExpandItem(item)) return []
+  const before = item.before ?? {}
+  const after = item.after ?? {}
+  const fields = sortDetailFields(
+    [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(f => f !== 'id'),
+  )
+  const rows = []
+  for (const field of fields) {
+    const b = before[field]
+    const a = after[field]
+    if (valuesEqual(b, a)) continue
+    // 新增：两边都空的字段不必展示
+    if (item.kind === 'member_add' && isBlankDetailValue(a) && isBlankDetailValue(b)) continue
+    rows.push({
+      field,
+      label: DETAIL_FIELD_LABELS[field] ?? field,
+      before: renderDetailValue(field, b, memberMap),
+      after:  renderDetailValue(field, a, memberMap),
+    })
+  }
+  return rows
 }
 
 /**

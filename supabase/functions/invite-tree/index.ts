@@ -149,8 +149,9 @@ async function handlePreview(admin: any, body: any) {
     .eq("id", invite.tree_id)
     .maybeSingle();
 
+  // 邀请页展示完整邮箱，便于辨认邀请人账号
   const inviterName = invite.created_by
-    ? await resolveUserDisplayName(admin, invite.created_by)
+    ? await resolveUserEmail(admin, invite.created_by)
     : null;
 
   return jsonResponse({
@@ -314,9 +315,11 @@ async function handleGetTreeOwner(admin: any, user: any, body: any) {
     }
   }
 
-  const ownerName = await resolveUserDisplayName(admin, tree.user_id);
+  // 协作信息 / 离开确认：展示完整邮箱
+  const ownerEmail = await resolveUserEmail(admin, tree.user_id);
   return jsonResponse({
-    ownerName: ownerName ?? "族谱所有者",
+    ownerName: ownerEmail ?? "族谱所有者",
+    ownerEmail: ownerEmail ?? null,
     treeName: tree.name ?? "未知族谱",
   });
 }

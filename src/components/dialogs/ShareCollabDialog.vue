@@ -7,13 +7,37 @@
     align-center
     class="share-collab-dialog"
   >
-    <el-tabs v-model="activeTab" class="sc-tabs">
+    <el-tabs v-if="!isEditor" v-model="activeTab" class="sc-tabs">
       <el-tab-pane label="邀请协作" name="collab" />
       <el-tab-pane label="分享家谱" name="share" />
     </el-tabs>
 
-    <!-- 邀请协作 -->
-    <div v-show="activeTab === 'collab'" class="sc-pane">
+    <!-- 邀请协作 / 协作者只读信息 -->
+    <div v-show="isEditor || activeTab === 'collab'" class="sc-pane">
+      <!-- 协作者：拥有者与族谱设置（只读） -->
+      <div v-if="isEditor" class="sc-section">
+        <div class="sc-section-title">族谱信息</div>
+        <div v-if="ownerLoading" class="sc-muted">加载中…</div>
+        <dl v-else class="sc-info">
+          <div class="sc-info-row">
+            <dt>拥有者</dt>
+            <dd>{{ ownerDisplayName }}</dd>
+          </div>
+          <div class="sc-info-row">
+            <dt>族谱名称</dt>
+            <dd>{{ treeName || '—' }}</dd>
+          </div>
+          <div class="sc-info-row">
+            <dt>日期偏好</dt>
+            <dd>{{ dateCalendarLabel }}</dd>
+          </div>
+          <div class="sc-info-row">
+            <dt>婚姻制度</dt>
+            <dd>{{ marriagePolicyLabel }}</dd>
+          </div>
+        </dl>
+      </div>
+
       <div v-if="!isEditor" class="sc-section">
         <div class="sc-section-title">创建邀请链接</div>
 
@@ -46,19 +70,17 @@
         </div>
       </div>
 
-      <div class="sc-section">
+      <div v-if="!isEditor" class="sc-section">
         <div class="sc-section-title">
-          {{ isEditor ? '我的提交' : '变更合并' }}
+          变更合并
           <el-tooltip
-            :content="isEditor ? '提交的变更需维护人合并后写入正式版。' : '按协作者分组；同作者按时间依次整包合并，不同协作者可分别处理。'"
+            content="按协作者分组；同作者按时间依次整包合并，不同协作者可分别处理。"
             placement="top"
           >
             <span class="sc-help-icon" aria-hidden="true">!</span>
           </el-tooltip>
         </div>
-        <button class="sc-gen-btn" @click="openReview">
-          {{ isEditor ? '查看我的提交' : '合并变更' }}
-        </button>
+        <button class="sc-gen-btn" @click="openReview">合并变更</button>
       </div>
 
       <div v-if="!isEditor" class="sc-section">
@@ -107,11 +129,8 @@
       </div>
     </div>
 
-    <!-- 分享家谱 -->
-    <div v-show="activeTab === 'share'" class="sc-pane">
-      <p v-if="isEditor" class="sc-tip">只读分享由维护人管理。</p>
-
-      <template v-else>
+    <!-- 分享家谱（仅拥有者） -->
+    <div v-if="!isEditor" v-show="activeTab === 'share'" class="sc-pane">
       <div v-if="shareLoading" class="sc-muted">加载中…</div>
 
       <template v-else-if="shareInfo">
@@ -195,7 +214,6 @@
           {{ shareGenerating ? '生成中…' : '生成分享链接' }}
         </button>
       </template>
-      </template>
     </div>
 
     <template #footer>
@@ -216,12 +234,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import {
   createInvite,
+  getTreeOwner,
   listCollaborators,
   listInvites,
   removeCollaborator,
   revokeInvite,
 } from '../../services/collabService'
 import { generateShareToken, getShareToken, revokeShareToken } from '../../services/syncService'
+import { normalizeMarriagePolicy } from '../../config/relationTypes'
 import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeValidation } from '../../composables/useTreeValidation'
@@ -240,13 +260,51 @@ const activeTab = ref('collab')
 
 /** 从列表取当前树角色：editor 只读自己的提交，owner 审合所有人的 */
 const treeListStore = useTreeListStore()
-const isEditor = computed(() => {
-  const tree = treeListStore.trees.find(t => t.id === props.treeId)
-  return tree?.myRole === 'editor'
-})
+const currentTree = computed(() => treeListStore.trees.find(t => t.id === props.treeId))
+const isEditor = computed(() => currentTree.value?.myRole === 'editor')
 
 const reviewStore = useChangeReviewStore()
 const { validateTree } = useTreeValidation()
+
+const ownerLoading = ref(false)
+const ownerName = ref('')
+
+/** 拥有者字段展示完整邮箱（getTreeOwner.ownerName / ownerEmail） */
+const ownerDisplayName = computed(() => {
+  if (ownerName.value) return ownerName.value
+  if (currentTree.value?.ownerName) return currentTree.value.ownerName
+  return '—'
+})
+
+const dateCalendarLabel = computed(() =>
+  currentTree.value?.dateCalendar === 'lunar' ? '默认农历' : '默认公历',
+)
+
+const marriagePolicyLabel = computed(() =>
+  normalizeMarriagePolicy(currentTree.value?.marriagePolicy) === 'monogamy'
+    ? '仅一段存续'
+    : '多段婚姻并存',
+)
+
+async function loadOwnerInfo() {
+  if (!props.treeId || !isEditor.value) {
+    ownerName.value = ''
+    return
+  }
+  ownerLoading.value = true
+  try {
+    const cached = currentTree.value?.ownerName
+    if (cached) ownerName.value = cached
+    const data = await getTreeOwner(props.treeId)
+    const name = data?.ownerEmail || data?.ownerName || ''
+    ownerName.value = name || cached || ''
+    if (name) treeListStore.setOwnerName(props.treeId, name)
+  } catch {
+    // 已有缓存名则保留；否则显示 —
+  } finally {
+    ownerLoading.value = false
+  }
+}
 
 /**
  * 邀请前拦截：树里有 error 就不能邀请。
@@ -278,6 +336,10 @@ watch(healthVisible, (visible) => {
 
 /** 打开审合面板：先关掉本弹窗，避免两层遮罩叠加 */
 function openReview() {
+  // 发布只认激活树；非激活树先切过去，避免写 A 推 B
+  if (props.treeId && props.treeId !== treeListStore.activeTreeId) {
+    treeListStore.switchTree(props.treeId)
+  }
   reviewStore.open(props.treeId)
   emit('update:modelValue', false)
 }
@@ -558,7 +620,8 @@ watch(
     lastCreatedUrl.value = ''
     refreshInviteGuard()
     reloadCollab()
-    if (!isEditor.value) reloadShare()
+    if (isEditor.value) loadOwnerInfo()
+    else reloadShare()
   },
 )
 </script>
@@ -572,6 +635,30 @@ watch(
   flex-direction: column;
   gap: 14px;
   min-height: 120px;
+}
+.sc-info {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sc-info-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.sc-info-row dt {
+  flex-shrink: 0;
+  width: 4.5em;
+  color: var(--gm-text-muted);
+  font-weight: 400;
+}
+.sc-info-row dd {
+  margin: 0;
+  color: var(--gm-text-primary);
+  word-break: break-word;
 }
 .sc-tip {
   font-size: 13px;
