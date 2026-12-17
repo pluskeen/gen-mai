@@ -340,6 +340,13 @@ export function applyItems(graph, items, { implied = [] } = {}) {
 export function detectConflicts(items, graph) {
   const memberById = indexById(graph?.members)
   const relById = indexById(graph?.relationships)
+  // 与 planClosure 同口径：同批 member_add 会按 APPLY_ORDER 先于 relation_add 写入
+  const plannedMemberAdds = new Set(
+    (items ?? [])
+      .filter(it => it.kind === 'member_add' && !memberById.has(it.targetMemberId))
+      .map(it => it.targetMemberId),
+  )
+  const memberExists = id => memberById.has(id) || plannedMemberAdds.has(id)
   const problems = []
 
   for (const item of items ?? []) {
@@ -380,7 +387,7 @@ export function detectConflicts(items, graph) {
       const after = item.after ?? {}
       if (relById.has(item.targetRelationId)) {
         problems.push({ itemId: item.id, reason: '正式版已有该关系' })
-      } else if (!memberById.has(after.memberId) || !memberById.has(after.relatedId)) {
+      } else if (!memberExists(after.memberId) || !memberExists(after.relatedId)) {
         problems.push({ itemId: item.id, reason: '关系指向的成员不在正式树中' })
       }
     } else if (item.kind === 'member_add') {

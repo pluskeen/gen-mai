@@ -36,7 +36,7 @@ editor 工作副本（本地）  ── 另有「已提交基线」用于算下�
 
 取数按被邀请的那棵树，不跟随当前激活树：该树已装载在内存则用内存（含尚未落盘的编辑），否则读 `zu_pu_tree_{treeId}` 落盘副本。`marriagePolicy` 同样取自被校验的那棵树，E1 判定口径与编辑页一致。
 
-约束只在前端（服务端不校验树内容，见 §9.2）。
+约束只在前端（服务端不校验树内容，见 §9.1）。
 
 ---
 
@@ -223,7 +223,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 4. 整包 planClosure + detectConflicts
    └─ 任一 blocked / conflict → 整包不写，提示原因
 5. 按 APPLY_ORDER 应用本包全部待处理 items（含 implied 关系删除）
-6. 可选 validate 钩子：有 error → 不写本机（当前为空实现，见 §9.3）
+6. 可选 validate 钩子：有 error → 不写本机（当前为空实现，见 §9.2）
 7. push_tree(expectedTs = 对齐时的 updated_at)  ← 「立即发布」
 8. push 成功 → resolveAll({ decision: 'accept', appliedUpdatedAt })
 ```
@@ -249,6 +249,8 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 ### 7.2 冲突判定（`detectConflicts`）
 
 应用前逐条比对 `before` 与当前本机正式副本，不一致 → `conflict`。当前值已等于 `after` 时视为「已生效」，记 `skipped` 而非冲突。`alias_update` 同样按 `before.value` 判定。
+
+`relation_add` 的端点存在性与 `planClosure` 同口径：正式树已有，**或**同批待应用的 `member_add` 会补齐（因 `APPLY_ORDER` 先写成员再写关系）。两端都缺失才判「关系指向的成员不在正式树中」。
 
 整包中任一条冲突 → 整包拒写。
 
@@ -399,50 +401,29 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 
 以下为当前实现的真实行为，未修复。
 
-### 9.1 同包「新增成员 + 关系」无法接受（阻断）
-
-`planClosure` 会放行「关系端点由同包 `member_add` 补齐」，但 `detectConflicts` 只查本机正式副本，不知道同包的 `member_add`：
-
-```js
-// changeApply.js
-} else if (item.kind === 'relation_add') {
-  const after = item.after ?? {}
-  if (relById.has(item.targetRelationId)) { ... }
-  else if (!memberById.has(after.memberId) || !memberById.has(after.relatedId)) {
-    problems.push({ itemId: item.id, reason: '关系指向的成员不在正式树中' })
-  }
-}
-```
-
-`applySelection` 见到 `conflicted.length > 0` 即整包拒写。**后果**：只要一个包同时新增成员并给该成员建关系，就永远合并不了，只能整包拒绝。
-
-复现（已实测）：包内 `member_add(2)` + `relation_add(1→2)`，`planClosure` 返回 `planIds=['a','b']`、`blocked=[]`，`detectConflicts` 返回 `[{ itemId: 'b', reason: '关系指向的成员不在正式树中' }]`。
-
-用例见 `tests/services/changeApply.test.js` 的 `it.fails`。
-
-### 9.2 邀请前的校验只在前端
+### 9.1 邀请前的校验只在前端
 
 `invite-tree` 的 `create` 只判「调用者是 owner」，不读 members / relationships，因此绕过 UI 直接调 Edge Function 仍可在树含 error 时建出邀请链接。服务端无法独立判定某棵树是否可协作。
 
 结构性不变量不在此列：`push_tree` 的 GT001–GT004 仍会拒绝无法入库的 payload。
 
-### 9.3 审合接受不做族谱规则校验
+### 9.2 审合接受不做族谱规则校验
 
 `ChangeReviewDialog.makeValidator()` 恒返回 `{ errors: [] }`，`applySelection` 的 `validate` 钩子不拦任何东西。姓名、成环、日期、婚姻策略等规则不参与接受判定，正式树的结构性约束只由 §7.1 与 GT001–GT004 承担。
 
-### 9.4 已发出的邀请链接不随树状态失效
+### 9.3 已发出的邀请链接不随树状态失效
 
 邀请链接一旦创建，其有效性只看 `expires_at` / `revoked_at`。树在之后出现 error、或正式版被改坏，都不会使已发出的链接失效，仍可被接受。撤销邀请是独立路径，需 owner 手动操作。
 
-### 9.5 同作者时间顺序只有 UI 层强制
+### 9.4 同作者时间顺序只有 UI 层强制
 
 `canMergeSubmission` 只在 `ChangeReviewDialog` 里控制按钮禁用。`useChangeReview.applySelection` 与 Edge `resolveAll` 都不校验「是否是最早的开放包」。直接调 API 可以乱序合并且不会报错。
 
-### 9.6 变更包列表不翻页
+### 9.5 变更包列表不翻页
 
 `useChangeSubmit.refresh` 与 `useChangeReview.refresh` 都固定 `limit: 50`，服务端返回的 `nextCursor` 无人消费。**后果**：同一棵树超过 50 个包时，更早的包在面板里不可见、无法审合。
 
-### 9.7 切换族谱不清未发布状态
+### 9.6 切换族谱不清未发布状态
 
 `ChangeReviewDialog` 的 `useChangeReview` 实例与 `pendingResolutions` / `rollbackSnapshot` 在 `treeId` 变化时不清空：
 
@@ -451,11 +432,11 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 
 `ChangeStatusBar` 里另有本地 `unpublished` ref，切树时被重置，与抽屉实例不同步。
 
-### 9.8 `partial` 状态残留
+### 9.7 `partial` 状态残留
 
 面板只做整包，但 DB `CHECK` 与 `deriveSubmissionStatus` 仍保留 `partial`；`resolveItem` 路径（当前无 UI 调用）会产生该状态。历史数据里可能读到。
 
-### 9.9 记账失败不回滚
+### 9.8 记账失败不回滚
 
 `publishPending` 中 `resolveAll` 失败只弹 warning，本机与云端已一致但 item 仍 `pending`。再次接受同包时，`applySelection` 会因「已写入本机」以外的原因失败（条目已应用 → `skipped`），需要人工改判或重试记账。
 
@@ -479,7 +460,7 @@ editor 看不到别人的包，不显示作者组头。只读面板底部：`提
 - 变更包直接在服务端改正式表
 - 变更包的归档 / 回放
 - owner 勾选单条接受 / 拒绝
-- 服务端校验树内业务规则（邀请 / 接受都不复算，见 §9.2、§9.3）
+- 服务端校验树内业务规则（邀请 / 接受都不复算，见 §9.1、§9.2）
 
 ---
 
@@ -546,6 +527,6 @@ scripts/e2e-collab.mjs                # 双账号端到端（真实后端；需 
 3. 同一协作者连续两笔待审：只能先操作更早的一笔；更晚的显示「需先合并更早的提交」
 4. editor「我的提交」能看到自己的包与状态（含拒绝原因）
 5. owner 在另一台设备改动后，editor 状态条转 `云端已更新，需先合并`，提交置灰
-6. §9.1 的整包阻断：新增成员 + 关系必须在同一包内能合并（当前失败）
+6. 同包「新增成员 + 指向该成员的关系」可整包接受并写入本机（见 §7.2）
 7. 树里存在 error（如空姓名）时，「生成邀请链接」按钮禁用并列出问题；修掉后恢复可用（已实测通过）
 8. 树里只有 warning（如新增成员未填生日）时，邀请按钮保持可用

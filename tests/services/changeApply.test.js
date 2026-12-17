@@ -320,30 +320,29 @@ describe('applyItems · alias_update 冲突', () => {
   })
 })
 
-/**
- * 已知缺陷（docs/collaboration-mvp.md §8.1）：
- * 同包「新增成员 + 指向该成员的关系」会被 detectConflicts 判成
- * 「关系指向的成员不在正式树中」，导致整包无法接受。
- *
- * planClosure 已经知道同包 member_add 可以补齐端点，但 detectConflicts
- * 只看本机正式副本，两者口径不一致。用 it.fails 锁住：修好后此用例会
- * 变成「意外通过」，届时改成普通 it。
- */
-describe('detectConflicts · 同包新增成员（已知缺陷）', () => {
-  it.fails('同包 member_add 补齐端点时不应判冲突', () => {
+describe('detectConflicts · 同包新增成员', () => {
+  it('同包 member_add 补齐端点时不应判冲突', () => {
     const items = [
       { id: 'a', kind: 'member_add', targetMemberId: 2, before: {}, after: { id: 2, name: '乙' }, status: 'pending' },
       { id: 'b', kind: 'relation_add', targetRelationId: 30, before: {}, after: { memberId: 1, relatedId: 2, relationType: 'child' }, status: 'pending' },
     ]
     const source = graph([m(1, '甲')])
 
-    // planClosure 会放行这两条
     const { planIds, blocked } = planClosure({ items, selectedIds: ['a', 'b'], graph: source })
     expect(blocked).toEqual([])
     expect(planIds.sort()).toEqual(['a', 'b'])
 
-    // 但 detectConflicts 把关系判成悬空 → 整包被拒
     const planned = items.filter(it => planIds.includes(it.id))
     expect(detectConflicts(planned, source)).toEqual([])
+  })
+
+  it('端点既不在正式树也不在同批 member_add → 仍判冲突', () => {
+    const items = [
+      { id: 'b', kind: 'relation_add', targetRelationId: 30, before: {}, after: { memberId: 1, relatedId: 99, relationType: 'child' }, status: 'pending' },
+    ]
+    const source = graph([m(1, '甲')])
+    expect(detectConflicts(items, source)).toEqual([
+      { itemId: 'b', reason: '关系指向的成员不在正式树中' },
+    ])
   })
 })
