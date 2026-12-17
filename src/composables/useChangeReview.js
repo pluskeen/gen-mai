@@ -30,7 +30,6 @@ import {
   ChangeSubmitError,
   listChanges,
   resolveAllChanges,
-  resolveChangeItem,
 } from '../services/changeSubmit'
 import { getLocalCloudTs } from '../services/syncService'
 import { useTreeStore } from '../stores/treeStore'
@@ -365,18 +364,6 @@ export function useChangeReview(treeIdRef) {
     pendingResolutions.value = []
   }
 
-  /** 拒绝单条（不动正式树，不需要发布） */
-  async function rejectItem({ submissionId, itemId, note }) {
-    try {
-      await resolveChangeItem({ submissionId, itemId, decision: 'reject', note })
-      await refresh()
-      return { ok: true }
-    } catch (e) {
-      lastError.value = e
-      return { ok: false, reason: e?.message ?? '拒绝失败' }
-    }
-  }
-
   /** 整包拒绝（同样受同作者时间正序约束） */
   async function rejectAll({ submissionId, note }) {
     const order = await ensureCanMerge(submissionId)
@@ -419,7 +406,6 @@ export function useChangeReview(treeIdRef) {
     applySelection,
     publishPending,
     discardPending,
-    rejectItem,
     rejectAll,
   }
 }

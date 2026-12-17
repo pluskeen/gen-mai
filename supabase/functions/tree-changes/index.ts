@@ -10,20 +10,18 @@
  *   list        owner / editor  列表（owner 按作者分组；editor 仅自己的包）
  *   get         owner / 作者    包头 + 全部条目
  *   withdraw    author  仅 pending 可整包撤回
- *   resolveItem owner   记账单条接受 / 拒绝（接受必须带 appliedUpdatedAt）
- *   resolveAll  owner   记账整包 pending 条目
+ *   resolveAll  owner   记账整包 pending / conflict 条目（接受必须带 appliedUpdatedAt）
  *
  * 为什么 accept 要带 appliedUpdatedAt：
  *   应用发生在 owner 本机，必须 push 成功后才算接受。客户端顺序是
- *   应用 → push_tree 成功（拿到新 updated_at）→ resolveItem(appliedUpdatedAt)。
+ *   应用 → push_tree 成功（拿到新 updated_at）→ resolveAll(appliedUpdatedAt)。
  *   服务端校验 trees.updated_at == appliedUpdatedAt，从根上杜绝
  *   「列表显示已接受、云端其实没变」。
  *
  * 错误码（前端按码给文案，不要匹配 message）：
  *   INVALID_PARAMS / UNAUTHORIZED / TREE_NOT_FOUND / NOT_COLLABORATOR
  *   NOT_TREE_OWNER / BASE_STALE / NOT_PUBLISHED / SUBMISSION_NOT_FOUND
- *   SUBMISSION_NOT_PENDING / ITEM_NOT_FOUND / ITEM_NOT_PENDING / DEPENDENCY_REJECTED
- *   ORDER_LOCKED  同作者还有更早的开放包未结案
+ *   SUBMISSION_NOT_PENDING / ITEM_NOT_PENDING / ORDER_LOCKED
  */
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { checkDependencies } from "./checkDependencies.ts";
@@ -53,7 +51,6 @@ const ITEM_KINDS = new Set([
 
 const SUBMISSION_STATUSES = new Set([
   "pending",
-  "partial",
   "accepted",
   "rejected",
   "withdrawn",
@@ -231,15 +228,14 @@ function shapeSubmission(row: any, items: any[]) {
   };
 }
 
-/** submission.status 由 items 派生，不单独维护（文档 §5.1） */
+/** submission.status 由 items 派生，不单独维护（文档 §5） */
 function deriveSubmissionStatus(items: any[]) {
   if (!items.length) return "pending";
-  const pending = items.filter((it) => it.status === "pending").length;
-  const conflict = items.filter((it) => it.status === "conflict").length;
+  const open = items.filter((it) => it.status === "pending" || it.status === "conflict").length;
   const accepted = items.filter((it) => it.status === "accepted").length;
 
-  if (pending === items.length) return "pending";
-  if (pending > 0 || conflict > 0) return "partial";
+  // 整包审合：有未结案条目即 pending；全部结案后按是否有 accepted 区分
+  if (open > 0) return "pending";
   return accepted > 0 ? "accepted" : "rejected";
 }
 
@@ -539,7 +535,7 @@ async function handleWithdraw(admin: any, user: any, body: any) {
   if (submission.author_id !== user.id) {
     return errorResponse(403, "NOT_COLLABORATOR", "只能撤回自己的提交");
   }
-  // 仅 pending 可撤：partial 之后已有条目被处理，撤回会抹掉审合记录
+  // 仅 pending 可撤：已结案包不能抹掉审合记录
   if (submission.status !== "pending") {
     return errorResponse(409, "SUBMISSION_NOT_PENDING", "该提交已被处理，无法撤回");
   }
@@ -579,7 +575,7 @@ async function markResolved(admin: any, submissionId: string, updates: any[]) {
       resolved_at: settled ? nowIso : null,
     })
     .eq("id", submissionId)
-    .in("status", ["pending", "partial"]);
+    .eq("status", "pending");
   if (subErr) throw subErr;
 
   return { status: nextStatus, items };
@@ -614,7 +610,7 @@ async function assertPublished(admin: any, treeId: string, appliedUpdatedAt: str
 }
 
 /**
- * 同作者审合顺序：必须先结案更早的开放包（pending / partial）。
+ * 同作者审合顺序：必须先结案更早的开放包（pending）。
  * 不同作者互不影响。accept / reject 都检，避免跳号拒绝打乱因果链。
  */
 async function assertAuthorMergeOrder(admin: any, submission: any) {
@@ -624,7 +620,7 @@ async function assertAuthorMergeOrder(admin: any, submission: any) {
     .eq("tree_id", submission.tree_id)
     .eq("author_id", submission.author_id)
     .lt("created_at", submission.created_at)
-    .in("status", ["pending", "partial"])
+    .eq("status", "pending")
     .order("created_at", { ascending: true })
     .limit(1);
   if (error) throw error;
@@ -656,97 +652,6 @@ async function hasPublishedPastBase(admin: any, submission: any) {
   const baseHash = submission.based_on_hash;
   if (baseHash && tree.content_hash) return tree.content_hash !== baseHash;
   return tree.updated_at !== submission.based_on_updated_at;
-}
-
-async function handleResolveItem(admin: any, user: any, body: any) {
-  const submissionId = trimmed(body?.submissionId);
-  const itemId = trimmed(body?.itemId);
-  const decision = trimmed(body?.decision);
-  const appliedUpdatedAt = trimmed(body?.appliedUpdatedAt);
-
-  if (!submissionId || !itemId) {
-    return errorResponse(400, "INVALID_PARAMS", "缺少 submissionId 或 itemId");
-  }
-  if (decision !== "accept" && decision !== "reject") {
-    return errorResponse(400, "INVALID_PARAMS", "decision 只能是 accept 或 reject");
-  }
-  if (decision === "accept" && !appliedUpdatedAt) {
-    return errorResponse(
-      400,
-      "INVALID_PARAMS",
-      "接受变更必须先发布到云端并带上 appliedUpdatedAt",
-    );
-  }
-
-  const submission = await loadSubmission(admin, submissionId);
-  if (!submission) {
-    return errorResponse(404, "SUBMISSION_NOT_FOUND", "变更包不存在");
-  }
-  const { role } = await resolveAccess(admin, submission.tree_id, user.id);
-  if (role !== "owner") {
-    return errorResponse(403, "NOT_TREE_OWNER", "仅族谱所有者可合并");
-  }
-  if (submission.status === "withdrawn") {
-    return errorResponse(409, "SUBMISSION_NOT_PENDING", "该提交已撤回");
-  }
-
-  const { error: orderError } = await assertAuthorMergeOrder(admin, submission);
-  if (orderError) return orderError;
-
-  const { data: item, error: itemErr } = await admin
-    .from("tree_change_items")
-    .select("id, kind, status, target_member_id")
-    .eq("id", itemId)
-    .eq("submission_id", submissionId)
-    .maybeSingle();
-  if (itemErr) throw itemErr;
-  if (!item) return errorResponse(404, "ITEM_NOT_FOUND", "条目不存在");
-  if (item.status !== "pending" && item.status !== "conflict") {
-    return errorResponse(409, "ITEM_NOT_PENDING", "该条目已处理");
-  }
-
-  if (decision === "accept") {
-    const { error } = await assertPublished(admin, submission.tree_id, appliedUpdatedAt);
-    if (error) return error;
-    // 云端还停在协作者的基线上 = owner 从未发布过，就不能记账
-    if (!(await hasPublishedPastBase(admin, submission))) {
-      return errorResponse(409, "NOT_PUBLISHED", "云端版本未变化，请先发布本机改动再接受");
-    }
-  }
-
-  // 接受删除成员时：同包内该成员的关系改动若已被拒绝，应用后必然 GT001
-  if (decision === "accept" && item.kind === "member_delete" && item.target_member_id !== null) {
-    const siblings = await loadItems(admin, [submissionId]);
-    const blocked = siblings.some((it) => {
-      if (it.id === item.id || it.status !== "rejected") return false;
-      if (!["relation_delete", "relation_update", "relation_add"].includes(it.kind)) {
-        return false;
-      }
-      const endpoints = [
-        it.target_member_id,
-        it.after?.memberId,
-        it.after?.relatedId,
-      ].map(toMemberId);
-      return endpoints.includes(item.target_member_id);
-    });
-    if (blocked) {
-      return errorResponse(
-        409,
-        "DEPENDENCY_REJECTED",
-        "该成员的相关关系已被拒绝，请先处理依赖条目",
-      );
-    }
-  }
-
-  const note = typeof body?.note === "string" ? body.note.trim() : null;
-  const result = await markResolved(admin, submissionId, [
-    { id: itemId, status: decision === "accept" ? "accepted" : "rejected", note },
-  ]);
-
-  return jsonResponse({
-    status: result.status,
-    items: result.items.map(shapeItem),
-  });
 }
 
 async function handleResolveAll(admin: any, user: any, body: any) {
@@ -790,7 +695,6 @@ async function handleResolveAll(admin: any, user: any, body: any) {
   if (decision === "accept") {
     const { error } = await assertPublished(admin, submission.tree_id, appliedUpdatedAt);
     if (error) return error;
-    // 整包接受同样要求「真的发布过」，否则会绕开单条检查
     if (!(await hasPublishedPastBase(admin, submission))) {
       return errorResponse(409, "NOT_PUBLISHED", "云端版本未变化，请先发布本机改动再接受");
     }
@@ -853,8 +757,6 @@ Deno.serve(async (req) => {
         return await handleGet(admin, user, body);
       case "withdraw":
         return await handleWithdraw(admin, user, body);
-      case "resolveItem":
-        return await handleResolveItem(admin, user, body);
       case "resolveAll":
         return await handleResolveAll(admin, user, body);
       default:

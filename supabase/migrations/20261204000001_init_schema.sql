@@ -199,7 +199,7 @@ ALTER TABLE public.tree_collaborators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tree_invites ENABLE ROW LEVEL SECURITY;
 
 -- ── tree_change_submissions / tree_change_items（变更审合）──────
--- 正式树只接受 owner 发布；协作者的改动先落这里，由 owner 逐条/整包审合。
+-- 正式树只接受 owner 发布；协作者的改动先落这里，由 owner 整包审合。
 -- 读写全部走 Edge Function tree-changes（service_role），故整表 REVOKE，
 -- 仅 author 能读自己的提交需在前端经 Edge 取，不开放直读，避免互看他人包。
 CREATE TABLE public.tree_change_submissions (
@@ -209,7 +209,7 @@ CREATE TABLE public.tree_change_submissions (
   based_on_updated_at timestamptz NOT NULL,
   based_on_hash       text,
   status              text        NOT NULL DEFAULT 'pending'
-                      CHECK (status IN ('pending', 'partial', 'accepted', 'rejected', 'withdrawn')),
+                      CHECK (status IN ('pending', 'accepted', 'rejected', 'withdrawn')),
   created_at          timestamptz NOT NULL DEFAULT now(),
   resolved_at         timestamptz
 );
@@ -960,7 +960,7 @@ BEGIN
       INTO v_blocking
       FROM public.tree_change_submissions s
      WHERE s.tree_id = v_tree_id
-       AND s.status IN ('pending', 'partial')
+       AND s.status = 'pending'
        AND (p_resolving IS NULL OR s.id <> ALL (p_resolving));
 
     IF v_blocking > 0 THEN

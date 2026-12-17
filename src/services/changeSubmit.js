@@ -25,9 +25,7 @@ const MESSAGES = {
   NOT_PUBLISHED:           '还没发布到云端，请先同步',
   SUBMISSION_NOT_FOUND:    '变更包不存在',
   SUBMISSION_NOT_PENDING:  '该提交已被处理，无法撤回',
-  ITEM_NOT_FOUND:          '条目不存在',
   ITEM_NOT_PENDING:        '该条目已处理',
-  DEPENDENCY_REJECTED:     '相关依赖条目已被拒绝，请先处理',
   ORDER_LOCKED:            '需先合并该协作者更早的提交',
   VALIDATION_FAILED:       '数据校验未通过，请先修正后再提交',
 }
@@ -118,19 +116,6 @@ export function getChange(submissionId) {
 /** 撤回（仅 pending 整包） */
 export function withdrawChange(submissionId) {
   return invoke({ action: 'withdraw', submissionId })
-}
-
-/**
- * 单条审合。
- * @param {object} params
- * @param {string} params.submissionId
- * @param {string} params.itemId
- * @param {'accept'|'reject'} params.decision
- * @param {string} [params.appliedUpdatedAt] 接受时必填：push 成功后拿到的云端 updated_at
- * @param {string} [params.note]
- */
-export function resolveChangeItem({ submissionId, itemId, decision, appliedUpdatedAt, note }) {
-  return invoke({ action: 'resolveItem', submissionId, itemId, decision, appliedUpdatedAt, note })
 }
 
 /**

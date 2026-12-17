@@ -15,7 +15,6 @@ const {
   getChange,
   listChanges,
   resolveAllChanges,
-  resolveChangeItem,
   submitChanges,
   withdrawChange,
 } = await import('../../src/services/changeSubmit.js')
@@ -143,20 +142,6 @@ describe('各 action 的调用参数', () => {
     expect(mock.invoke.mock.calls[0][1].body).toEqual({ action: 'get', submissionId: 's1' })
     await withdrawChange('s1')
     expect(mock.invoke.mock.calls[1][1].body).toEqual({ action: 'withdraw', submissionId: 's1' })
-  })
-
-  it('resolveItem 带 appliedUpdatedAt', async () => {
-    await resolveChangeItem({
-      submissionId: 's1', itemId: 'i1', decision: 'accept', appliedUpdatedAt: 'ts', note: '收到',
-    })
-    expect(mock.invoke.mock.calls[0][1].body).toEqual({
-      action: 'resolveItem',
-      submissionId: 's1',
-      itemId: 'i1',
-      decision: 'accept',
-      appliedUpdatedAt: 'ts',
-      note: '收到',
-    })
   })
 
   it('resolveAll 带 appliedUpdatedAt', async () => {

@@ -291,13 +291,12 @@ function statusTone(sub) {
   if (sub.status === 'accepted') return 'ok'
   if (sub.status === 'rejected') return 'muted'
   if (sub.status === 'withdrawn') return 'muted'
-  return 'partial'
+  return 'muted'
 }
 
 function statusText(sub) {
   if (sub.counts.conflict > 0) return `需处理 ${sub.counts.conflict}`
   if (sub.status === 'pending') return '待审'
-  if (sub.status === 'partial') return '部分处理'
   if (sub.status === 'accepted') return '已接受'
   if (sub.status === 'rejected') return '已拒绝'
   if (sub.status === 'withdrawn') return '已撤回'
@@ -587,8 +586,6 @@ function formatTime(ts) {
 .crd-pill--warn    { color: #c0752e; background: rgba(192, 117, 46, 0.12); border-color: rgba(192, 117, 46, 0.28); }
 .crd-pill--ok      { color: #4a7c57; background: rgba(74, 124, 87, 0.1); border-color: rgba(74, 124, 87, 0.25); }
 .crd-pill--muted   { color: #8a8479; background: rgba(138, 132, 121, 0.1); border-color: rgba(138, 132, 121, 0.22); }
-.crd-pill--partial { color: #7a6a4e; background: rgba(154, 107, 63, 0.1); border-color: rgba(154, 107, 63, 0.25); }
-
 .crd-counts {
   margin: 0;
   font-size: 11px;

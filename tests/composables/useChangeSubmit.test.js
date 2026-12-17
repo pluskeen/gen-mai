@@ -239,7 +239,7 @@ describe('useChangeSubmit · 状态机', () => {
     api.listChanges.mockResolvedValue({
       submissions: [
         { id: 's1', status: 'pending', counts: { pending: 3, conflict: 0, accepted: 0, rejected: 0 } },
-        { id: 's2', status: 'partial', counts: { pending: 1, conflict: 2, accepted: 4, rejected: 0 } },
+        { id: 's2', status: 'pending', counts: { pending: 1, conflict: 2, accepted: 0, rejected: 0 } },
         // 已撤回的包不该算进「等审合」
         { id: 's3', status: 'withdrawn', counts: { pending: 9, conflict: 0, accepted: 0, rejected: 0 } },
       ],

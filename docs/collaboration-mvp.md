@@ -33,7 +33,7 @@ editor 工作副本（本地）── 另有「已提交基线」用于算下次
 
 | 门槛 | 规则 | 目的 |
 |---|---|---|
-| **A. 拥有者发布** | 树上仍有开放提交（`pending` / `partial`）时，不得推进正式版。未处理的包须全部接受写入或拒绝，才能发布。 | 避免正式版前进后剩余包成片 `BASE_STALE` / `before` 失配 |
+| **A. 拥有者发布** | 树上仍有开放提交（`pending`）时，不得推进正式版。未处理的包须全部接受写入或拒绝，才能发布。 | 避免正式版前进后剩余包成片 `BASE_STALE` / `before` 失配 |
 | **B. 协作者编辑** | 工作副本必须对齐云端（优先 `content_hash`，否则 `updated_at`）。未对齐时画布只读，须先合并。 | 禁止在过期基线上堆 diff |
 
 门槛 A 由服务端强制（§4.5），前端只做体验层短路；门槛 B 由前端强制，服务端以 `BASE_STALE` 兜底。
@@ -60,7 +60,7 @@ CREATE TABLE public.tree_change_submissions (
   based_on_updated_at timestamptz NOT NULL,
   based_on_hash       text,       -- 提交时正式版的 content_hash
   status              text        NOT NULL DEFAULT 'pending'
-                      CHECK (status IN ('pending','partial','accepted','rejected','withdrawn')),
+                      CHECK (status IN ('pending','accepted','rejected','withdrawn')),
   created_at          timestamptz NOT NULL DEFAULT now(),
   resolved_at         timestamptz
 );
@@ -114,10 +114,9 @@ Edge `tree-changes`，全部 `POST` + `{ action }`。
 | `list` | owner / editor | owner 得 `groups`（按作者分组，组内正序），editor 得 `submissions`（仅自己的）；`limit` 默认 50、上限 200 |
 | `get` | owner / 作者 | 包头 + 全部 items |
 | `withdraw` | 作者本人 | 仅 `pending` 可撤，置 `withdrawn` |
-| `resolveItem` | owner | 单条记账；`accept` 须带 `appliedUpdatedAt`。当前无 UI 调用 |
 | `resolveAll` | owner | 同包内仍 `pending` / `conflict` 的条目批量记账；`accept` 须带 `appliedUpdatedAt`。面板接受 / 拒绝均走此路径 |
 
-错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `NOT_PUBLISHED` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_FOUND` / `ITEM_NOT_PENDING` / `DEPENDENCY_REJECTED` / `ORDER_LOCKED` / `INVALID_ACTION` / `METHOD_NOT_ALLOWED` / `INTERNAL_ERROR`。
+错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `NOT_PUBLISHED` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_PENDING` / `ORDER_LOCKED` / `INVALID_ACTION` / `METHOD_NOT_ALLOWED` / `INTERNAL_ERROR`。
 
 ### 4.1 基线陈旧判定
 
@@ -142,7 +141,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 ### 4.3 接受门槛
 
-`resolveItem` / `resolveAll` 的 `accept` 须同时满足，否则 `NOT_PUBLISHED`：
+`resolveAll` 的 `accept` 须同时满足，否则 `NOT_PUBLISHED`：
 
 1. `appliedUpdatedAt == trees.updated_at`；
 2. 云端已越过该包的提交基线（优先比指纹）。
@@ -153,12 +152,12 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 按作者分组，**不同作者互不排队**。同作者下，仅「更早仍开放」的包结案后，才可处理下一笔；违反 → `ORDER_LOCKED`。
 
-- 开放：submission 为 `pending` / `partial`。
+- 开放：submission 为 `pending`。
 - 接受只写本机、尚未记账时，服务端仍视该包开放，同作者更晚包继续锁定。
 
 ### 4.5 发布闸门（服务端）
 
-`push_tree` 在写之前统计该树的开放包（`pending` / `partial`）。`p_resolving` 之外的包还有剩余 → 抛 `GM425`，前端提示「请先处理完所有提交」。
+`push_tree` 在写之前统计该树的开放包（`pending`）。`p_resolving` 之外的包还有剩余 → 抛 `GM425`，前端提示「请先处理完所有提交」。
 
 - 常规同步、手动「用本机覆盖」不传 `p_resolving`，因而被完全拦住。
 - 审合「立即发布」传入本轮要记账的包 id，服务端按清单豁免；清单外的开放包仍会拦截。
@@ -172,14 +171,13 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 | status | 条件 |
 |---|---|
-| `pending` | 全部 item 仍 `pending` |
-| `partial` | 仍有 `pending` 或 `conflict`，且已有条目被处理 |
+| `pending` | 仍有 `pending` 或 `conflict` 条目（含尚未处理的整包） |
 | `accepted` | 无 `pending` / `conflict`，且至少 1 个 `accepted` |
 | `rejected` | 无 `pending` / `conflict`，且 0 个 `accepted` |
 | `withdrawn` | 作者在 `pending` 时撤回 |
 
 - `conflict` 不是终态：owner 可整包拒绝，或对齐正式版后整包重试。
-- 面板只做整包，正常路径不会新产生 `partial`；仅历史数据与 `resolveItem` 路径可能留下。
+- 审合只做整包（`resolveAll`），不存在单条中间态。
 - 只有 `pending` 可撤整包。
 - 整包被拒后，作者在**新基线**上重新提交（新包，不复活旧包）。
 
@@ -443,11 +441,7 @@ alice@example.com  ·  2 次提交
 
 状态条用本地 `unpublished` 标记，审合抽屉用自己的 `pendingResolutions`。跨入口打开或切树后，两处提示可能短暂不同步。
 
-### 10.6 `partial` 状态残留
-
-面板只做整包，但 DB `CHECK` 与 `deriveSubmissionStatus` 仍保留 `partial`；`resolveItem` 路径会产生该状态。历史数据里可能读到。
-
-### 10.7 记账失败不回滚
+### 10.6 记账失败不回滚
 
 `publishPending` 中 `resolveAll` 失败只弹 warning，本机与云端已一致但 item 仍 `pending`。该包在服务端仍算开放，会继续挡住同作者后续包，需人工处理。
 
@@ -473,7 +467,7 @@ alice@example.com  ·  2 次提交
 ```
 # SQL / Edge
 supabase/migrations/20261204000001_init_schema.sql   # 两张包表 + RLS + push_tree 发布闸门
-supabase/functions/tree-changes/index.ts             # submit / list / get / withdraw / resolveItem / resolveAll
+supabase/functions/tree-changes/index.ts             # submit / list / get / withdraw / resolveAll
 supabase/functions/tree-changes/checkDependencies.ts # 提交时同包依赖一致性
 supabase/functions/invite-tree/index.ts              # 邀请创建 / 接受 / 撤销 / 离开
 

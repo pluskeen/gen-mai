@@ -17,7 +17,6 @@ const svc = vi.hoisted(() => ({
 
 const api = vi.hoisted(() => ({
   listChanges: vi.fn(),
-  resolveChangeItem: vi.fn(),
   resolveAllChanges: vi.fn(),
 }))
 
@@ -96,7 +95,6 @@ beforeEach(() => {
   localStorage.clear()
   // 默认：同作者一笔开放包，满足 applySelection / rejectAll 的顺序校验
   mockOwnerGroups([OPEN_SUB])
-  api.resolveChangeItem.mockResolvedValue({ status: 'partial' })
   api.resolveAllChanges.mockResolvedValue({ status: 'rejected' })
 })
 
@@ -115,7 +113,7 @@ describe('useChangeReview · 写入本机（阶段一）', () => {
     expect(result.ok).toBe(true)
     expect(tree.members.map(m => m.id)).toEqual([1, 9])
     expect(publish).not.toHaveBeenCalled()
-    expect(api.resolveChangeItem).not.toHaveBeenCalled()
+    expect(api.resolveAllChanges).not.toHaveBeenCalled()
     expect(review.hasUnpublished.value).toBe(true)
   })
 
@@ -358,20 +356,6 @@ describe('useChangeReview · 撤回本机写入', () => {
 })
 
 describe('useChangeReview · 拒绝', () => {
-  it('拒绝单条不需要发布', async () => {
-    seedTree()
-    const { review } = setup()
-    const result = await review.rejectItem({ submissionId: 's1', itemId: 'i1', note: '重复' })
-
-    expect(result.ok).toBe(true)
-    expect(api.resolveChangeItem).toHaveBeenCalledWith({
-      submissionId: 's1',
-      itemId: 'i1',
-      decision: 'reject',
-      note: '重复',
-    })
-  })
-
   it('整包拒绝', async () => {
     seedTree()
     const { review } = setup()
