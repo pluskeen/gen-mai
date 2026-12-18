@@ -315,7 +315,6 @@ describe('useChangePreview · 门槛与互斥', () => {
     const baseBefore = localStorage.getItem(`zu_pu_submitted_base_${TREE_ID}`)
 
     await preview.start({ submissionId: SUB_ID, items })
-    expect(review.pendingResolutions.value).toEqual([])
     expect(review.hasUnpublished.value).toBe(false)
     // 预览不落盘：本地数据键仍是预览前内容
     const stored = JSON.parse(localStorage.getItem(`zu_pu_tree_${TREE_ID}`))

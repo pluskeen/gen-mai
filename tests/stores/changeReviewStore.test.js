@@ -58,56 +58,38 @@ describe('changeReviewStore · 协作闸门', () => {
   })
 })
 
-describe('changeReviewStore · 未发布清单', () => {
+/**
+ * 提交包预览（§8.3.1）：状态挂 store，因为画布与抽屉各在一处。
+ * 同一时刻只允许一个包处于预览。
+ */
+describe('changeReviewStore · 预览态', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
   })
 
-  it('按树归属；clear 后两处都空', () => {
+  it('未预览时 previewFor 为空', () => {
     const store = useChangeReviewStore()
-    store.appendPendingResolution('t1', { submissionId: 's1', itemIds: ['i1'] }, { members: [] })
-    expect(store.hasUnpublishedFor('t1')).toBe(true)
-    expect(store.hasUnpublishedFor('t2')).toBe(false)
-    expect(store.unpublishedCountFor('t1')).toBe(1)
-    expect(store.rollbackSnapshot).toEqual({ members: [] })
-
-    store.clearUnpublished()
-    expect(store.hasUnpublishedFor('t1')).toBe(false)
-    expect(store.pendingResolutions).toEqual([])
-    expect(store.rollbackSnapshot).toBe(null)
+    expect(store.previewFor('t1')).toBe(null)
+    expect(store.isPreviewing('t1')).toBe(false)
   })
 
-  it('同树追加共用首次快照；换树写入会清掉旧清单', () => {
+  it('按树隔离：别的树读不到这棵树的预览', () => {
     const store = useChangeReviewStore()
-    const snap1 = { members: [1] }
-    const snap2 = { members: [2] }
-    store.appendPendingResolution('t1', { submissionId: 's1', itemIds: ['i1'] }, snap1)
-    store.appendPendingResolution('t1', { submissionId: 's2', itemIds: ['i2'] }, snap2)
-    expect(store.pendingResolutions).toHaveLength(2)
-    expect(store.rollbackSnapshot).toEqual(snap1)
-
-    store.appendPendingResolution('t2', { submissionId: 's3', itemIds: ['i3'] }, snap2)
-    expect(store.unpublishedTreeId).toBe('t2')
-    expect(store.pendingResolutions).toEqual([{ submissionId: 's3', itemIds: ['i3'] }])
-    expect(store.rollbackSnapshot).toEqual(snap2)
+    store.setPreview('t1', 's1', { memberAdded: [1] }, { members: [] })
+    expect(store.isPreviewing('t1')).toBe(true)
+    expect(store.isPreviewing('t1', 's1')).toBe(true)
+    expect(store.isPreviewing('t1', 's2')).toBe(false)
+    expect(store.isPreviewing('t2')).toBe(false)
+    expect(store.previewFor('t2')).toBe(null)
   })
 
-  it('markPublished 后进入待记账；retain 只留失败包', () => {
+  it('clearPreview 后整体清空（含快照）', () => {
     const store = useChangeReviewStore()
-    store.appendPendingResolution('t1', { submissionId: 's1', itemIds: ['i1'] }, { members: [] })
-    store.appendPendingResolution('t1', { submissionId: 's2', itemIds: ['i2'] })
-    store.markPublished('t1', '2026-12-15T07:00:00Z')
-
-    expect(store.publishedAtFor('t1')).toBe('2026-12-15T07:00:00Z')
-    expect(store.needsRecordFor('t1')).toBe(true)
-    expect(store.rollbackSnapshot).toBe(null)
-
-    store.retainPendingResolutions('t1', [{ submissionId: 's2', itemIds: ['i2'] }])
-    expect(store.pendingResolutions).toEqual([{ submissionId: 's2', itemIds: ['i2'] }])
-    expect(store.needsRecordFor('t1')).toBe(true)
-
-    store.retainPendingResolutions('t1', [])
-    expect(store.hasUnpublishedFor('t1')).toBe(false)
-    expect(store.publishedAtFor('t1')).toBe(null)
+    store.setPreview('t1', 's1', { memberAdded: [1] }, { members: [] })
+    store.clearPreview()
+    expect(store.previewTreeId).toBe(null)
+    expect(store.previewSubmissionId).toBe(null)
+    expect(store.previewMarks).toBe(null)
+    expect(store.previewSnapshot).toBe(null)
   })
 })

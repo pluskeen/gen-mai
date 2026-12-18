@@ -3,39 +3,45 @@ import {
   canMergeSubmission,
   formatSubmissionTime,
   isOpenSubmission,
+  isPublished,
+  reviewProgress,
   reviewProgressLabel,
   sortSubmissionsAsc,
-  splitReviewProgress,
   unresolvedOpenSubmissionIds,
 } from '../../src/services/changeReviewOrder.js'
 
-const open = (id, createdAt) => ({
+/** 状态只存在提交上（§11），条目不再带 status */
+const pending = (id, createdAt, total = 1) => ({ id, createdAt, status: 'pending', total })
+const accepted = (id, createdAt, resolvedAt, total = 1) => ({
   id,
   createdAt,
-  items: [{ id: `${id}-i`, status: 'pending' }],
+  status: 'accepted',
+  resolvedAt,
+  total,
 })
-
-const closed = (id, createdAt) => ({
+const rejected = (id, createdAt, resolvedAt) => ({
   id,
   createdAt,
-  items: [{ id: `${id}-i`, status: 'accepted' }],
+  status: 'rejected',
+  resolvedAt,
+  total: 1,
 })
 
 describe('changeReviewOrder', () => {
   it('组内按提交时间正序', () => {
     const sorted = sortSubmissionsAsc([
-      open('b', '2026-12-16T12:00:00Z'),
-      open('a', '2026-12-16T10:00:00Z'),
-      open('c', '2026-12-16T11:00:00Z'),
+      pending('b', '2026-12-16T12:00:00Z'),
+      pending('a', '2026-12-16T10:00:00Z'),
+      pending('c', '2026-12-16T11:00:00Z'),
     ])
     expect(sorted.map(s => s.id)).toEqual(['a', 'c', 'b'])
   })
 
-  it('仅最早一笔仍开放的提交可合并', () => {
+  it('仅最早一笔仍 pending 的提交可合并', () => {
     const list = [
-      closed('s0', '2026-12-16T09:00:00Z'),
-      open('s1', '2026-12-16T10:00:00Z'),
-      open('s2', '2026-12-16T11:00:00Z'),
+      rejected('s0', '2026-12-16T09:00:00Z', '2026-12-16T09:30:00Z'),
+      pending('s1', '2026-12-16T10:00:00Z'),
+      pending('s2', '2026-12-16T11:00:00Z'),
     ]
     expect(canMergeSubmission(list, 's1')).toBe(true)
     expect(canMergeSubmission(list, 's2')).toBe(false)
@@ -43,7 +49,7 @@ describe('changeReviewOrder', () => {
   })
 
   it('全部已结案则不可合并', () => {
-    const list = [closed('s1', '2026-12-16T10:00:00Z')]
+    const list = [accepted('s1', '2026-12-16T10:00:00Z', '2026-12-16T10:05:00Z')]
     expect(isOpenSubmission(list[0])).toBe(false)
     expect(canMergeSubmission(list, 's1')).toBe(false)
   })
@@ -53,37 +59,73 @@ describe('changeReviewOrder', () => {
     expect(formatSubmissionTime('')).toBe('')
   })
 
-  it('未纳入待发布清单的开放包视为仍待处理', () => {
+  it('开放包只看提交级状态，条目不再参与判定', () => {
     const groups = [{
       submissions: [
-        open('s1', '2026-12-16T10:00:00Z'),
-        open('s2', '2026-12-16T11:00:00Z'),
-        closed('s3', '2026-12-16T12:00:00Z'),
+        pending('s1', '2026-12-16T10:00:00Z'),
+        pending('s2', '2026-12-16T11:00:00Z'),
+        accepted('s3', '2026-12-16T12:00:00Z', '2026-12-16T12:05:00Z'),
       ],
     }]
-    expect(unresolvedOpenSubmissionIds(groups, [{ submissionId: 's1' }])).toEqual(['s2'])
-    expect(unresolvedOpenSubmissionIds(groups, [
-      { submissionId: 's1' },
-      { submissionId: 's2' },
-    ])).toEqual([])
+    expect(unresolvedOpenSubmissionIds(groups)).toEqual(['s1', 's2'])
   })
 
-  it('无 items 时用 counts 判定开放', () => {
-    expect(isOpenSubmission({ id: 'x', counts: { pending: 1, conflict: 0 }, items: [] })).toBe(true)
-    expect(isOpenSubmission({ id: 'y', counts: { pending: 0, conflict: 0 }, items: [] })).toBe(false)
+  it('accepted 但未发布不算「开放」——它在等发布，不是在等审合', () => {
+    expect(isOpenSubmission(accepted('s1', '2026-12-16T10:00:00Z', '2026-12-16T10:05:00Z'))).toBe(false)
+    expect(isOpenSubmission(pending('s2', '2026-12-16T11:00:00Z'))).toBe(true)
+  })
+})
+
+describe('isPublished · 由时间推导（§11.2）', () => {
+  const resolved = '2026-12-16T10:05:00Z'
+
+  it('accepted 且 resolved_at 早于 updated_at → 已发布', () => {
+    expect(isPublished(accepted('s1', '2026-12-16T10:00:00Z', resolved), '2026-12-16T11:00:00Z'))
+      .toBe(true)
   })
 
-  it('已合并条数要从队列里减掉，避免与待合并重复计数', () => {
-    // 写入 1 条、队列共 3 条 → 已合并 1、待合并 2
-    expect(splitReviewProgress({ pendingTotal: 3, merged: 1 })).toEqual({ merged: 1, remaining: 2 })
-    // 全部写入 → 待合并 0
-    expect(splitReviewProgress({ pendingTotal: 3, merged: 3 })).toEqual({ merged: 3, remaining: 0 })
-    // merged 超过队列（理论上不该发生）时不出现负数
-    expect(splitReviewProgress({ pendingTotal: 1, merged: 2 })).toEqual({ merged: 2, remaining: 0 })
-    expect(splitReviewProgress()).toEqual({ merged: 0, remaining: 0 })
+  it('accepted 但 resolved_at 晚于 updated_at → 待发布', () => {
+    expect(isPublished(accepted('s1', '2026-12-16T10:00:00Z', '2026-12-16T12:00:00Z'), resolved))
+      .toBe(false)
   })
 
-  it('部分写入显示已合并 / 待合并，全部写入显示待发布', () => {
+  it('非 accepted 一律不算已发布', () => {
+    expect(isPublished(pending('s1', '2026-12-16T10:00:00Z'), '2026-12-16T11:00:00Z')).toBe(false)
+    expect(isPublished(rejected('s2', '2026-12-16T10:00:00Z', resolved), '2026-12-16T11:00:00Z'))
+      .toBe(false)
+  })
+
+  it('缺少任一时间戳时不下结论', () => {
+    expect(isPublished(accepted('s1', '2026-12-16T10:00:00Z', resolved), null)).toBe(false)
+    expect(isPublished({ ...accepted('s1', '2026-12-16T10:00:00Z', resolved), resolvedAt: null }, resolved))
+      .toBe(false)
+  })
+})
+
+describe('reviewProgress · 状态条进度', () => {
+  it('pending 与 accepted 互不重叠，不需要相减', () => {
+    const list = [
+      pending('s1', '2026-12-16T10:00:00Z', 3),
+      accepted('s2', '2026-12-16T09:00:00Z', '2026-12-16T09:30:00Z', 2),
+    ]
+    // updated_at 还没推进 → s2 是「待发布」
+    expect(reviewProgress(list, '2026-12-16T09:00:00Z'))
+      .toEqual({ merged: 2, remaining: 3, unpublished: 2, published: 0 })
+  })
+
+  it('发布后同一批包从待发布变成已发布', () => {
+    const list = [accepted('s2', '2026-12-16T09:00:00Z', '2026-12-16T09:30:00Z', 2)]
+    expect(reviewProgress(list, '2026-12-16T10:00:00Z'))
+      .toEqual({ merged: 2, remaining: 0, unpublished: 0, published: 1 })
+  })
+
+  it('空列表 / 缺字段不报错', () => {
+    expect(reviewProgress()).toEqual({ merged: 0, remaining: 0, unpublished: 0, published: 0 })
+    expect(reviewProgress([{ id: 'x' }], null))
+      .toEqual({ merged: 0, remaining: 0, unpublished: 0, published: 0 })
+  })
+
+  it('部分处理显示已合并 / 待合并，全部处理显示待发布', () => {
     expect(reviewProgressLabel({ merged: 1, remaining: 2 })).toBe('1 条已合并，2 条待合并')
     expect(reviewProgressLabel({ merged: 3, remaining: 0 })).toBe('3 条已合并，待发布')
   })

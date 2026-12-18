@@ -54,7 +54,7 @@ import { computed, ref, watch } from 'vue'
 import { useChangeSubmit } from '../../composables/useChangeSubmit'
 import { useChangePreview } from '../../composables/useChangePreview'
 import { useChangeReview } from '../../composables/useChangeReview'
-import { reviewProgressLabel, splitReviewProgress } from '../../services/changeReviewOrder'
+import { reviewProgress, reviewProgressLabel } from '../../services/changeReviewOrder'
 import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
@@ -97,10 +97,10 @@ const {
 
 const {
   pendingTotal,
-  unpublishedCount: reviewUnpublishedCount,
   hasUnpublished: reviewHasUnpublished,
   hasUnresolvedOpen,
-  needsRecord: reviewNeedsRecord,
+  updatedAt: reviewUpdatedAt,
+  groups: reviewGroups,
   lastError: reviewError,
   refresh: refreshReview,
 } = reviewState
@@ -108,14 +108,10 @@ const {
 const submitDialogVisible = ref(false)
 const mergeDialogVisible = ref(false)
 
-/**
- * 部分写入本地后的药丸口径：
- *   merged    —— 本轮已写入本地、等待发布的条数（接受是以「条」为单位的）
- *   remaining —— 服务端仍是开放状态、但还没写进本地的条数
- * 尚未发布时服务端不会把这些条目标成 accepted，所以 pendingTotal 里仍包含
- * 已合并的那些，剩余量必须减掉 merged，否则会重复计数。
- */
-const mergedCount = computed(() => reviewUnpublishedCount.value)
+/** 全部提交（跨作者），用于算进度文案 */
+const allSubmissions = computed(() =>
+  reviewGroups.value.flatMap(g => g.submissions ?? []),
+)
 
 /** 合并面板可被协作面板 / 树列表打开，用 store 做开关 */
 const reviewStore = useChangeReviewStore()
@@ -141,6 +137,9 @@ const isInitialLoading = computed(() => statusLoading.value && !hasLoadedOnce.va
 
 /** 查询失败：保留可点重试的入口（失败时不能静默变成「没有待审」） */
 const refreshFailed = ref(false)
+
+/** 物化被跳过的提示去重标记（`treeId:submissionIds`） */
+const materializeHinted = ref(null)
 
 const contentVisible = computed(() => {
   if (!activeTreeId.value) return false
@@ -178,10 +177,9 @@ const liveLabel = computed(() => {
   // 预览优先：用户刚点了预览，画布是临时态，先告诉他怎么退出
   if (previewActive.value) return '预览中 · 未写入正式流程'
   if (reviewHasUnpublished.value) {
-    if (reviewNeedsRecord.value) return '已发布到云端，待确认接受'
-    // 部分写入 → 「N 条已合并，M 条待合并」；全部写入 → 「N 条已合并，待发布」
+    // 部分处理 → 「N 条已合并，M 条待合并」；全部处理 → 「N 条已合并，待发布」
     return reviewProgressLabel(
-      splitReviewProgress({ pendingTotal: pendingTotal.value, merged: mergedCount.value }),
+      reviewProgress(allSubmissions.value, reviewUpdatedAt.value),
     )
   }
   if (role.value === 'owner') {
@@ -226,6 +224,44 @@ function syncCollabGate() {
 function commitDisplay() {
   displayLabel.value = liveLabel.value
   displayTone.value = liveTone.value
+}
+
+/**
+ * 跨设备物化（§11.4 ③）：本机可能落后于「已接受未发布」的包。
+ *
+ * 只在 owner 且已对齐云端时执行 —— 不对齐说明本机有自己的改动，
+ * 这时贸然重放会覆盖用户正在编辑的内容，交给用户手动同步。
+ * materializeGraph 内部已保证幂等，重复执行不会重复写入。
+ */
+async function materializeAccepted() {
+  // 预览中不能动正式图：快照是按预览前的图拍的
+  if (previewActive.value) return
+  if (!review.hasPendingMaterialize.value) {
+    materializeHinted.value = null
+    return
+  }
+  if (!review.isAligned()) {
+    // 本机有未发布的编辑，不能自动补写；提示一次，避免用户完全察觉不到
+    hintMaterializeBlocked()
+    return
+  }
+  const result = await review.materializeLocal()
+  if (result?.applied?.length) {
+    // 物化改变了本机树，通知外层重排 / 重跑校验
+    emit('reviewed')
+  }
+  if (result?.skipped?.length) {
+    ElMessage.warning('有已接受的变更无法写入本地，请打开合并面板查看')
+  }
+}
+
+/** 物化被跳过时提示一次（同一棵树同一批包只提示一次） */
+function hintMaterializeBlocked() {
+  const id = activeTreeId.value
+  const signature = `${id}:${review.pendingMaterialize.value.map(s => s.id).join(',')}`
+  if (materializeHinted.value === signature) return
+  materializeHinted.value = signature
+  ElMessage.info('另有已接受的变更未写入本机，同步后可补齐')
 }
 
 /** 整条可点：按当前状态打开对应面板；查询失败则重试 */
@@ -275,6 +311,9 @@ async function refreshAll() {
     // refreshReview 失败时会记录 lastError，但不抛错；两处都要看
     const failed = Boolean(submitError.value) || Boolean(reviewError.value)
     refreshFailed.value = failed
+    if (!failed && role.value === 'owner') {
+      await materializeAccepted()
+    }
     commitDisplay()
   } catch (e) {
     console.warn('[change status] refresh', e)
@@ -296,9 +335,10 @@ watch(
   (vals, oldVals) => {
     const nextId = vals?.[0]
     const prevId = oldVals?.[0]
-    // 切换激活树时清掉共享未发布清单，避免状态条/抽屉各持一份影子状态
+    // 切树时预览必须还原（它属于打开它的那棵树）；未发布清单已不存在，
+    // 状态全部按查询结果重算。
     if (prevId !== undefined && nextId !== prevId) {
-      reviewStore.clearUnpublished()
+      previewState.stop({ silent: true })
     }
     hasLoadedOnce.value = false
     refreshAll()
@@ -348,7 +388,7 @@ function handleMerged() {
 async function handleReviewed() {
   await refreshAll()
   // 向上转发：本机树已被合并改动，Home 要重跑校验并刷新视图
-  // 未发布状态已由 changeReviewStore.pendingResolutions 共享，无需再传布尔影子
+  // 未发布状态已由服务端提交状态（accepted + resolved_at > updated_at）驱动，无需再传布尔影子
   emit('reviewed')
 }
 

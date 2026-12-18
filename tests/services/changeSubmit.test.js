@@ -123,9 +123,9 @@ describe('错误码解析', () => {
   })
 
   it('data 里带 error 时也按码抛出', async () => {
-    mock.invoke.mockResolvedValue({ data: { error: 'NOT_PUBLISHED' }, error: null })
+    mock.invoke.mockResolvedValue({ data: { error: 'ORDER_LOCKED' }, error: null })
     await expect(listChanges({ treeId: 't1' }))
-      .rejects.toMatchObject({ code: 'NOT_PUBLISHED', message: '还没发布到云端，请先同步' })
+      .rejects.toMatchObject({ code: 'ORDER_LOCKED', message: '需先合并该协作者更早的提交' })
   })
 })
 

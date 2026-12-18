@@ -10,17 +10,19 @@
  *   list        owner / editor  列表（owner 按作者分组；editor 仅自己的包）
  *   get         owner / 作者    包头 + 全部条目
  *   withdraw    author  仅 pending 可整包撤回
- *   resolveAll  owner   记账整包 pending / conflict 条目（接受必须带 appliedUpdatedAt）
+ *   resolveAll  owner   整包接受 / 拒绝，当场写状态（§11）
  *
- * 为什么 accept 要带 appliedUpdatedAt：
- *   应用发生在 owner 本机，必须 push 成功后才算接受。客户端顺序是
- *   应用 → push_tree 成功（拿到新 updated_at）→ resolveAll(appliedUpdatedAt)。
- *   服务端校验 trees.updated_at == appliedUpdatedAt，从根上杜绝
- *   「列表显示已接受、云端其实没变」。
+ * 状态模型（§11）：状态只存在提交上，条目不带状态。
+ *   pending → accepted（内容已写入 owner 本地）/ rejected / withdrawn
+ * 「已发布」不单独存：accepted 且 resolved_at < trees.updated_at 即为已发布。
+ *
+ * 因此 resolveAll 不再需要 appliedUpdatedAt，也不再校验「是否已发布」：
+ * accepted 表示「已写进 owner 本地」，发布与否由时间推导，写状态即事实。
+ * 对应地，发布闸门必须把 accepted 也算进去（见 20261218000001 迁移）。
  *
  * 错误码（前端按码给文案，不要匹配 message）：
  *   INVALID_PARAMS / UNAUTHORIZED / TREE_NOT_FOUND / NOT_COLLABORATOR
- *   NOT_TREE_OWNER / BASE_STALE / NOT_PUBLISHED / SUBMISSION_NOT_FOUND
+ *   NOT_TREE_OWNER / BASE_STALE / SUBMISSION_NOT_FOUND
  *   SUBMISSION_NOT_PENDING / ITEM_NOT_PENDING / ORDER_LOCKED
  */
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -162,7 +164,7 @@ async function loadItems(admin: any, submissionIds: string[]) {
   const { data, error } = await admin
     .from("tree_change_items")
     .select(
-      "id, submission_id, sort_index, kind, target_member_id, target_relation_id, before, after, status, resolve_note, resolved_at",
+      "id, submission_id, sort_index, kind, target_member_id, target_relation_id, before, after",
     )
     .in("submission_id", submissionIds)
     .order("sort_index", { ascending: true });
@@ -199,9 +201,6 @@ function shapeItem(row: any) {
     targetRelationId: row.target_relation_id,
     before: row.before ?? {},
     after: row.after ?? {},
-    status: row.status,
-    resolveNote: row.resolve_note ?? null,
-    resolvedAt: row.resolved_at ?? null,
   };
 }
 
@@ -214,29 +213,13 @@ function shapeSubmission(row: any, items: any[]) {
     basedOnUpdatedAt: row.based_on_updated_at,
     // 内容指纹：判定「是否陈旧」的正确依据（时间戳会被无变化的推送推进）
     basedOnHash: row.based_on_hash ?? null,
+    // 状态直接存库，不再由条目派生（§11）
     status: row.status,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at ?? null,
-    counts: {
-      total: items.length,
-      pending: items.filter((it) => it.status === "pending").length,
-      accepted: items.filter((it) => it.status === "accepted").length,
-      rejected: items.filter((it) => it.status === "rejected").length,
-      conflict: items.filter((it) => it.status === "conflict").length,
-    },
+    total: items.length,
     items: items.map(shapeItem),
   };
-}
-
-/** submission.status 由 items 派生，不单独维护（文档 §5） */
-function deriveSubmissionStatus(items: any[]) {
-  if (!items.length) return "pending";
-  const open = items.filter((it) => it.status === "pending" || it.status === "conflict").length;
-  const accepted = items.filter((it) => it.status === "accepted").length;
-
-  // 整包审合：有未结案条目即 pending；全部结案后按是否有 accepted 区分
-  if (open > 0) return "pending";
-  return accepted > 0 ? "accepted" : "rejected";
 }
 
 // ── 提交校验 ──────────────────────────────────────────────────
@@ -377,7 +360,7 @@ async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number)
   const { data: insertedItems, error: itemErr } = await admin
     .from("tree_change_items")
     .insert(rows)
-    .select("id, submission_id, sort_index, kind, target_member_id, target_relation_id, before, after, status, resolve_note, resolved_at");
+    .select("id, submission_id, sort_index, kind, target_member_id, target_relation_id, before, after");
   if (itemErr) {
     // 包与条目同生共死：条目失败就清掉残包，避免空包进审合列表
     await admin.from("tree_change_submissions").delete().eq("id", submission.id);
@@ -419,6 +402,20 @@ async function handleList(admin: any, user: any, body: any) {
   if (statusFilter && SUBMISSION_STATUSES.has(statusFilter)) {
     query = query.eq("status", statusFilter);
   }
+
+  // owner 侧可见性（§11.2 / §11.4 ②）：
+  //   · pending 一律可见 —— 提交插入与闸门查询不在同一事务，存在极窄竞态
+  //     （包在闸门检查后、push 提交前插入）。若按时间过滤掉，owner 既看不到
+  //     又发不了布，直接死锁。
+  //   · 已结案的，只在「结案时间晚于最近一次发布」时可见 —— 早于发布时刻的
+  //     内容必然已经在正式版里，不需要再处理。
+  // 注意用 resolved_at 而不是 created_at 判定：accepted 但尚未发布的包，
+  // 其 created_at 可能早于 updated_at，按 created_at 会被误隐藏。
+  if (role === "owner" && !cursor) {
+    const publishedAt = tree.updated_at;
+    query = query.or(`status.eq.pending,resolved_at.gt."${publishedAt}"`);
+  }
+
   if (cursor) query = query.lt("created_at", cursor);
 
   const { data: submissions, error } = await query;
@@ -550,63 +547,31 @@ async function handleWithdraw(admin: any, user: any, body: any) {
   return jsonResponse({ success: true, status: "withdrawn" });
 }
 
-// ── resolve（owner 记账；应用在客户端，push 成功后才记账）─────
-
-async function markResolved(admin: any, submissionId: string, updates: any[]) {
-  const nowIso = new Date().toISOString();
-  for (const u of updates) {
-    const patch: any = { status: u.status, resolved_at: nowIso };
-    if (u.note !== undefined) patch.resolve_note = u.note;
-    const { error } = await admin
-      .from("tree_change_items")
-      .update(patch)
-      .eq("id", u.id)
-      .in("status", ["pending", "conflict"]);
-    if (error) throw error;
-  }
-
-  const items = await loadItems(admin, [submissionId]);
-  const nextStatus = deriveSubmissionStatus(items);
-  const settled = nextStatus === "accepted" || nextStatus === "rejected";
-  const { error: subErr } = await admin
-    .from("tree_change_submissions")
-    .update({
-      status: nextStatus,
-      resolved_at: settled ? nowIso : null,
-    })
-    .eq("id", submissionId)
-    .eq("status", "pending");
-  if (subErr) throw subErr;
-
-  return { status: nextStatus, items };
-}
+// ── resolve（owner 接受 / 拒绝；状态当场写，§11）───────────────
 
 /**
- * 接受的门槛：正式云端必须确实已被 owner 发布到 appliedUpdatedAt。
- * 这挡住「标记已接受但 push 其实失败」的假成功。
+ * 整包结案：直接把状态写到提交上。
  *
- * 只比较 `tree.updated_at === appliedUpdatedAt` 是不够的：owner 接受时只写本机，
- * 云端仍停在旧版本，此时拿当前时间戳来记账两边恰好相等，检查形同虚设
- * （实测可以完全不发布就连环把条目标成 accepted）。
- *
- * 所以再加一条：云端版本必须已经越过协作者的提交基线。
- * push_tree 每次都会把 updated_at 严格推进（GREATEST + 1 microsecond），
- * 因此「越过基线」等价于「真的发布过」。
- * 两个判断都用字符串：Postgres 时间戳是微秒精度，一旦经过 Date 就会被截断。
+ * resolved_at 必须取**本次调用时刻**，即「接受动作」发生的时刻。
+ * 不能取 push 成功之后——否则 resolved_at 恒大于 trees.updated_at，
+ * 每个刚发布的包都会被「已发布」的推导永久判成待发布。
  */
-async function assertPublished(admin: any, treeId: string, appliedUpdatedAt: string) {
-  const tree = await loadTree(admin, treeId);
-  if (!tree) return { error: errorResponse(404, "TREE_NOT_FOUND", "族谱不存在") };
-  if (tree.updated_at !== appliedUpdatedAt) {
-    return {
-      error: errorResponse(
-        409,
-        "NOT_PUBLISHED",
-        "云端版本与提交的不一致，请先同步再接受",
-      ),
-    };
-  }
-  return { error: null };
+async function markResolved(admin: any, submissionId: string, decision: string, note: any) {
+  const nowIso = new Date().toISOString();
+  const patch: any = {
+    status: decision === "accept" ? "accepted" : "rejected",
+    resolved_at: nowIso,
+  };
+  if (note !== undefined && note !== null) patch.resolve_note = note;
+
+  const { error } = await admin
+    .from("tree_change_submissions")
+    .update(patch)
+    .eq("id", submissionId)
+    .eq("status", "pending");
+  if (error) throw error;
+
+  return patch;
 }
 
 /**
@@ -636,39 +601,13 @@ async function assertAuthorMergeOrder(admin: any, submission: any) {
   return { error: null };
 }
 
-/**
- * 云端是否已经越过该包的提交基线（= 真的发布过内容）。
- *
- * 用内容指纹判断，而不是时间戳：
- *   push_tree 现已幂等（内容未变不推进 updated_at），但历史数据或未升级的
- *   客户端仍可能留下「时间戳变了但内容没变」的痕迹。指纹只在内容真的
- *   改变时才变，是「确实发布过」的硬证据。
- *
- * 任一侧缺少指纹时回退到时间戳比较，保持向后兼容。
- */
-async function hasPublishedPastBase(admin: any, submission: any) {
-  const tree = await loadTree(admin, submission.tree_id);
-  if (!tree) return false;
-  const baseHash = submission.based_on_hash;
-  if (baseHash && tree.content_hash) return tree.content_hash !== baseHash;
-  return tree.updated_at !== submission.based_on_updated_at;
-}
-
 async function handleResolveAll(admin: any, user: any, body: any) {
   const submissionId = trimmed(body?.submissionId);
   const decision = trimmed(body?.decision);
-  const appliedUpdatedAt = trimmed(body?.appliedUpdatedAt);
 
   if (!submissionId) return errorResponse(400, "INVALID_PARAMS", "缺少 submissionId");
   if (decision !== "accept" && decision !== "reject") {
     return errorResponse(400, "INVALID_PARAMS", "decision 只能是 accept 或 reject");
-  }
-  if (decision === "accept" && !appliedUpdatedAt) {
-    return errorResponse(
-      400,
-      "INVALID_PARAMS",
-      "接受变更必须先发布到云端并带上 appliedUpdatedAt",
-    );
   }
 
   const submission = await loadSubmission(admin, submissionId);
@@ -687,33 +626,19 @@ async function handleResolveAll(admin: any, user: any, body: any) {
   if (orderError) return orderError;
 
   const items = await loadItems(admin, [submissionId]);
-  const targets = items.filter((it) => it.status === "pending" || it.status === "conflict");
-  if (!targets.length) {
+  if (!items.length) {
     return errorResponse(409, "ITEM_NOT_PENDING", "没有待处理的条目");
   }
 
-  if (decision === "accept") {
-    const { error } = await assertPublished(admin, submission.tree_id, appliedUpdatedAt);
-    if (error) return error;
-    if (!(await hasPublishedPastBase(admin, submission))) {
-      return errorResponse(409, "NOT_PUBLISHED", "云端版本未变化，请先发布本机改动再接受");
-    }
-  }
-
   const note = typeof body?.note === "string" ? body.note.trim() : null;
-  const result = await markResolved(
-    admin,
-    submissionId,
-    targets.map((it) => ({
-      id: it.id,
-      status: decision === "accept" ? "accepted" : "rejected",
-      note,
-    })),
-  );
+  // 状态当场写：resolved_at = 本次接受 / 拒绝的时刻（§11.2）
+  const result = await markResolved(admin, submissionId, decision, note);
 
   return jsonResponse({
     status: result.status,
-    items: result.items.map(shapeItem),
+    resolvedAt: result.resolved_at ?? null,
+    total: items.length,
+    items: items.map(shapeItem),
   });
 }
 

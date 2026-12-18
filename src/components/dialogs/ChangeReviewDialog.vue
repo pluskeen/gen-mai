@@ -21,36 +21,20 @@
           提交后由拥有者合并，通过后才会进入正式版
         </p>
         <div v-if="hasUnpublished" class="crd-publish-bar">
-          <template v-if="needsRecord">
-            <span class="crd-publish-hint">
-              已发布到云端，{{ unpublishedCount }} 条待确认接受
-            </span>
-            <el-button
-              type="primary"
-              size="small"
-              :loading="busy"
-              :disabled="!canRecordNow"
-              @click="publishNow"
-            >
-              确认接受
-            </el-button>
-          </template>
-          <template v-else>
-            <span class="crd-publish-hint">
-              已写入本地 {{ unpublishedCount }} 条，尚未发布到云端
-              <template v-if="!canPublishNow"> · 请先处理完所有提交</template>
-            </span>
-            <el-button size="small" :disabled="busy" @click="discard">撤回写入</el-button>
-            <el-button
-              type="primary"
-              size="small"
-              :loading="busy"
-              :disabled="!canPublishNow"
-              @click="publishNow"
-            >
-              立即发布
-            </el-button>
-          </template>
+          <span class="crd-publish-hint">
+            已写入本地 {{ unpublishedCount }} 条，尚未发布到云端
+            <template v-if="!canPublishNow"> · 请先处理完所有提交</template>
+            <span class="crd-publish-tip">如需调整，可直接在画布上修改后一起发布</span>
+          </span>
+          <el-button
+            type="primary"
+            size="small"
+            :loading="busy"
+            :disabled="!canPublishNow"
+            @click="publishNow"
+          >
+            立即发布
+          </el-button>
         </div>
       </div>
 
@@ -81,7 +65,7 @@
             <header class="crd-sub-head">
               <time class="crd-time" :datetime="sub.createdAt">{{ formatTime(sub.createdAt) }}</time>
               <span class="crd-sep">·</span>
-              <span class="crd-count">{{ sub.counts.total }} 条</span>
+              <span class="crd-count">{{ sub.total }} 条</span>
               <span class="crd-sep">·</span>
               <span class="crd-pill" :class="`crd-pill--${statusTone(sub)}`">
                 {{ statusText(sub) }}
@@ -118,22 +102,17 @@
                       <p v-if="!rows.length" class="crd-detail-empty">无字段明细</p>
                     </template>
                   </div>
-                  <p v-if="item.status === 'conflict'" class="crd-conflict">正式版已改动</p>
-                  <p v-else-if="item.status === 'rejected' && item.resolveNote" class="crd-note">
-                    拒绝原因：{{ item.resolveNote }}
-                  </p>
                 </div>
-
-                <span v-if="!isOpen(item)" class="crd-item-status" :class="`is-${item.status}`">
-                  {{ itemStatusText(item.status) }}
-                </span>
               </li>
             </ul>
 
             <p v-if="closureHint(sub)" class="crd-closure">{{ closureHint(sub) }}</p>
 
             <!-- 整包操作：不可勾选单条；同作者须先处理更早的提交 -->
-            <footer v-if="canReview && isOpenSub(sub)" class="crd-sub-actions">
+            <footer
+              v-if="canReview && (isOpenSub(sub) || isLocalPending(sub))"
+              class="crd-sub-actions"
+            >
               <template v-if="isLocalPending(sub)">
                 <span class="crd-picked">已写入本地，待发布</span>
               </template>
@@ -225,6 +204,7 @@ import {
   formatSubmissionTime,
   isOpenItem,
   isOpenSubmission,
+  isPublished,
 } from '../../services/changeReviewOrder'
 import {
   buildMemberMap,
@@ -240,7 +220,7 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false },
   treeId: { type: String, default: '' },
   treeName: { type: String, default: '当前族谱' },
-  /** 发布本机正式树：(treeId) => Promise<{updatedAt} | null>（由 Home 传入，避免第二个 useCloudSync 实例） */
+  /** 发布本机正式树：(treeId, options) => Promise<{updatedAt} | null>（由 Home 传入，避免第二个 useCloudSync 实例） */
   publish: { type: Function, required: true },
 })
 const emit = defineEmits(['update:modelValue', 'reviewed', 'previewed'])
@@ -264,9 +244,7 @@ const expanded = reactive({})
 
 const hasUnpublished = computed(() => review.hasUnpublished.value)
 const unpublishedCount = computed(() => review.unpublishedCount.value)
-const needsRecord = computed(() => review.needsRecord.value)
 const canPublishNow = computed(() => review.canPublishNow.value)
-const canRecordNow = computed(() => review.canRecordNow.value)
 
 const confirmVisible = ref(false)
 const confirmCount = ref(0)
@@ -303,6 +281,7 @@ function canExpand(item) {
 }
 
 function isOpen(item) {
+  // 条目本身不再带状态（§11），是否已处理由所属包的状态决定
   return isOpenItem(item)
 }
 
@@ -310,8 +289,10 @@ function isOpenSub(sub) {
   return isOpenSubmission(sub)
 }
 
+/** 整包里待处理的条目。条目不带状态，所以包是 pending 时就视为全部待处理 */
 function openItems(sub) {
-  return (sub.items ?? []).filter(isOpen)
+  if (!isOpenSub(sub)) return []
+  return sub.items ?? []
 }
 
 function canAct(group, sub) {
@@ -319,7 +300,8 @@ function canAct(group, sub) {
 }
 
 function isLocalPending(sub) {
-  return review.pendingResolutions.value.some(e => e.submissionId === sub.id)
+  // 已接受但还没发布 = 内容在本机、云端没有（§11.2）
+  return sub.status === 'accepted' && !isPublished(sub, review.updatedAt.value)
 }
 
 /**
@@ -328,7 +310,7 @@ function isLocalPending(sub) {
  */
 function canPreview(sub) {
   if (!canReview.value || !isOpenSub(sub)) return false
-  if (review.hasUnpublished.value || review.needsRecord.value) return false
+  if (review.hasUnpublished.value) return false
   if (previewingId.value && previewingId.value !== sub.id) return false
   return true
 }
@@ -336,8 +318,7 @@ function canPreview(sub) {
 /** §8.1：禁用要给一行原因，而不是把按钮藏起来 */
 function previewBlockedReason(sub) {
   if (canPreview(sub) || previewingId.value === sub.id) return ''
-  if (review.needsRecord.value) return '需先点「确认接受」，再预览其它提交'
-  if (review.hasUnpublished.value) return '需先发布已写入的变更，再预览其它提交'
+  if (review.hasUnpublished.value) return '需先发布已接受的变更，再预览其它提交'
   if (previewingId.value && previewingId.value !== sub.id) return '正在预览其它提交，先取消预览'
   return '当前不可预览'
 }
@@ -372,7 +353,6 @@ function toggleExpand(itemId) {
 }
 
 function statusTone(sub) {
-  if (sub.counts.conflict > 0) return 'warn'
   if (sub.status === 'pending') return 'pending'
   if (sub.status === 'accepted') return 'ok'
   if (sub.status === 'rejected') return 'muted'
@@ -381,19 +361,14 @@ function statusTone(sub) {
 }
 
 function statusText(sub) {
-  if (sub.counts.conflict > 0) return `需处理 ${sub.counts.conflict}`
   if (sub.status === 'pending') return '待审'
-  if (sub.status === 'accepted') return '已接受'
+  if (sub.status === 'accepted') {
+    // 已接受但未发布：内容在本地，需要 owner 点「立即发布」
+    return isPublished(sub, review.updatedAt.value) ? '已接受' : '已接受 · 待发布'
+  }
   if (sub.status === 'rejected') return '已拒绝'
   if (sub.status === 'withdrawn') return '已撤回'
   return sub.status
-}
-
-function itemStatusText(status) {
-  if (status === 'accepted') return '已接受'
-  if (status === 'rejected') return '已拒绝'
-  if (status === 'conflict') return '需处理'
-  return ''
 }
 
 function countsLine(sub) {
@@ -454,7 +429,7 @@ function makeValidator() {
 async function runAccept(sub) {
   const ids = openItems(sub).map(it => it.id)
   if (!ids.length) return
-  // 预览图不能当正式 before：先还原再走两段式写入
+  // 预览图不能当正式 before：先还原再走正式写入
   preview.stopBeforeFormal()
   const items = sub.items
   const deleteCount = items.filter(it => ids.includes(it.id) && it.kind === 'member_delete').length
@@ -493,7 +468,7 @@ async function confirmAccept() {
   }
 }
 
-/** 阶段二：发布本机正式树并确认接受；若已发布则只补确认 */
+/** 发布：把本地正式树推到云端；状态已是 accepted，push 成功即「已发布」 */
 async function publishNow() {
   preview.stopBeforeFormal()
   busy.value = true
@@ -503,25 +478,12 @@ async function publishNow() {
       ElMessage.warning(result.reason ?? '发布未完成')
       return
     }
-    ElMessage.success(`已发布到云端，${result.count} 条已记为接受`)
+    ElMessage.success(`已发布到云端，${result.count} 条`)
     emit('reviewed')
     await refresh()
   } finally {
     busy.value = false
   }
-}
-
-/** 撤回本机已写入但未发布的改动（已发布待记账时不可撤） */
-async function discard() {
-  preview.stopBeforeFormal()
-  const result = review.discardPending()
-  if (result?.ok === false) {
-    ElMessage.warning(result.reason ?? '不能撤回')
-    return
-  }
-  emit('reviewed')
-  await refresh()
-  ElMessage.info('已撤回本地写入')
 }
 
 function handleAcceptAll(sub) {
@@ -609,6 +571,12 @@ function formatTime(ts) {
   line-height: 1.5;
   color: var(--gm-text-primary);
   margin-right: auto;
+}
+/* 接受后不必再找「撤回」：直接在画布改，随这次发布一起上云 */
+.crd-publish-tip {
+  display: block;
+  font-size: 11px;
+  color: var(--gm-text-secondary);
 }
 
 /* 预览中提示（§8.3.1）：虚线边 + 预览色，读作「临时、非正式」 */

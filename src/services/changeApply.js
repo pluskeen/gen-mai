@@ -169,6 +169,25 @@ function mismatchFields(current, before, fields) {
   return out
 }
 
+/** 只用于判断「内容是否相同」的字段：id 是 key，时间戳不参与比较 */
+const IGNORED_COMPARE_FIELDS = new Set(['id', 'createdAt', 'updatedAt'])
+
+/**
+ * 已存在的行是否就是本条要新增的那份内容。
+ *
+ * 仅凭 id 存在不能判定「已应用」：id 可能被另一条并发新增占用（内容不同，
+ * 那是真冲突）。必须逐字段比对 after，才能区分重放与撞车。
+ */
+function sameContent(existing, target) {
+  if (!existing) return false
+  const fields = Object.keys(target ?? {})
+  if (!fields.length) return false
+  return fields.every(field =>
+    IGNORED_COMPARE_FIELDS.has(field)
+      || stableKey(existing[field] ?? null) === stableKey(target[field] ?? null),
+  )
+}
+
 /**
  * 应用一条条目到工作副本；返回 'applied' | 'skipped' | 'conflict'。
  * 一切判定都在写入前完成，避免写一半再回退。
@@ -178,7 +197,9 @@ function applyOne(item, working, indexes) {
 
   switch (item.kind) {
     case 'member_add': {
-      if (memberById.has(item.targetMemberId)) return 'skipped'
+      const existing = memberById.get(item.targetMemberId)
+      // 已应用过（内容一致）→ skipped；id 被占但内容不同 → 真冲突
+      if (existing) return sameContent(existing, item.after) ? 'skipped' : 'conflict'
       const member = { ...(item.after ?? {}) }
       member.id = item.targetMemberId
       members.push(member)
@@ -220,7 +241,9 @@ function applyOne(item, working, indexes) {
     }
 
     case 'relation_add': {
-      if (relById.has(item.targetRelationId)) return 'skipped'
+      const existing = relById.get(item.targetRelationId)
+      // 同 member_add：内容一致即已应用，id 撞车才算冲突
+      if (existing) return sameContent(existing, item.after) ? 'skipped' : 'conflict'
       const relation = { ...(item.after ?? {}) }
       relation.id = item.targetRelationId
       if (!memberById.has(relation.memberId) || !memberById.has(relation.relatedId)) {
@@ -488,6 +511,8 @@ export function detectConflicts(items, graph) {
   const memberExists = id => memberById.has(id) || plannedMemberAdds.has(id)
   const problems = []
 
+  // 判定口径必须与 applyItems 完全一致，否则会出现
+  // 「放行到应用是安全的，却在前置检查被整包拒绝」——刷新后再接受就卡在这里。
   for (const item of items ?? []) {
     if (item.kind === 'member_update') {
       const current = memberById.get(item.targetMemberId)
@@ -503,15 +528,18 @@ export function detectConflicts(items, graph) {
       }
     } else if (item.kind === 'member_delete') {
       const current = memberById.get(item.targetMemberId)
-      if (!current) {
-        problems.push({ itemId: item.id, reason: '正式版已没有该成员' })
-      } else if (item.before?.name !== undefined && (current.name ?? '') !== item.before.name) {
+      // 成员已不存在 = 这条删除已生效（applyItems 同样记 skipped），不是冲突
+      if (!current) continue
+      if (item.before?.name !== undefined && (current.name ?? '') !== item.before.name) {
         problems.push({ itemId: item.id, reason: '正式版已改动' })
       }
     } else if (item.kind === 'relation_update' || item.kind === 'relation_delete') {
       const current = relById.get(item.targetRelationId)
+      // 关系已不存在 = 已删除（relation_delete 已生效 / 成员删除连带），不算冲突
       if (!current) {
-        problems.push({ itemId: item.id, reason: '正式版已没有该关系' })
+        if (item.kind === 'relation_update') {
+          problems.push({ itemId: item.id, reason: '正式版已没有该关系' })
+        }
         continue
       }
       if (item.kind === 'relation_update') {
@@ -524,13 +552,18 @@ export function detectConflicts(items, graph) {
       }
     } else if (item.kind === 'relation_add') {
       const after = item.after ?? {}
-      if (relById.has(item.targetRelationId)) {
-        problems.push({ itemId: item.id, reason: '正式版已有该关系' })
+      const existing = relById.get(item.targetRelationId)
+      if (existing) {
+        // 内容一致 = 已应用（skipped）；id 被占但内容不同 = 真冲突
+        if (!sameContent(existing, after)) {
+          problems.push({ itemId: item.id, reason: '正式版已有该关系' })
+        }
       } else if (!memberExists(after.memberId) || !memberExists(after.relatedId)) {
         problems.push({ itemId: item.id, reason: '关系指向的成员不在正式树中' })
       }
     } else if (item.kind === 'member_add') {
-      if (memberById.has(item.targetMemberId)) {
+      const existing = memberById.get(item.targetMemberId)
+      if (existing && !sameContent(existing, item.after)) {
         problems.push({ itemId: item.id, reason: '正式版已有该成员' })
       }
     } else if (item.kind === 'alias_update') {

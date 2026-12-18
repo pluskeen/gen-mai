@@ -22,10 +22,9 @@ const MESSAGES = {
   NOT_COLLABORATOR:        '你已不在该族谱的协作名单中',
   NOT_TREE_OWNER:          '只有族谱所有者可以合并变更',
   BASE_STALE:              '云端已更新，请先合并再提交',
-  NOT_PUBLISHED:           '还没发布到云端，请先同步',
   SUBMISSION_NOT_FOUND:    '变更包不存在',
   SUBMISSION_NOT_PENDING:  '该提交已被处理，无法撤回',
-  ITEM_NOT_PENDING:        '该条目已处理',
+  ITEM_NOT_PENDING:        '该提交已处理完成',
   ORDER_LOCKED:            '需先合并该协作者更早的提交',
   VALIDATION_FAILED:       '数据校验未通过，请先修正后再提交',
 }
@@ -119,13 +118,13 @@ export function withdrawChange(submissionId) {
 }
 
 /**
- * 整包审合（作用于仍 pending / conflict 的条目）。
+ * 整包审合：状态当场写库（§11）。
+ * accept = 内容已写入 owner 本地；是否已发布由 resolved_at 与 trees.updated_at 推导。
  * @param {object} params
  * @param {string} params.submissionId
  * @param {'accept'|'reject'} params.decision
- * @param {string} [params.appliedUpdatedAt]
  * @param {string} [params.note]
  */
-export function resolveAllChanges({ submissionId, decision, appliedUpdatedAt, note }) {
-  return invoke({ action: 'resolveAll', submissionId, decision, appliedUpdatedAt, note })
+export function resolveAllChanges({ submissionId, decision, note }) {
+  return invoke({ action: 'resolveAll', submissionId, decision, note })
 }

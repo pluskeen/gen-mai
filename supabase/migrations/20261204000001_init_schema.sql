@@ -211,9 +211,21 @@ CREATE TABLE public.tree_change_submissions (
   status              text        NOT NULL DEFAULT 'pending'
                       CHECK (status IN ('pending', 'accepted', 'rejected', 'withdrawn')),
   created_at          timestamptz NOT NULL DEFAULT now(),
-  resolved_at         timestamptz
+  resolved_at         timestamptz,
+  -- 状态与结案时间必须同时成立（§11）：
+  --   pending   还没有结案时间
+  --   accepted  已写入 owner 本地，resolved_at = 接受动作的时刻
+  --   rejected  已拒绝
+  --   withdrawn 作者撤回
+  CONSTRAINT tree_change_submissions_resolved_at_ck CHECK (
+    (status = 'pending'   AND resolved_at IS NULL)
+    OR (status = 'withdrawn' AND resolved_at IS NOT NULL)
+    OR (status IN ('accepted', 'rejected') AND resolved_at IS NOT NULL)
+  )
 );
 
+-- 条目只描述「改什么」，不携带状态（§11.2）：
+-- 整包是唯一审合粒度，条目级状态从未被单独读写。
 CREATE TABLE public.tree_change_items (
   id                 uuid   PRIMARY KEY DEFAULT gen_random_uuid(),
   submission_id      uuid   NOT NULL REFERENCES public.tree_change_submissions(id) ON DELETE CASCADE,
@@ -225,11 +237,7 @@ CREATE TABLE public.tree_change_items (
   target_member_id   bigint,
   target_relation_id bigint,
   before             jsonb  NOT NULL DEFAULT '{}',
-  after              jsonb  NOT NULL,
-  status             text   NOT NULL DEFAULT 'pending'
-                     CHECK (status IN ('pending', 'accepted', 'rejected', 'conflict')),
-  resolve_note       text,
-  resolved_at        timestamptz
+  after              jsonb  NOT NULL
 );
 
 CREATE INDEX tree_change_submissions_author_idx
@@ -241,12 +249,17 @@ COMMENT ON TABLE public.tree_change_submissions IS
   '协作者变更包：一次提交 = 相对某正式版（based_on_updated_at / based_on_hash）的一组改动；正式树不因此变动';
 COMMENT ON COLUMN public.tree_change_submissions.based_on_hash IS
   '提交时基于的正式版内容指纹；与 trees.content_hash 比较判断是否陈旧。时间戳仅作审计，不参与陈旧判定';
+COMMENT ON COLUMN public.tree_change_submissions.status IS
+  'pending=待合并 / accepted=已接受（内容已写入 owner 本地）/ rejected / withdrawn。'
+  '直接存储，不由条目派生；「已发布」由 accepted 且 resolved_at < trees.updated_at 推导';
+COMMENT ON COLUMN public.tree_change_submissions.resolved_at IS
+  '状态变更时刻。accepted 必须取「接受动作」的时刻而不是 push 之后：'
+  '否则 resolved_at 恒大于 trees.updated_at，每个刚发布的包都会被判成待发布';
 COMMENT ON TABLE public.tree_change_items IS
-  '变更包条目：最小可接受粒度（一成员/一关系/一别名）；before 用于应用前冲突判定';
+  '变更包条目：只描述「改什么」（kind / before / after / target_*），不携带状态';
 COMMENT ON COLUMN public.tree_change_items.before IS
-  '应用前正式树中的原值（新增类为空对象）；与当前正式树不一致即判 conflict，禁止静默覆盖';
-COMMENT ON COLUMN public.tree_change_items.status IS
-  'pending/accepted/rejected/conflict；conflict 非终态，可改判 rejected 或对齐后重试';
+  '应用前正式树中的原值（新增类为空对象）；用于应用前一致性判定，'
+  '以及重放时区分「已应用」与「真冲突」';
 
 ALTER TABLE public.tree_change_submissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tree_change_items ENABLE ROW LEVEL SECURITY;
@@ -956,11 +969,14 @@ BEGIN
   -- 新树（v_owner IS NULL）没有变更包，闸门自然放行。
   SELECT user_id INTO v_owner FROM public.trees WHERE id = v_tree_id;
   IF v_owner IS NULL OR v_owner IS NOT DISTINCT FROM v_uid THEN
+    -- ① accepted 也计入：接受只写 owner 本地，云端还没这批内容（§11.4）。
+    --    若放行，updated_at 一推进，这些包就会被「已发布」的推导误判为已上线，
+    --    内容静默丢失且记录从面板消失。
     SELECT count(*)
       INTO v_blocking
       FROM public.tree_change_submissions s
      WHERE s.tree_id = v_tree_id
-       AND s.status = 'pending'
+       AND s.status IN ('pending', 'accepted')
        AND (p_resolving IS NULL OR s.id <> ALL (p_resolving));
 
     IF v_blocking > 0 THEN

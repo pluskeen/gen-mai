@@ -245,13 +245,40 @@ describe('detectConflicts · 勾选前的预判', () => {
     ).toEqual([])
   })
 
-  it('新增成员 id 已存在 → 提示已有该成员', () => {
+  it('新增成员内容已存在（重放）→ 不算冲突', () => {
     expect(
       detectConflicts(
         [{ id: 'i1', kind: 'member_add', targetMemberId: 1, before: {}, after: { id: 1, name: '甲' } }],
         graph([m(1, '甲')]),
       ),
+    ).toEqual([])
+  })
+
+  it('新增成员 id 被占但内容不同 → 仍判冲突', () => {
+    expect(
+      detectConflicts(
+        [{ id: 'i1', kind: 'member_add', targetMemberId: 1, before: {}, after: { id: 1, name: '新人' } }],
+        graph([m(1, '甲')]),
+      ),
     ).toEqual([{ itemId: 'i1', reason: '正式版已有该成员' }])
+  })
+
+  it('删除成员时成员已不存在（重放）→ 不算冲突', () => {
+    expect(
+      detectConflicts(
+        [{ id: 'i1', kind: 'member_delete', targetMemberId: 9, before: { name: '甲' }, after: {} }],
+        graph([m(1, '甲')]),
+      ),
+    ).toEqual([])
+  })
+
+  it('删除关系时关系已不存在（重放）→ 不算冲突', () => {
+    expect(
+      detectConflicts(
+        [{ id: 'i1', kind: 'relation_delete', targetRelationId: 5, before: {}, after: {} }],
+        graph([m(1, '甲')]),
+      ),
+    ).toEqual([])
   })
 
   it('新增关系端点缺失 → 提示', () => {
