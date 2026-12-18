@@ -16,6 +16,10 @@ import {
   updateTreeMeta,
 } from '../services/syncService'
 import { PUBLISH_QUEUE_REASON } from '../services/changeReviewOrder'
+import {
+  consumePreviewSyncSuppression,
+  isPreviewActive,
+} from '../services/previewGuard'
 import { useAuthStore } from '../stores/authStore'
 import { useChangeReviewStore } from '../stores/changeReviewStore'
 import { useTreeListStore } from '../stores/treeListStore'
@@ -205,12 +209,12 @@ export function useCloudSync({ onTreeChanged } = {}) {
     // 不解释原理、不重复按钮含义——用户此刻只需要做决定。
     const lost = `将删除云端 ${lostMembers} 人${lostRelationships ? `、${lostRelationships} 条关系` : ''}`
     const advice = verdict.reason === 'empty-local'
-      ? '本机暂无成员，很可能是数据没加载出来。'
-      : '若本机数据不完整，请先「拉取云端」。'
+      ? '本地暂无成员，很可能是数据没加载出来。'
+      : '若本地数据不完整，请先「拉取云端」。'
 
     try {
       await ElMessageBox.confirm(
-        `云端 ${cloud.members} 人，本机 ${local.members} 人。\n${lost}。\n\n${advice}`,
+        `云端 ${cloud.members} 人，本地 ${local.members} 人。\n${lost}。\n\n${advice}`,
         '这次同步会删除云端数据',
         {
           confirmButtonText: '确认删除并同步',
@@ -368,12 +372,12 @@ export function useCloudSync({ onTreeChanged } = {}) {
    * editor 没有发布通道，只提供「用云端」；他的改动走变更包提交。
    */
   function conflictMessage(treeId, { owner, base }) {
-    if (owner) return `${base}\n\n拉取会用云端覆盖本机。`
+    if (owner) return `${base}\n\n拉取会用云端覆盖本地。`
     const s = localDataSummary(treeId)
     const local = s.members > 0
-      ? `本机 ${s.members} 人 / ${s.relationships} 条关系`
-      : '本机暂无数据'
-    return `${base}\n\n${local}。拉取会用云端覆盖本机；你的改动请用「提交变更」交给维护人。`
+      ? `本地 ${s.members} 人 / ${s.relationships} 条关系`
+      : '本地暂无数据'
+    return `${base}\n\n${local}。拉取会用云端覆盖本地；你的改动请用「提交变更」交给维护人。`
   }
 
   async function handleManualSync() {
@@ -408,7 +412,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
         const choice = await askSyncConflict({
           message: conflictMessage(treeId, { owner, base: '云端有更新的版本。' }),
           pullText: '拉取云端',
-          pushText: '用本机覆盖',
+          pushText: '用本地覆盖',
         })
         if (choice === 'pull') {
           await handlePullFromCloud(treeId)
@@ -430,12 +434,12 @@ export function useCloudSync({ onTreeChanged } = {}) {
       const choice = await askSyncConflict({
         message: conflictMessage(treeId, { owner, base: '云端又有更新，本次推送未生效。' }),
         pullText: '拉取云端',
-        pushText: '用本机覆盖',
+        pushText: '用本地覆盖',
       })
       if (choice === 'pull') await handlePullFromCloud(treeId)
       else if (choice === 'push') {
         await syncToCloud(treeId, true)
-        if (authStore.syncStatus === 'success') ElMessage.success('已用本机覆盖云端')
+        if (authStore.syncStatus === 'success') ElMessage.success('已用本地覆盖云端')
       }
     }
   }
@@ -444,7 +448,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
   async function chooseEditorPull(treeId, cloudTs, localTs) {
     const treeName = treeListStore.trees.find(t => t.id === treeId)?.name ?? '当前族谱'
     const base = !localTs
-      ? `「${treeName}」云端已有数据，本机还没同步过。`
+      ? `「${treeName}」云端已有数据，本地还没同步过。`
       : '其他协作者或维护人已更新云端。'
     try {
       await ElMessageBox.confirm(
@@ -512,11 +516,11 @@ export function useCloudSync({ onTreeChanged } = {}) {
 
         const switchBase = localTs
           ? `「${treeName}」云端有更新。`
-          : `「${treeName}」云端已有数据，本机还没同步过。`
+          : `「${treeName}」云端已有数据，本地还没同步过。`
         const choice = await askSyncConflict({
           message: conflictMessage(newId, { owner, base: switchBase }),
           pullText: '拉取云端',
-          pushText: '保留本机',
+          pushText: '保留本地',
         })
         if (choice === 'pull') {
           const data = await pullTree(newId)
@@ -525,9 +529,9 @@ export function useCloudSync({ onTreeChanged } = {}) {
           // 从未同步：保留本地 → 推到云端
           const fd = readFamilyData(newId)
           const res = await pushGuarded(newId, treeName, fd, null)
-          if (res) ElMessage.success('已保留本机并上传')
+          if (res) ElMessage.success('已保留本地并上传')
         } else if (choice === 'push') {
-          ElMessage.info('已保留本机数据，编辑后会尝试同步')
+          ElMessage.info('已保留本地数据，编辑后会尝试同步')
         }
         // defer：稍后，保持本地视图
       } catch (e) {
@@ -599,9 +603,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
             if (t.id === treeListStore.activeTreeId) activeNeedsReload = true
             treeListStore.deleteTree(t.id)
           }
-          ElMessage.info(
-            `已从本机移除 ${foreign.length} 个属于其他账号的族谱`
-          )
+          ElMessage.info(`已从本地移除 ${foreign.length} 个属于其他账号的族谱`)
         }
 
         // c. 草稿：询问加入当前账号，还是从本机删除（删除为次要按钮）
@@ -617,11 +619,11 @@ export function useCloudSync({ onTreeChanged } = {}) {
           let join = false
           try {
             await ElMessageBox.confirm(
-              `以下族谱是在未登录时创建的，不属于任何账号：\n\n${detail}\n\n加入当前账号后会同步到云端；不加入则从本机删除。`,
+              `以下族谱是在未登录时创建的，不属于任何账号：\n\n${detail}\n\n加入当前账号后会同步到云端；不加入则从本地删除。`,
               '处理本地族谱',
               {
                 confirmButtonText: '加入当前账号',
-                cancelButtonText: '从本机删除',
+                cancelButtonText: '从本地删除',
                 distinguishCancelAndClose: true,
                 type: 'info',
               }
@@ -646,7 +648,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
               if (t.id === treeListStore.activeTreeId) activeNeedsReload = true
               treeListStore.deleteTree(t.id)
             }
-            ElMessage.info(`已从本机删除 ${drafts.length} 个未归属的族谱`)
+            ElMessage.info(`已从本地删除 ${drafts.length} 个未归属的族谱`)
           }
         }
 
@@ -691,10 +693,10 @@ export function useCloudSync({ onTreeChanged } = {}) {
             const choice = await askSyncConflict({
               message: conflictMessage(ct.id, {
                 owner,
-                base: `「${treeName}」本机和云端都有数据，且从未同步过。`,
+                base: `「${treeName}」本地和云端都有数据，且从未同步过。`,
               }),
               pullText: '用云端',
-              pushText: '用本机',
+              pushText: '用本地',
                 })
             if (choice === 'pull') {
               const data = await pullTree(ct.id)
@@ -710,10 +712,10 @@ export function useCloudSync({ onTreeChanged } = {}) {
             const choice = await askSyncConflict({
               message: conflictMessage(ct.id, {
                 owner,
-                base: `「${treeName}」云端比本机新。`,
+                base: `「${treeName}」云端比本地新。`,
               }),
               pullText: '用云端',
-              pushText: '用本机',
+              pushText: '用本地',
                 })
             if (choice === 'pull') {
               try {
@@ -833,6 +835,11 @@ export function useCloudSync({ onTreeChanged } = {}) {
         pushSnapshot(treeId, desc, baseline)
       }
       baseline = cloneGraphState()
+
+      // 预览（§8.3.1）只改内存作展示：不落盘、不入历史、不推云端。
+      // 取消预览的还原那一次也要跳过同步，否则会推一次版本号前进的空改动。
+      const previewSkip = consumePreviewSyncSuppression(treeId)
+      if (isPreviewActive(treeId) || previewSkip) return
 
       // 1. 本地：立即落盘（Vue 的 watcher 已按 tick 合并同一轮的多处改动，
       //    所以「立即」不会变成每个字段都写一次文件）

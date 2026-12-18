@@ -45,6 +45,7 @@
       :chrome="viewSchemeStore.currentScheme.chrome"
       :card-style="viewSchemeStore.currentScheme.cardStyle"
       :title-aliases="treeStore.titleAliases"
+      :preview-marks="previewMarks"
       :readonly="canvasReadonly"
       show-sensitive-tags
       @member-click="handleMemberClick"
@@ -95,6 +96,7 @@
       @export-poster="handleExportPoster"
       :publish="publishTree"
       @reviewed="handleChangeReviewed"
+      @previewed="handlePreviewChanged"
     />
 
     <BottomActions v-model:focus-mode="focusMode" />
@@ -139,6 +141,7 @@ import { useIssueNavigation } from "../composables/useIssueNavigation";
 import { useSelectMode } from "../composables/useSelectMode";
 import { useTreeActions } from "../composables/useTreeActions";
 import { exportPosterPng } from "../services/posterExportService";
+import { endPreview } from "../services/previewGuard";
 import { useChangeReviewStore } from "../stores/changeReviewStore";
 import { useTreeListStore } from "../stores/treeListStore";
 import { useTreeStore } from "../stores/treeStore";
@@ -151,9 +154,15 @@ const changeReviewStore = useChangeReviewStore();
 const familyTreeRef = ref(null);
 const focusMode = ref(false);
 
-/** §1.1 B：协作者未对齐云端时画布与侧栏只读 */
+/** §1.1 B：协作者未对齐云端时画布与侧栏只读；§8.3.1 预览中也只读 */
 const canvasReadonly = computed(() =>
-  changeReviewStore.isEditorCanvasReadonly(treeListStore.activeTreeId),
+  changeReviewStore.isEditorCanvasReadonly(treeListStore.activeTreeId) ||
+  Boolean(changeReviewStore.previewFor(treeListStore.activeTreeId)),
+);
+
+/** §8.3.1：预览标记，供画布用非正式样式区分 */
+const previewMarks = computed(() =>
+  changeReviewStore.previewFor(treeListStore.activeTreeId)?.marks ?? null,
 );
 
 const treeZoom = computed(() => {
@@ -241,6 +250,17 @@ async function handleEmptyImport(e) {
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
+  // 离开编辑页必须还原预览：快照只在本页内存里，不还原会把临时图留在 state 里
+  if (changeReviewStore.previewTreeId) {
+    const snapshot = changeReviewStore.previewSnapshot;
+    if (snapshot) {
+      treeStore.members = snapshot.members;
+      treeStore.relationships = snapshot.relationships;
+      treeStore.titleAliases = { ...snapshot.titleAliases };
+    }
+    endPreview(changeReviewStore.previewTreeId);
+    changeReviewStore.clearPreview();
+  }
 });
 
 watch(
@@ -297,6 +317,11 @@ function handleHistoryRestored() {
 /** 审合后又改了本机树：重新跑校验并回到全图 */
 function handleChangeReviewed() {
   runFullValidation();
+  focusFamilyTree();
+}
+
+/** 预览进入 / 退出会临时改画布：只在需要时重排视口，不改变正式数据 */
+function handlePreviewChanged() {
   focusFamilyTree();
 }
 

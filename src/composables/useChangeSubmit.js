@@ -25,6 +25,7 @@ import { getCloudUpdatedAt, getLocalCloudHash, getLocalCloudTs, setLocalCloudHas
 import { validateFamilyData } from '../utils/dataValidator.js'
 import { useTreeStore } from '../stores/treeStore'
 import { useTreeListStore } from '../stores/treeListStore'
+import { useChangeReviewStore } from '../stores/changeReviewStore'
 
 /** 编辑页顶部状态条的形态 */
 export const CHANGE_STATUS = Object.freeze({
@@ -38,6 +39,7 @@ export const CHANGE_STATUS = Object.freeze({
 export function useChangeSubmit(treeId) {
   const treeStore = useTreeStore()
   const treeListStore = useTreeListStore()
+  const changeReviewStore = useChangeReviewStore()
 
   const base           = ref(null)
   const cloudUpdatedAt = ref(null)
@@ -91,6 +93,17 @@ export function useChangeSubmit(treeId) {
 
   /** 当前本机工作副本（不含时间戳，diff 不比较它们） */
   function workingGraph() {
+    // 预览（§8.3.1）：画布上是「临时应用后的图」，不能参与待提交 diff。
+    // 用预览快照（= 预览前的正式副本）代替，diff 保持为零。
+    const id = currentTreeId()
+    const preview = id ? changeReviewStore.previewFor(id) : null
+    if (preview?.snapshot) {
+      return {
+        members:       preview.snapshot.members,
+        relationships: preview.snapshot.relationships,
+        titleAliases:  preview.snapshot.titleAliases,
+      }
+    }
     return {
       members:       treeStore.members,
       relationships: treeStore.relationships,

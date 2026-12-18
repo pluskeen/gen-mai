@@ -12,6 +12,10 @@
         'has-kinship': showKinship,
         'is-landscape': orientation === 'landscape',
         'is-tilting': tilting,
+        'is-preview': Boolean(previewState),
+        'is-preview-added': previewState === 'added',
+        'is-preview-changed': previewState === 'changed',
+        'is-preview-removed': previewState === 'removed',
       },
     ]"
     :style="cardColorVars"
@@ -101,6 +105,8 @@ const props = defineProps({
   showSensitiveTags: { type: Boolean, default: false },
   /** portrait：竖卡；landscape：横卡（横向树 / 横名条） */
   orientation: { type: String, default: "portrait" },
+  /** 提交包预览标记：null | 'added' | 'changed' | 'removed'（§8.3.1） */
+  previewState: { type: String, default: null },
 });
 const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
 
@@ -347,6 +353,68 @@ onBeforeUnmount(() => {
 }
 .ft-card.has-kinship .ft-card-face {
   padding-top: calc(10px * var(--ft-s));
+}
+
+/* ── 提交包预览（§8.3.1）：非正式样式，不参与导出 / 正式观感 ──
+   一律虚线边框 + 降饱和；待删除再加删除态（对角划 + 更淡）。
+   颜色取 --gm-preview*，缺省时退化为中性灰蓝，避免与「新增绿 / 删除红」抢语义。 */
+.ft-card.is-preview .ft-card-face {
+  border-style: dashed;
+  border-color: var(--gm-preview, #6f8f78);
+  border-left-color: var(--gm-preview, #6f8f78);
+  border-left-style: dashed;
+  box-shadow: none;
+  background-image: linear-gradient(
+    rgba(255, 255, 255, 0.35),
+    rgba(255, 255, 255, 0.35)
+  );
+}
+.ft-card.is-preview .ft-avatar,
+.ft-card.is-preview .ft-card-name,
+.ft-card.is-preview .ft-card-kinship {
+  opacity: 0.78;
+}
+.ft-card.is-preview-changed .ft-card-face {
+  border-color: var(--gm-preview-changed, #5a7285);
+  border-left-color: var(--gm-preview-changed, #5a7285);
+}
+.ft-card.is-preview-removed .ft-card-face {
+  border-color: var(--gm-preview-removed, #a97070);
+  border-left-color: var(--gm-preview-removed, #a97070);
+  opacity: 0.55;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(169, 112, 112, 0.14) 0,
+    rgba(169, 112, 112, 0.14) 2px,
+    transparent 2px,
+    transparent 7px
+  );
+}
+.ft-card.is-preview-removed .ft-card-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--gm-preview-removed, #a97070);
+}
+/* 预览角标：只标识状态，不抢卡片主体 */
+.ft-card.is-preview .ft-card-face::after {
+  content: "预览";
+  position: absolute;
+  top: calc(2px * var(--ft-s, 1));
+  right: calc(4px * var(--ft-s, 1));
+  font-size: calc(8px * var(--ft-s, 1));
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  color: var(--gm-preview, #6f8f78);
+  pointer-events: none;
+}
+.ft-card.is-preview-changed .ft-card-face::after {
+  color: var(--gm-preview-changed, #5a7285);
+}
+.ft-card.is-preview-removed .ft-card-face::after {
+  content: "将删除";
+  color: var(--gm-preview-removed, #a97070);
+}
+.ft-card.is-preview:hover .ft-card-face {
+  box-shadow: none;
 }
 
 /* 竖卡正文区：保持原有纵向排版 */

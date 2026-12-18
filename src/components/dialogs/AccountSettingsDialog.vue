@@ -56,7 +56,7 @@
 
     <!-- 注销账号 -->
     <div v-else class="delete-account-panel">
-      <p class="delete-warning">此操作将永久删除你的账号以及云端与本机所有族谱数据，不可恢复。</p>
+      <p class="delete-warning">此操作将永久删除你的账号以及云端与本地所有族谱数据，不可恢复。</p>
       <el-form label-position="top">
         <el-form-item label="当前密码">
           <el-input
@@ -180,7 +180,7 @@ async function handleDeleteAccount() {
   }
   try {
     await ElMessageBox.confirm(
-      '确认后将永久删除账号与全部族谱数据（云端 + 本机），且不可恢复。',
+      '确认后将永久删除账号与全部族谱数据（云端 + 本地），且不可恢复。',
       '注销账号',
       {
         confirmButtonText: '确认注销',
@@ -198,7 +198,7 @@ async function handleDeleteAccount() {
     treeStore.currentMember = null
     // 不自动建树：注销后进入空状态，由用户显式新建
     emit('update:modelValue', false)
-    ElMessage.success('账号已注销，云端与本机数据已全部删除')
+    ElMessage.success('账号已注销，云端与本地数据已全部删除')
   } catch (e) {
     if (e !== 'cancel') {
       settingsError.value = e.message ?? '注销失败'

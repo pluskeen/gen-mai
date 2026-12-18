@@ -44,6 +44,7 @@
     :tree-name="reviewTreeName"
     :publish="publish"
     @reviewed="handleReviewed"
+    @previewed="handlePreviewed"
   />
 </template>
 
@@ -51,7 +52,9 @@
 import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { useChangeSubmit } from '../../composables/useChangeSubmit'
+import { useChangePreview } from '../../composables/useChangePreview'
 import { useChangeReview } from '../../composables/useChangeReview'
+import { reviewProgressLabel, splitReviewProgress } from '../../services/changeReviewOrder'
 import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
@@ -65,7 +68,7 @@ const props = defineProps({
 })
 
 /** 合并改了本机树之后，Home 需要重跑结构校验并刷新视图 */
-const emit = defineEmits(['reviewed'])
+const emit = defineEmits(['reviewed', 'previewed'])
 
 const treeStore = useTreeStore()
 const treeListStore = useTreeListStore()
@@ -76,6 +79,10 @@ const role = computed(() => treeListStore.activeMyRole)
 
 const submitState = useChangeSubmit(activeTreeId)
 const reviewState = useChangeReview(activeTreeId)
+const previewState = useChangePreview(reviewState, activeTreeId)
+
+/** 预览属于画布，抽屉关掉后仍可能在进行 */
+const previewActive = computed(() => previewState.active.value)
 
 const {
   pendingItems,
@@ -90,6 +97,7 @@ const {
 
 const {
   pendingTotal,
+  unpublishedCount: reviewUnpublishedCount,
   hasUnpublished: reviewHasUnpublished,
   hasUnresolvedOpen,
   needsRecord: reviewNeedsRecord,
@@ -99,6 +107,15 @@ const {
 
 const submitDialogVisible = ref(false)
 const mergeDialogVisible = ref(false)
+
+/**
+ * 部分写入本地后的药丸口径：
+ *   merged    —— 本轮已写入本地、等待发布的条数（接受是以「条」为单位的）
+ *   remaining —— 服务端仍是开放状态、但还没写进本地的条数
+ * 尚未发布时服务端不会把这些条目标成 accepted，所以 pendingTotal 里仍包含
+ * 已合并的那些，剩余量必须减掉 merged，否则会重复计数。
+ */
+const mergedCount = computed(() => reviewUnpublishedCount.value)
 
 /** 合并面板可被协作面板 / 树列表打开，用 store 做开关 */
 const reviewStore = useChangeReviewStore()
@@ -129,6 +146,8 @@ const contentVisible = computed(() => {
   if (!activeTreeId.value) return false
   if (refreshFailed.value) return true
   if (role.value === 'editor') return true
+  // 预览可能是在抽屉里打开的；抽屉关掉后仍要能从状态条退出预览
+  if (previewActive.value) return true
   return pendingTotal.value > 0 || reviewHasUnpublished.value
 })
 
@@ -143,6 +162,7 @@ const canClick = computed(() => hasLoadedOnce.value && contentVisible.value && !
 
 const liveTone = computed(() => {
   if (refreshFailed.value) return 'warn'
+  if (previewActive.value) return 'preview'
   if (reviewHasUnpublished.value) return 'warn'
   if (role.value === 'owner') return 'pending'
   if (isStale.value) return 'warn'
@@ -155,11 +175,14 @@ const liveTone = computed(() => {
 /** 协作者可同时展示多项（如「3 条待合并 · 2 处待提交」），不再互斥盖住 */
 const liveLabel = computed(() => {
   if (refreshFailed.value) return '状态查询失败，点击重试'
+  // 预览优先：用户刚点了预览，画布是临时态，先告诉他怎么退出
+  if (previewActive.value) return '预览中 · 未写入正式流程'
   if (reviewHasUnpublished.value) {
     if (reviewNeedsRecord.value) return '已发布到云端，待确认接受'
-    return hasUnresolvedOpen.value
-      ? '已写入本机，请先处理完所有提交'
-      : '已写入本机，尚未发布到云端'
+    // 部分写入 → 「N 条已合并，M 条待合并」；全部写入 → 「N 条已合并，待发布」
+    return reviewProgressLabel(
+      splitReviewProgress({ pendingTotal: pendingTotal.value, merged: mergedCount.value }),
+    )
   }
   if (role.value === 'owner') {
     return pendingTotal.value > 0 ? `${pendingTotal.value} 条待合并` : '与云端一致'
@@ -212,6 +235,12 @@ function handleBarClick() {
     return
   }
   if (!canClick.value) return
+
+  // 预览中：状态条就是「退出预览」的入口（抽屉关掉后仍可取消）
+  if (previewActive.value) {
+    reviewStore.open(activeTreeId.value)
+    return
+  }
 
   if (reviewHasUnpublished.value) {
     reviewStore.open(activeTreeId.value)
@@ -323,6 +352,11 @@ async function handleReviewed() {
   emit('reviewed')
 }
 
+/** 预览进入 / 退出：本机树只是临时展示变化，不做校验、不触发 reviewed */
+function handlePreviewed() {
+  emit('previewed')
+}
+
 defineExpose({ refreshAll, openReview: () => reviewStore.open(activeTreeId.value) })
 </script>
 
@@ -386,6 +420,11 @@ defineExpose({ refreshAll, openReview: () => reviewStore.open(activeTreeId.value
 .csb--warn { border-color: rgba(192, 117, 46, 0.45); }
 .csb--pending { border-color: rgba(74, 124, 87, 0.4); }
 .csb--submitted { border-color: rgba(74, 124, 87, 0.4); }
+/* 预览中：虚线勾边，和正式状态（实线）区分开 */
+.csb--preview {
+  border-style: dashed;
+  border-color: var(--gm-preview, #6f8f78);
+}
 
 .csb-label {
   font-size: 12px;

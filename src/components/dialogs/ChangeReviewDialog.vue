@@ -10,8 +10,12 @@
       <!-- 说明放顶部；未发布时在此发布，不再用 drawer footer -->
       <div v-if="!loading" class="crd-top">
         <template v-if="canReview">
-          <p class="crd-rule-hint">接受会先写入本机；全部提交处理完后才能发布</p>
+          <p class="crd-rule-hint">接受会先写入本地；全部提交处理完后才能发布</p>
           <p class="crd-rule-hint">同作者按时间依次合并</p>
+          <p v-if="previewActive" class="crd-preview-hint">
+            预览中 · 未写入正式流程
+            <el-button size="small" text @click="stopPreview">取消预览</el-button>
+          </p>
         </template>
         <p v-else class="crd-rule-hint">
           提交后由拥有者合并，通过后才会进入正式版
@@ -33,7 +37,7 @@
           </template>
           <template v-else>
             <span class="crd-publish-hint">
-              已写入本机 {{ unpublishedCount }} 条，尚未发布到云端
+              已写入本地 {{ unpublishedCount }} 条，尚未发布到云端
               <template v-if="!canPublishNow"> · 请先处理完所有提交</template>
             </span>
             <el-button size="small" :disabled="busy" @click="discard">撤回写入</el-button>
@@ -69,7 +73,10 @@
             v-for="sub in group.submissions"
             :key="sub.id"
             class="crd-sub"
-            :class="{ 'crd-sub--locked': canReview && isOpenSub(sub) && !canAct(group, sub) }"
+            :class="{
+              'crd-sub--locked': canReview && isOpenSub(sub) && !canAct(group, sub),
+              'is-previewing': previewingId === sub.id,
+            }"
           >
             <header class="crd-sub-head">
               <time class="crd-time" :datetime="sub.createdAt">{{ formatTime(sub.createdAt) }}</time>
@@ -128,13 +135,22 @@
             <!-- 整包操作：不可勾选单条；同作者须先处理更早的提交 -->
             <footer v-if="canReview && isOpenSub(sub)" class="crd-sub-actions">
               <template v-if="isLocalPending(sub)">
-                <span class="crd-picked">已写入本机，待发布</span>
+                <span class="crd-picked">已写入本地，待发布</span>
               </template>
               <template v-else-if="!canAct(group, sub)">
                 <span class="crd-picked">需先合并该协作者更早的提交</span>
               </template>
               <template v-else>
                 <span class="crd-picked">整包 {{ openItems(sub).length }} 条</span>
+                <el-button
+                  size="small"
+                  :disabled="busy || !canPreview(sub)"
+                  :loading="previewBusy && previewingId === sub.id"
+                  :title="previewBlockedReason(sub)"
+                  @click="togglePreview(sub)"
+                >
+                  {{ previewingId === sub.id ? '取消预览' : '预览' }}
+                </el-button>
                 <el-button
                   size="small"
                   type="primary"
@@ -183,16 +199,16 @@
     <!-- 危险确认：整包写入；含删除时列出数量与红字 -->
     <el-dialog
       v-model="confirmVisible"
-      title="写入本机"
+      title="写入本地"
       width="420px"
       align-center
       append-to-body
     >
-      <p class="crd-confirm-line">将把本包全部 {{ confirmCount }} 条变更写入本机</p>
+      <p class="crd-confirm-line">将把本次提交全部 {{ confirmCount }} 条变更写入本地</p>
       <p v-if="confirmDanger" class="crd-confirm-danger">{{ confirmDanger }}</p>
       <template #footer>
         <el-button @click="confirmVisible = false">取消</el-button>
-        <el-button type="primary" :loading="busy" @click="confirmAccept">写入整包</el-button>
+        <el-button type="primary" :loading="busy" @click="confirmAccept">写入本地</el-button>
       </template>
     </el-dialog>
   </el-drawer>
@@ -200,7 +216,8 @@
 
 <script setup>
 import { ElMessage } from 'element-plus'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { useChangePreview } from '../../composables/useChangePreview'
 import { useChangeReview } from '../../composables/useChangeReview'
 import { planClosure } from '../../services/changeApply'
 import {
@@ -226,10 +243,16 @@ const props = defineProps({
   /** 发布本机正式树：(treeId) => Promise<{updatedAt} | null>（由 Home 传入，避免第二个 useCloudSync 实例） */
   publish: { type: Function, required: true },
 })
-const emit = defineEmits(['update:modelValue', 'reviewed'])
+const emit = defineEmits(['update:modelValue', 'reviewed', 'previewed'])
 
 const treeStore = useTreeStore()
 const review = useChangeReview(() => props.treeId)
+const preview = useChangePreview(review, () => props.treeId)
+
+/** 预览态（§8.3.1）：按钮文案、顶栏提示、与接受/拒绝的互斥 */
+const previewActive = computed(() => preview.active.value)
+const previewingId = computed(() => preview.submissionId.value)
+const previewBusy = ref(false)
 
 const groups = computed(() => review.groups.value)
 const canReview = computed(() => review.canReview.value)
@@ -297,6 +320,51 @@ function canAct(group, sub) {
 
 function isLocalPending(sub) {
   return review.pendingResolutions.value.some(e => e.submissionId === sub.id)
+}
+
+/**
+ * 能否预览：与接受同口径（可操作 + 无待发布写入），
+ * 具体门槛由 useChangePreview.start → planSelection 复核。
+ */
+function canPreview(sub) {
+  if (!canReview.value || !isOpenSub(sub)) return false
+  if (review.hasUnpublished.value || review.needsRecord.value) return false
+  if (previewingId.value && previewingId.value !== sub.id) return false
+  return true
+}
+
+/** §8.1：禁用要给一行原因，而不是把按钮藏起来 */
+function previewBlockedReason(sub) {
+  if (canPreview(sub) || previewingId.value === sub.id) return ''
+  if (review.needsRecord.value) return '需先点「确认接受」，再预览其它提交'
+  if (review.hasUnpublished.value) return '需先发布已写入的变更，再预览其它提交'
+  if (previewingId.value && previewingId.value !== sub.id) return '正在预览其它提交，先取消预览'
+  return '当前不可预览'
+}
+
+async function togglePreview(sub) {
+  if (previewingId.value === sub.id) {
+    stopPreview()
+    return
+  }
+  previewBusy.value = true
+  try {
+    const result = await preview.start({ submissionId: sub.id, items: sub.items })
+    if (!result.ok) {
+      ElMessage.warning(result.reason ?? '无法预览本次提交')
+      return
+    }
+    ElMessage.success('预览中，变更处使用虚线显示')
+    emit('previewed')
+  } finally {
+    previewBusy.value = false
+  }
+}
+
+function stopPreview() {
+  if (!preview.active.value) return
+  preview.stop()
+  emit('previewed')
 }
 
 function toggleExpand(itemId) {
@@ -374,6 +442,11 @@ watch(
   },
 )
 
+onUnmounted(() => {
+  // 只清理面板本地状态；预览属于画布（可能继续显示在状态条上），
+  // 由切换激活树 / 离开编辑页统一还原，见 useChangePreview 与 Home.onBeforeUnmount。
+})
+
 function makeValidator() {
   return () => ({ errors: [] })
 }
@@ -381,6 +454,8 @@ function makeValidator() {
 async function runAccept(sub) {
   const ids = openItems(sub).map(it => it.id)
   if (!ids.length) return
+  // 预览图不能当正式 before：先还原再走两段式写入
+  preview.stopBeforeFormal()
   const items = sub.items
   const deleteCount = items.filter(it => ids.includes(it.id) && it.kind === 'member_delete').length
   const relationDeletes = items.filter(it => ids.includes(it.id) && it.kind === 'relation_delete').length
@@ -388,7 +463,7 @@ async function runAccept(sub) {
   pendingConfirm = { sub, ids }
   confirmCount.value = ids.length
   confirmDanger.value = deleteCount
-    ? `其中删除成员 ${deleteCount} 人${relationDeletes ? `、${relationDeletes} 条关系` : ''}，删除后无法撤销。`
+    ? `其中删除成员 ${deleteCount} 人${relationDeletes ? `、${relationDeletes} 条关系` : ''}。`
     : ''
   confirmVisible.value = true
 }
@@ -410,7 +485,7 @@ async function confirmAccept() {
     }
     confirmVisible.value = false
     pendingConfirm = null
-    ElMessage.success(`已写入本机整包 ${result.appliedIds.length} 条，请点「立即发布」`)
+    ElMessage.success(`已写入 ${result.appliedIds.length} 条`)
     emit('reviewed')
     await refresh()
   } finally {
@@ -420,6 +495,7 @@ async function confirmAccept() {
 
 /** 阶段二：发布本机正式树并确认接受；若已发布则只补确认 */
 async function publishNow() {
+  preview.stopBeforeFormal()
   busy.value = true
   try {
     const result = await review.publishPending(props.publish)
@@ -437,6 +513,7 @@ async function publishNow() {
 
 /** 撤回本机已写入但未发布的改动（已发布待记账时不可撤） */
 async function discard() {
+  preview.stopBeforeFormal()
   const result = review.discardPending()
   if (result?.ok === false) {
     ElMessage.warning(result.reason ?? '不能撤回')
@@ -444,7 +521,7 @@ async function discard() {
   }
   emit('reviewed')
   await refresh()
-  ElMessage.info('已撤回本机写入')
+  ElMessage.info('已撤回本地写入')
 }
 
 function handleAcceptAll(sub) {
@@ -454,6 +531,7 @@ function handleAcceptAll(sub) {
 function handleRejectAll(sub) {
   const ids = openItems(sub)
   if (!ids.length) return
+  preview.stopBeforeFormal()
   pendingReject = { sub }
   rejectCount.value = ids.length
   rejectNote.value = ''
@@ -531,6 +609,31 @@ function formatTime(ts) {
   line-height: 1.5;
   color: var(--gm-text-primary);
   margin-right: auto;
+}
+
+/* 预览中提示（§8.3.1）：虚线边 + 预览色，读作「临时、非正式」 */
+.crd-preview-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 10px;
+  border: 1px dashed var(--gm-preview, #6f8f78);
+  border-radius: 8px;
+  background: rgba(111, 143, 120, 0.07);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gm-text-primary);
+}
+.crd-preview-hint .el-button {
+  margin-left: auto;
+}
+
+/* 包行在预览中：虚线勾边，与「已写入本地」的实线区分开 */
+.crd-sub.is-previewing {
+  border-style: dashed;
+  border-color: var(--gm-preview, #6f8f78);
+  background: rgba(111, 143, 120, 0.05);
 }
 
 .crd-group {

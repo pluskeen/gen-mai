@@ -72,11 +72,18 @@ export function buildFamilyEdges({
   edgeWidth = 1.2,
   softWidth = 3.2,
   highlightedEdgeKeys = null,
+  /** 预览态：待新增 / 变化 / 待删除的关系 id 集合（§8.3.1） */
+  previewEdgeIds = null,
 }) {
   if (!layoutUnits?.length) return [];
 
   const { unitMap, links } = collectUnitLinks(layoutUnits, relationships ?? []);
   const busBySource = buildBusCoordsBySource(links, unitMap, layoutMode, edgeStyle);
+  // 预览：删除中的边用更浅的虚线，便于和新增区分
+  const previewRemovedIds = previewEdgeIds?.removed ?? null;
+  const previewChangedIds = previewEdgeIds?.changed ?? null;
+  const previewAddedIds = previewEdgeIds?.added ?? null;
+  const hasPreview = Boolean(previewRemovedIds?.size || previewChangedIds?.size || previewAddedIds?.size);
 
   return links
     .map((link) => {
@@ -88,6 +95,14 @@ export function buildFamilyEdges({
       const busCoord = busBySource.get(link.sourceId) ?? null;
       const paint = paintEdge(edgeTheme);
 
+      // 预览标记按关系 id 判定（link.id 取自关系 id）
+      let previewState = null;
+      if (hasPreview) {
+        if (previewRemovedIds?.has(link.id)) previewState = "removed";
+        else if (previewChangedIds?.has(link.id)) previewState = "changed";
+        else if (previewAddedIds?.has(link.id)) previewState = "added";
+      }
+
       return {
         id: link.id,
         key: link.key,
@@ -96,10 +111,11 @@ export function buildFamilyEdges({
         softStroke: paint.softStroke,
         width: edgeWidth,
         softWidth,
-        dash: paint.dash,
+        dash: paint.dash ?? (previewState ? "5 4" : undefined),
         arrow: true,
         markerId: paint.markerId,
         isHighlighted,
+        previewState,
       };
     })
     .filter(Boolean);

@@ -99,6 +99,11 @@ html, body, #app {
   --gm-panel-bg:       rgba(243, 238, 228, 0.94);
   --gm-shadow-sm:      0 1px 6px rgba(50, 42, 30, 0.07);
   --gm-shadow-md:      0 3px 14px rgba(50, 42, 30, 0.11);
+  /* 提交包预览（§8.3.1）：虚线 + 降饱和；色相沿用 §8.5（新增绿 / 修改墨青 / 删除红），
+     非正式感由「虚线 + 半透明」承载，不用额外色系去和正式语义抢注意力 */
+  --gm-preview:          #6f8f78; /* 新增 */
+  --gm-preview-changed:  #5a7285; /* 修改 */
+  --gm-preview-removed:  #a97070; /* 待删除 */
   /* 覆盖 Element Plus 主色（偏墨青） */
   --el-color-primary:         #3f5c6e;
   --el-color-primary-light-3: #6f8795;

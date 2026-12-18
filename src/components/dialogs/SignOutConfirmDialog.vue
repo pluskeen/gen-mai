@@ -61,12 +61,12 @@ const failKind = ref('upload')
 
 const failHint = computed(() => {
   if (failKind.value === 'shrink') {
-    return '本地数据看起来不完整，已中止上传以免覆盖云端。可先导出备份，或强制退出，将清除本机数据。'
+    return '本地数据看起来不完整，已中止上传以免覆盖云端。可先导出备份，或强制退出，将清除本地数据。'
   }
   if (failKind.value === 'retry') {
     return '同步仍未成功，本地数据未清理。可再次重试，或强制退出。'
   }
-  return '同步未成功，本地数据未清理。可重试，或强制退出，将清除本机数据。'
+  return '同步未成功，本地数据未清理。可重试，或强制退出，将清除本地数据。'
 })
 
 /** 待上传（归属本账号的 owner 树）数量 */
@@ -221,7 +221,7 @@ async function finishSignOut(uploaded) {
   failDialogVisible.value = false
   emit('update:modelValue', false)
   if (uploaded > 0) {
-    ElMessage.success(`${uploaded} 个族谱已同步到云端，本机数据已清理`)
+    ElMessage.success(`${uploaded} 个族谱已同步到云端，本地数据已清理`)
   } else {
     ElMessage.info('已退出登录')
   }
@@ -266,7 +266,7 @@ async function retrySync() {
 async function forceSignOut() {
   try {
     await ElMessageBox.confirm(
-      '确定强制退出？本机数据将被清除，且不会尝试上传到云端。如需保留，请先导出备份后再强制退出。',
+      '确定强制退出？本地数据将被清除，且不会尝试上传到云端。如需保留，请先导出备份后再强制退出。',
       '强制退出',
       {
         confirmButtonText: '强制退出',

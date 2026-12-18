@@ -14,10 +14,10 @@ import { ElMessageBox } from 'element-plus'
  * @returns {'pull' | 'push' | 'defer'}
  */
 export async function askSyncConflict({
-  title = '云端与本机不一致',
+  title = '云端与本地不一致',
   message,
   pullText = '用云端',
-  pushText = '用本机',
+  pushText = '用本地',
 } = {}) {
   try {
     await ElMessageBox.confirm(message, title, {

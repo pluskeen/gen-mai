@@ -331,6 +331,145 @@ export function applyItems(graph, items, { implied = [] } = {}) {
   }
 }
 
+function pushMark(list, id) {
+  if (id === undefined || id === null) return
+  if (!list.includes(id)) list.push(id)
+}
+
+/**
+ * 预览图：与 applyItems 同源，唯一差别是「删除保留占位」。
+ *
+ * 预览要让人看见「会删掉什么」，所以 member_delete / relation_delete / implied
+ * 都不真的从图里移除，只记标记；取消预览时由调用方用快照整图还原。
+ *
+ * @param {{ members: any[], relationships: any[], titleAliases?: object }} graph 预览前的本机图
+ * @param {object[]} items 要预览的条目（已通过 planClosure / detectConflicts）
+ * @param {{ implied?: object[] }} [options]
+ * @returns {{
+ *   graph: object,
+ *   marks: {
+ *     memberAdded: any[], memberChanged: any[], memberRemoved: any[],
+ *     relationAdded: any[], relationChanged: any[], relationRemoved: any[]
+ *   }
+ * }}
+ */
+export function buildPreviewGraph(graph, items = [], { implied = [] } = {}) {
+  const working = cloneGraph(graph)
+  rebuildIndexes(working)
+
+  const marks = {
+    memberAdded:     [],
+    memberChanged:   [],
+    memberRemoved:   [],
+    relationAdded:   [],
+    relationChanged: [],
+    relationRemoved: [],
+  }
+
+  const sorted = [...items].sort(
+    (a, b) => APPLY_ORDER.indexOf(a.kind) - APPLY_ORDER.indexOf(b.kind),
+  )
+
+  for (const item of sorted) {
+    switch (item.kind) {
+      case 'member_add': {
+        const id = item.targetMemberId
+        // 已存在（服务端记 skipped 的情况）：按修改展示，不再重复插入
+        if (working.memberById.has(id)) {
+          pushMark(marks.memberChanged, id)
+          break
+        }
+        const member = { ...(item.after ?? {}), id }
+        working.members.push(member)
+        working.memberById.set(id, member)
+        pushMark(marks.memberAdded, id)
+        break
+      }
+
+      case 'member_update': {
+        const id = item.targetMemberId
+        const current = working.memberById.get(id)
+        if (!current) break
+        const next = { ...current, ...(item.after ?? {}) }
+        const idx = working.members.findIndex(m => m.id === id)
+        if (idx !== -1) working.members[idx] = next
+        working.memberById.set(id, next)
+        pushMark(marks.memberChanged, id)
+        break
+      }
+
+      case 'member_delete': {
+        // 幽灵节点：保留占位，只记标记
+        if (working.memberById.has(item.targetMemberId)) {
+          pushMark(marks.memberRemoved, item.targetMemberId)
+        }
+        break
+      }
+
+      case 'relation_add': {
+        const id = item.targetRelationId
+        if (working.relById.has(id)) {
+          pushMark(marks.relationChanged, id)
+          break
+        }
+        const relation = { ...(item.after ?? {}), id }
+        working.relationships.push(relation)
+        working.relById.set(id, relation)
+        pushMark(marks.relationAdded, id)
+        break
+      }
+
+      case 'relation_update': {
+        const id = item.targetRelationId
+        const current = working.relById.get(id)
+        if (!current) break
+        const next = { ...current, ...(item.after ?? {}) }
+        const idx = working.relationships.findIndex(r => r.id === id)
+        if (idx !== -1) working.relationships[idx] = next
+        working.relById.set(id, next)
+        pushMark(marks.relationChanged, id)
+        break
+      }
+
+      case 'relation_delete': {
+        // 幽灵边：保留占位，只记标记
+        if (working.relById.has(item.targetRelationId)) {
+          pushMark(marks.relationRemoved, item.targetRelationId)
+        }
+        break
+      }
+
+      case 'alias_update': {
+        const code = item.after?.code ?? item.before?.code
+        if (!code) break
+        const value = item.after?.value ?? null
+        if (value) working.titleAliases[code] = value
+        else delete working.titleAliases[code]
+        break
+      }
+
+      default:
+        break
+    }
+  }
+
+  // 闭包连带的关系删除：画布上也要留幽灵虚线
+  for (const imp of implied) {
+    if (working.relById.has(imp.targetRelationId)) {
+      pushMark(marks.relationRemoved, imp.targetRelationId)
+    }
+  }
+
+  return {
+    graph: {
+      members:       working.members,
+      relationships: working.relationships,
+      titleAliases:  working.titleAliases,
+    },
+    marks,
+  }
+}
+
 /**
  * 接受前的冲突预判定（不改任何数据）。
  * 面板需要在「勾选时」就给出哪些条目需要处理，而不是等到点接受才失败。

@@ -64,3 +64,26 @@ export function formatSubmissionTime(ts) {
   const pad = n => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+
+/**
+ * 写入本地后还没发布时的条数拆分（§8.2 状态条）。
+ *
+ * 未发布前服务端条目仍是 pending，`pendingTotal` 里含已写入的那些，
+ * 必须减掉 merged，否则「已合并」与「待合并」会重复计数。
+ *
+ * @param {{ pendingTotal: number, merged: number }} params
+ * @returns {{ merged: number, remaining: number }}
+ */
+export function splitReviewProgress({ pendingTotal = 0, merged = 0 } = {}) {
+  const already = Math.max(0, merged)
+  return { merged: already, remaining: Math.max(0, pendingTotal - already) }
+}
+
+/**
+ * owner 状态条文案：部分写入 → 「N 条已合并，M 条待合并」；
+ * 全部写入（队列里已无其它开放条目）→ 「N 条已合并，待发布」。
+ */
+export function reviewProgressLabel({ merged = 0, remaining = 0 } = {}) {
+  if (remaining > 0) return `${merged} 条已合并，${remaining} 条待合并`
+  return `${merged} 条已合并，待发布`
+}

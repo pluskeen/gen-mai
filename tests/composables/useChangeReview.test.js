@@ -199,7 +199,7 @@ describe('useChangeReview · 写入本机（阶段一）', () => {
     expect(tree.members.map(m => m.id)).toEqual([1])
   })
 
-  it('同一提交已写入本机后不可再写', async () => {
+  it('同一提交已写入本地后不可再写', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { review } = setup()
 
@@ -211,7 +211,7 @@ describe('useChangeReview · 写入本机（阶段一）', () => {
     })
 
     expect(again.ok).toBe(false)
-    expect(again.reason).toContain('已写入本机')
+    expect(again.reason).toContain('已写入本地')
   })
 })
 

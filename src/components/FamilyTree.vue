@@ -91,6 +91,7 @@
               :card-style="props.cardStyle"
               :show-sensitive-tags="props.showSensitiveTags"
               :orientation="useLandscapeCard ? 'landscape' : 'portrait'"
+              :preview-state="previewStateOf(card.id)"
               @click="onCardClick"
               @contextmenu="onCardCtx"
               @hover="onCardHover"
@@ -180,6 +181,11 @@ const props = defineProps({
   /** 展示非婚生等敏感标签（编辑页开启；分享页默认关闭） */
   showSensitiveTags: { type: Boolean, default: false },
   titleAliases: { type: Object, default: () => ({}) },
+  /**
+   * 提交包预览标记（§8.3.1）；null = 未预览。
+   * { memberAdded, memberChanged, memberRemoved, relationAdded, relationChanged, relationRemoved }
+   */
+  previewMarks: { type: Object, default: null },
 });
 
 /** 已展开子树的父单元 mainId；null = 默认全展开 */
@@ -453,8 +459,35 @@ const svgEdges = computed(() => {
     edgeWidth: m.edgeWidth,
     softWidth: m.softWidth,
     highlightedEdgeKeys: hoveredPathInfo.value?.edgeKeys ?? null,
+    previewEdgeIds: previewEdgeSets.value,
   });
 });
+
+// ── 提交包预览标记（§8.3.1）──
+// 预览时树是「临时应用后的图」：删除的成员 / 关系仍留在图里，靠标记显示为幽灵。
+const previewMemberStates = computed(() => {
+  const marks = props.previewMarks;
+  const map = new Map();
+  if (!marks) return map;
+  for (const id of marks.memberAdded ?? []) map.set(id, "added");
+  for (const id of marks.memberChanged ?? []) map.set(id, "changed");
+  for (const id of marks.memberRemoved ?? []) map.set(id, "removed");
+  return map;
+});
+
+const previewEdgeSets = computed(() => {
+  const marks = props.previewMarks;
+  if (!marks) return null;
+  return {
+    added: new Set((marks.relationAdded ?? []).map(String)),
+    changed: new Set((marks.relationChanged ?? []).map(String)),
+    removed: new Set((marks.relationRemoved ?? []).map(String)),
+  };
+});
+
+function previewStateOf(memberId) {
+  return previewMemberStates.value.get(memberId) ?? null;
+}
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  右键 / 长按菜单

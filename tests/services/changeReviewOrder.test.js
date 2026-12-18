@@ -3,7 +3,9 @@ import {
   canMergeSubmission,
   formatSubmissionTime,
   isOpenSubmission,
+  reviewProgressLabel,
   sortSubmissionsAsc,
+  splitReviewProgress,
   unresolvedOpenSubmissionIds,
 } from '../../src/services/changeReviewOrder.js'
 
@@ -69,5 +71,20 @@ describe('changeReviewOrder', () => {
   it('无 items 时用 counts 判定开放', () => {
     expect(isOpenSubmission({ id: 'x', counts: { pending: 1, conflict: 0 }, items: [] })).toBe(true)
     expect(isOpenSubmission({ id: 'y', counts: { pending: 0, conflict: 0 }, items: [] })).toBe(false)
+  })
+
+  it('已合并条数要从队列里减掉，避免与待合并重复计数', () => {
+    // 写入 1 条、队列共 3 条 → 已合并 1、待合并 2
+    expect(splitReviewProgress({ pendingTotal: 3, merged: 1 })).toEqual({ merged: 1, remaining: 2 })
+    // 全部写入 → 待合并 0
+    expect(splitReviewProgress({ pendingTotal: 3, merged: 3 })).toEqual({ merged: 3, remaining: 0 })
+    // merged 超过队列（理论上不该发生）时不出现负数
+    expect(splitReviewProgress({ pendingTotal: 1, merged: 2 })).toEqual({ merged: 2, remaining: 0 })
+    expect(splitReviewProgress()).toEqual({ merged: 0, remaining: 0 })
+  })
+
+  it('部分写入显示已合并 / 待合并，全部写入显示待发布', () => {
+    expect(reviewProgressLabel({ merged: 1, remaining: 2 })).toBe('1 条已合并，2 条待合并')
+    expect(reviewProgressLabel({ merged: 3, remaining: 0 })).toBe('3 条已合并，待发布')
   })
 })

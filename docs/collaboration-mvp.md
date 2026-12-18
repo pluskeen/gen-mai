@@ -9,7 +9,7 @@
 | 角色 | 判定 | 能写什么 |
 |---|---|---|
 | `owner` | `trees.user_id = auth.uid()` | 经 `push_tree` 写正式 `trees` / `members` / `relationships` |
-| `editor` | `tree_collaborators` 中有一行 | 只写本机副本；改动以**变更包**提交，等 owner 审合 |
+| `editor` | `tree_collaborators` 中有一行 | 只写本地副本；改动以**变更包**提交，等 owner 审合 |
 
 - 正式树的写权限已从 `authenticated` 收回，唯一写入口是 `SECURITY DEFINER` 的 `push_tree`。
 - editor 调 `push_tree` 返回 `42501`。
@@ -18,7 +18,7 @@
 ```
 正式云端（canonical）  ←── 仅 owner push_tree；无开放提交时才能推进
     ▲
-    │  owner 整包审合：写入本机 →（队列无开放包）→ push → 记账
+    │  owner 整包审合：写入本地 →（队列无开放包）→ push → 记账
     │
 变更包队列（按作者分组，组内按提交时间正序）
     ▲
@@ -154,20 +154,20 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 1. `appliedUpdatedAt == trees.updated_at`；
 2. 云端已越过该包的提交基线（优先比指纹）。
 
-只做条件 1 可被绕过：owner 只改本机时云端不动，拿当前时间戳记账两边天然相等。
+只做条件 1 可被绕过：owner 只改本地时云端不动，拿当前时间戳记账两边天然相等。
 
 ### 4.4 同作者审合顺序
 
 按作者分组，**不同作者互不排队**。同作者下，仅「更早仍开放」的包结案后，才可处理下一笔；违反 → `ORDER_LOCKED`。
 
 - 开放：submission 为 `pending`。
-- 接受只写本机、尚未记账时，服务端仍视该包开放，同作者更晚包继续锁定。
+- 接受只写本地、尚未记账时，服务端仍视该包开放，同作者更晚包继续锁定。
 
 ### 4.5 发布闸门（服务端）
 
 `push_tree` 在写之前统计该树的开放包（`pending`）。`p_resolving` 之外的包还有剩余 → 抛 `GM425`，前端提示「请先处理完所有提交」。
 
-- 常规同步、手动「用本机覆盖」不传 `p_resolving`，因而被完全拦住。
+- 常规同步、手动「用本地覆盖」不传 `p_resolving`，因而被完全拦住。
 - 审合「立即发布」传入本轮要记账的包 id，服务端按清单豁免；清单外的开放包仍会拦截。
 - 判断只对已通过鉴权的 owner 执行；非 owner 由原逻辑返回 `42501`，不泄露「该树有没有待审提交」。
 
@@ -196,7 +196,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 ### 6.1 基线
 
 - 每棵树一份已提交基线：`zu_pu_submitted_base_{treeId}`（整树 JSON + `cloudUpdatedAt` + `cloudHash`）。
-- 无基线时由 `useChangeSubmit.ensureBase()` 用「当前本机树 + 当前云端时间戳」建立，语义等价于「刚拉取完」。
+- 无基线时由 `useChangeSubmit.ensureBase()` 用「当前本地树 + 当前云端时间戳」建立，语义等价于「刚拉取完」。
 - **硬前提**：`treeStore.loadedTreeId === 当前树`。`treeStore` 不持久化，页面加载后 `members` 先是 `[]`；装载前建基线会固化成空图，随后整棵树被判成新增。
 - 提交成功 → 基线推进为「提交后的整树」；拉取正式版成功 → 基线替换为云端快照。
 - 陈旧判据同 §4.1。
@@ -232,7 +232,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 ## 7. 审合流程
 
-改树发生在 **owner 本机**，再 `push_tree`。两段式，受 §1.1 A 约束。
+改树发生在 **owner 本地**，再 `push_tree`。两段式，受 §1.1 A 约束。
 
 ```
 1. 对齐检查：getLocalCloudTs(treeId) === updatedAt，否则拒绝写入
@@ -252,26 +252,28 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 | 失败点 | 结果 |
 |---|---|
-| 步骤 4 / 5 / 6 | 本机不变（或回滚到快照），云端 item 保持 `pending` / `conflict` |
-| 步骤 7 未过闸 | 不推云端，本机待发布写入保留 |
-| 步骤 8（`GM409` / `22023` / 收缩拦截取消） | 整批回滚本机写入，item 保持 `pending` |
-| 步骤 9 | 本机已发布，不回滚；失败包留在清单，可点「确认接受」；不可「撤回写入」。重试确认前若云端已被推进，补确认已注定 `NOT_PUBLISHED`，放弃标记并提示回列表重处理 |
+| 步骤 4 / 5 / 6 | 本地不变（或回滚到快照），云端 item 保持 `pending` / `conflict` |
+| 步骤 7 未过闸 | 不推云端，本地待发布写入保留 |
+| 步骤 8（`GM409` / `22023` / 收缩拦截取消） | 整批回滚本地写入，item 保持 `pending` |
+| 步骤 9 | 本地已发布，不回滚；失败包留在清单，可点「确认接受」；不可「撤回写入」。重试确认前若云端已被推进，补确认已注定 `NOT_PUBLISHED`，放弃标记并提示回列表重处理 |
 
 **不允许先标后推**：否则会出现「列表已接受、云端没变」。未发布清单挂在 `changeReviewStore`（状态条与抽屉共用）；切换**激活树**时由状态条清空清单与回滚快照。
+
+**预览不参与本流程**：§8.3.1 的预览只借用步骤 3–5 的同一套 `planClosure` / `detectConflicts` / `applyItems`，拍的是独立预览快照，不进 `pendingResolutions`、不影响闸门、不推进基线；预览与正式写入互斥，接受前先还原预览。
 
 ### 7.1 依赖闭包
 
 | 接受 | 必须连带 | 不连带的后果 |
 |---|---|---|
 | `member_delete` | 该成员全部关系删除（包内无对应条目时进 `implied` 静默删） | GT001 关系悬空 → 整棵树推不上去 |
-| `relation_add` / `relation_update` | 端点成员存在（本机已有，或同包 `member_add`） | 整包 `blocked` |
+| `relation_add` / `relation_update` | 端点成员存在（本地已有，或同包 `member_add`） | 整包 `blocked` |
 | `member_add` | 无 | — |
 
 闭包内某条已被 `rejected` → 该条 `blocked`，整包不可写入。
 
 ### 7.2 冲突判定
 
-应用前逐条比对 `before` 与当前本机正式副本，不一致 → `conflict`。当前值已等于 `after` 时视为「已生效」，记 `skipped` 而非冲突。整包中任一条冲突 → 整包拒写。
+应用前逐条比对 `before` 与当前本地正式副本，不一致 → `conflict`。当前值已等于 `after` 时视为「已生效」，记 `skipped` 而非冲突。整包中任一条冲突 → 整包拒写。
 
 `relation_add` 的端点存在性与 §7.1 同口径：正式树已有，**或**同批待应用的 `member_add` 会补齐。
 
@@ -309,12 +311,15 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 | 已提交、等审合 | `N 条待合并` | 打开「我的提交」 |
 
 - 未对齐时画布只读（不可增删改成员 / 关系 / 别名），提交置灰并带原因，主操作是「先合并」。
-- 「已提交、等审合」不能显示成「与云端一致」：提交后本机 diff 清零，但改动未生效。计数取自己包的 `pending + conflict`，`withdrawn` 不计。
+- 「已提交、等审合」不能显示成「与云端一致」：提交后本地 diff 清零，但改动未生效。计数取自己包的 `pending + conflict`，`withdrawn` 不计。
 - 点击优先级：落后 → 本地待提交 → 「我的提交」。
 
 **owner**
 
-`N 条待合并` / `已写入本机，尚未发布` / `与云端一致`；有开放提交时提示须处理完才能发布。无待合且未发布时不渲染。
+`N 条待合并` / `N 条已合并，M 条待合并`（部分写入本地）/ `N 条已合并，待发布`（全部写入）/ `与云端一致`。
+
+- 已合并条数取写入本地待发布清单的条目数（`itemIds` 之和）；待合并条数 = 队列里 `pending + conflict` 总数减去已合并条数（未发布前服务端条目不转 `accepted`，不减会重复计数）。
+- 无待合且未发布时不渲染。
 
 **查询失败**：显示 `状态查询失败，点击重试`，整条可点重查。
 
@@ -332,8 +337,8 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 **列表**
 
 ```
-接受会先写入本机
-同作者按时间依次合并；全部提交处理完后才能发布
+接受会先写入本地；全部提交处理完后才能发布
+同作者按时间依次合并
 
 alice@example.com  ·  2 次提交
   ┌ 2026-12-14 09:12 · 13 条 · 待审 ─────┐   ← 可操作
@@ -349,7 +354,7 @@ alice@example.com  ·  2 次提交
 - 组头：协作者完整邮箱 + 提交次数；已离开的作者标 `已离开`。
 - 包行先展示绝对提交时间，再跟条数、状态胶囊。
 - 同作者仅最早一笔仍开放的包可操作；更晚的整卡降透明度并说明锁定原因。
-- 本包已写入本机、尚未发布：顶部发布条 + 包上显示 `已写入本机，待发布`；同作者下一包继续锁定。
+- 本包已写入本地、尚未发布：顶部发布条 + 包上显示 `已写入本地，待发布`；同作者下一包继续锁定。
 - 「立即发布」在仍有未处理开放包时置灰，旁注 `请先处理完所有提交`。
 
 **条目**
@@ -363,16 +368,52 @@ alice@example.com  ·  2 次提交
 **危险确认**
 
 ```
-将把本包全部 13 条变更写入本机
-其中删除成员 1 人、4 条关系，删除后无法撤销。
-[取消]        [写入整包]
+将把本次提交全部 13 条变更写入本地
+其中删除成员 1 人、4 条关系。
+[取消]        [写入本地]
 ```
 
 拒绝确认同理（整包；拒绝原因可选，对方可见）。
 
 **未发布 / 待确认提示**
 
-接受只改本机，必须再发布才生效：抽屉顶部显示 `已写入本机 N 条，尚未发布到云端` + `撤回写入` + `立即发布`；有未处理开放包时「立即发布」禁用。push 成功但 `resolveAll` 未全部完成时，改为 `已发布到云端，N 条待确认接受` + `确认接受`（不可撤回）；若云端在补确认前已被推进，提示 `云端已被更新，本次确认已放弃`，清单清空、包回列表重处理。
+接受只改本地，必须再发布才生效：抽屉顶部显示 `已写入本地 N 条，尚未发布到云端` + `撤回写入` + `立即发布`；有未处理开放包时「立即发布」禁用。push 成功但 `resolveAll` 未全部完成时，改为 `已发布到云端，N 条待确认接受` + `确认接受`（不可撤回）；若云端在补确认前已被推进，提示 `云端已被更新，本次确认已放弃`，清单清空、包回列表重处理。
+
+#### 8.3.1 提交包预览
+
+owner 在接受前可把整包变更**临时**映到画布，用非正式样式区分正式数据；可一键取消。
+
+**定位**：预览只是「看一眼会变成什么样」，**不等于接受**。不改云端、不写 `pendingResolutions`、不推进基线、不产生历史记录。
+
+**入口**：仅 owner 审合抽屉，可操作开放包的操作条：`预览` / `接受` / `拒绝`。预览中该包按钮改为 `取消预览`，抽屉顶显示 `预览中 · 未写入正式流程`。editor「我的提交」不提供预览。
+
+**可预览条件**（与接受同口径）：
+
+1. owner，且该包 `canAct`（同作者最早一笔开放包，§4.4）；
+2. 本地已对齐云端（同 §7 步骤 1）；
+3. 无 `needsRecord`，且当前没有「已写入本地待发布」——预览与正式写入的快照严格互斥；
+4. `planClosure` 无 blocked、`detectConflicts` 无冲突；不过就不进预览，提示与接受失败同口径。
+
+**进入预览**：拍独立预览快照 → `planClosure`（整包开放条目）→ `detectConflicts` → `applyItems`（含 `implied`）→ 写入本地树仅作展示；给受影响成员 / 关系打预览标记。`pauseHistory`，结束 `resumeHistory`；不调 `appendPendingResolution`，不置「待提交」脏语义，不触发同步。画布只读。
+
+**退出预览**：还原预览快照、清标记。触发点：点 `取消预览`、切换激活树、点 `接受` / `拒绝`（先还原再走原流程）、开始 `撤回写入` / `立即发布`、离开编辑页。同时最多一个预览包。
+
+**预览跨抽屉存活**：预览是画布状态，不是抽屉状态。关掉审合抽屉预览继续留在画布上，状态条显示 `预览中 · 未写入正式流程`（虚线勾边），点状态条重新打开抽屉即可 `取消预览`。只有上面的触发点会真正结束预览。
+
+**视觉语义**（正式节点 / 边保持实线，仅受影响对象用非正式样式）：
+
+| 变更 | 画布表现 |
+|---|---|
+| `member_add` | 新节点虚线框 + 半透明 |
+| `member_update` | 节点虚线框 / 角标，内容显示 `after` |
+| `member_delete` | 幽灵节点（占位保留 + 删除态），不直接消失 |
+| `relation_add` / `relation_update` | 边虚线 `stroke-dasharray`，按 `after` 路由 |
+| `relation_delete` / `implied` 连带删边 | 幽灵虚线边（删除态），不直接抹掉 |
+| `alias_update` | 画布无对应对象时不画，条目高亮即可 |
+
+**与接受的关系**：预览成功 ≠ 已接受；接受仍走 §7 两段式与下方二次确认。若正预览同一包时点接受，先还原预览再执行 `applySelection`，禁止把预览图当作正式 `before`。
+
+**边界**：预览会导致布局重排，取消后随正式图恢复；刷新页面预览态丢失（仅内存）；超大包（≤500 条上限）以可用为准，MVP 不做「只高亮不改布局」。
 
 ### 8.4 协作信息弹窗
 
@@ -405,7 +446,8 @@ alice@example.com  ·  2 次提交
 | 基线落后 | 云端已更新，请先合并 |
 | 落后只读 | 云端已更新，请先合并后再编辑 |
 | 合并完成 | 已合并，可以编辑并提交 |
-| 接受后未发布 | 已写入本机，尚未发布 |
+| 接受后未发布（全部） | N 条已合并，待发布 |
+| 接受后未发布（部分） | N 条已合并，M 条待合并 |
 | 发布后确认未完成 | 已发布到云端，待确认接受 |
 | 发布被闸 | 请先处理完所有提交 |
 | 发布成功 | 已发布到云端 |
@@ -415,7 +457,9 @@ alice@example.com  ·  2 次提交
 | 同作者顺序锁定 | 需先合并该协作者更早的提交 |
 | 状态条查询失败 | 状态查询失败，点击重试 |
 | editor 抽屉顶 | 提交后由拥有者合并，通过后才会进入正式版 |
-| owner 抽屉顶 | 接受会先写入本机；全部提交处理完后才能发布 |
+| owner 抽屉顶 | 接受会先写入本地；全部提交处理完后才能发布 |
+| 预览中 | 预览中 · 未写入正式流程 |
+| 无法预览 | 本包当前无法预览：需先合并更早的提交 / 需先发布已写入的变更 / 本包存在冲突 |
 | 树含 error 无法邀请 | 族谱有 N 个错误，修正后才能邀请协作 |
 
 ---
@@ -428,6 +472,7 @@ alice@example.com  ·  2 次提交
 - **同作者两包先后接受**：必须先结案更早的包；若中间正式版已变，更晚包会因 `before` 不匹配整包拒写，可整包拒绝后让作者基于新版重提。
 - **editor 落后时已有未交改动**：只读后唯一出路是合并向导；对齐前不能继续堆本地改动。
 - **owner 自己有未同步编辑且队列有开放包**：不得靠防抖 / 手动同步抢先上云；须先审合清空队列，再发布。
+- **预览是临时态**：仅 owner、单包、内存；切树 / 刷新 / 离开编辑页即失效并还原，关抽屉不失效（预览是画布状态，靠状态条入口回来取消）。预览不改云端、不记账、不推进基线，不得与「已写入本地待发布」并存。
 
 ---
 
@@ -449,9 +494,32 @@ alice@example.com  ·  2 次提交
 
 `list` 的 `nextCursor` 无人消费。editor 状态条固定 `limit: 50`，审合抽屉（owner / editor 共用）固定 `limit: 200`。超出窗口的包在面板里不可见；若更早的开放包落在窗口外，UI 可能把次早包显示成可操作（服务端仍会 `ORDER_LOCKED`）。
 
-### 10.5 待确认状态只在内存
+### 10.5 未发布 / 待确认清单只在内存
 
-push 成功、`resolveAll` 失败后，失败包与 `publishedAt` 只挂在 `changeReviewStore`（内存）。刷新页面、关掉标签或切换激活树（状态条会 `clearUnpublished`）后，「确认接受」入口丢失；包在服务端仍为 `pending`，闸门与同作者顺序继续生效。此时需在审合抽屉对仍开放的包再走接受，或直接调 `resolveAll`（`appliedUpdatedAt` = 当前云端 `updated_at`）补记。
+`changeReviewStore` 的 `pendingResolutions` / `rollbackSnapshot` / `publishedAt` 都是 `ref`，**没有持久化**。这笔状态描述的是「本地树已经变了、但云端还没变」，而树本身会由 `saveLocalNow` 落盘 —— 于是**数据持久化了，记账没持久化**，两边必然脱钩。
+
+触发点：刷新页面、关标签、切换激活树（状态条 `clearUnpublished`）。
+
+#### 10.5.1 已发布、待确认接受
+
+`publishedAt` 丢失后「确认接受」入口消失；包在服务端仍为 `pending`，闸门与同作者顺序继续生效。此时需在审合抽屉对仍开放的包再走接受，或直接调 `resolveAll`（`appliedUpdatedAt` = 当前云端 `updated_at`）补记。
+
+#### 10.5.2 已写入本地、尚未发布（更严重）
+
+丢的是「哪些条目已经被写进本地树」这份信息：
+
+1. 刷新后树里已经含该包的应用结果，但面板认为什么都没写入，状态条退回 `N 条待合并`。
+2. `planSelection` 照常放行，`applySelection` 拿**已被改过的当前树**当 `before`，`detectConflicts` 判定整包冲突：
+   - `member_add` → `正式版已有该成员`
+   - `member_delete` → `正式版已没有该成员`
+   - `member_update` / `relation_update` → 当前值已等于 `after`，记 `skipped`，**不报冲突**
+3. 结果：该包既不能再次接受、也不能撤回（快照已丢）、也不能发布（清单已空）。**当前没有任何前端恢复路径。**
+
+数据本身不会坏 —— `detectConflicts` 是保守方向（宁可整包拒绝也不重复应用），服务端 `appliedUpdatedAt` 也是硬校验；坏的是流程：本地已经生效一半却卡死。
+
+**人工绕出**（需开发介入，MVP 未做 UI）：从 `zu_pu_tree_{treeId}` 回滚到接受前的状态（若用户在操作前导出过备份），或直接调 `tree-changes` 的 `resolveAll` 把包结案，再让协作者基于新版重提。
+
+**后续修法**（未实现，见 §11）：持久化未发布清单；或刷新后从「本地树 vs 云端正式版」反推哪些包已写入；或放宽 `planSelection`，把已应用的条目判 `skipped` 而非整包冲突。
 
 ---
 
@@ -467,6 +535,9 @@ push 成功、`resolveAll` 失败后，失败包与 `publishedAt` 只挂在 `cha
 - 服务端校验树内业务规则
 - 在仍有开放提交时推进正式版
 - 协作者在云端未对齐时继续编辑
+- 提交包预览的持久化 / 多人同时预览 / 预览时编辑
+- 预览的「只高亮不改布局」模式（MVP 直接临时应用整图）
+- 未发布清单的持久化与刷新后的自动恢复（§10.5）
 
 ---
 
@@ -493,6 +564,8 @@ src/services/collabService.js         # 调 invite-tree 的唯一入口
 # 前端 · 状态与编排
 src/composables/useChangeSubmit.js    # editor：基线 / 脏标记 / 提交
 src/composables/useChangeReview.js    # owner：整包两段式 + 原子回滚
+src/composables/useChangePreview.js   # owner：提交包预览（快照 / 应用 / 还原）
+src/services/previewGuard.js          # 预览期写路径隔离（不落盘 / 不推云 / 不吃还原的同步）
 src/composables/useCloudSync.js       # 推送编排 + 发布闸门短路
 src/composables/useDataValidation.js  # 编辑页防抖校验
 src/composables/useTreeValidation.js  # 按 treeId 校验任意树
@@ -503,7 +576,10 @@ src/stores/changeReviewStore.js       # 审合入口 + 闸门状态 + 未发布�
 src/components/panels/ChangeStatusBar.vue       # 编辑页顶部状态条
 src/components/dialogs/ChangeSubmitDialog.vue   # editor 提交前确认
 src/components/dialogs/ChangeMergeDialog.vue    # editor 合并向导
-src/components/dialogs/ChangeReviewDialog.vue   # 审合抽屉
+src/components/dialogs/ChangeReviewDialog.vue   # 审合抽屉（含预览 / 取消预览）
+src/components/FamilyTree.vue                   # 预览标记 → 卡片 / 边
+src/components/FamilyTreeCard.vue               # 预览态卡片（虚线框 / 幽灵删除）
+src/components/FamilyTreeEdges.vue              # 预览态虚线边与端点
 src/components/dialogs/ShareCollabDialog.vue    # 邀请协作 / 协作信息
 
 # 测试
@@ -518,6 +594,7 @@ tests/services/checkDependencies.test.js
 tests/stores/changeReviewStore.test.js
 tests/composables/useChangeSubmit.test.js
 tests/composables/useChangeReview.test.js
+tests/composables/useChangePreview.test.js
 tests/composables/useTreeValidation.test.js
 ```
 
@@ -530,12 +607,17 @@ tests/composables/useTreeValidation.test.js
 脚本无法覆盖、需人工确认的行为：
 
 1. 两个浏览器分别登录 owner 与 editor，editor 在已对齐时编辑后状态条显示 `N 处待提交`
-2. editor 提交 → owner 面板按人、正序出现包；接受全部开放包（或拒绝剩余）→ 本机变 → `立即发布` → 条目转 `accepted`
+2. editor 提交 → owner 面板按人、正序出现包；接受全部开放包（或拒绝剩余）→ 本地变 → `立即发布` → 条目转 `accepted`
 3. 同一协作者连续两笔待审：只能先操作更早的一笔；乱序 `resolveAll` 返回 `ORDER_LOCKED`
 4. 仍有未处理开放包时，「立即发布」与拥有者常规同步均不可推进正式版
 5. editor「我的提交」能看到自己的包与状态（含拒绝原因）
 6. owner 发布后，editor 状态条转 `云端已更新，需先合并`：画布只读、提交置灰；合并对齐后可再编辑并提交
-7. 同包「新增成员 + 指向该成员的关系」可整包接受并写入本机
+7. 同包「新增成员 + 指向该成员的关系」可整包接受并写入本地
 8. 树里存在 error（如空姓名）时，「生成邀请链接」禁用并列出问题；修掉后恢复可用
 9. 树里只有 warning（如新增成员未填生日）时，邀请按钮保持可用
 10. owner「邀请协作」弹窗无审合入口；审合仅从状态条进入
+11. 可操作包点「预览」→ 画布出现虚线节点 / 线条与删除幽灵，按钮变「取消预览」，抽屉顶显示 `预览中 · 未写入正式流程`
+12. 点「取消预览」→ 画布与预览前完全一致，可继续编辑 / 再次预览
+13. 锁定包、冲突包、以及已有「已写入本地待发布」时，不能进入预览并给出对应原因
+14. 预览中点「接受」→ 先还原预览，再走正式写入；云端与记账结果与无预览时一致
+15. 关闭抽屉后预览仍在画布（状态条显示 `预览中 · 未写入正式流程`），点状态条可回到抽屉取消预览；切换激活树或离开编辑页则预览自动退出且图已还原

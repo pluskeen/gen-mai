@@ -64,6 +64,7 @@
       <ChangeStatusBar
         :publish="publish"
         @reviewed="emit('reviewed')"
+        @previewed="emit('previewed')"
       />
     </div>
   </div>
@@ -124,6 +125,7 @@ const emit = defineEmits([
   "tree-switch",
   "export-poster",
   "reviewed",
+  "previewed",
 ]);
 </script>
 

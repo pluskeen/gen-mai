@@ -137,6 +137,53 @@ export const useChangeReviewStore = defineStore('change-review', () => {
   /** 仍有未处理开放包 → 「立即发布」置灰（展示层） */
   const reviewPublishBlocked = ref(false)
 
+  // ── 提交包预览（§8.3.1）────────────────────────────────────
+  // 预览是纯展示态：整包临时映到画布、可用虚线区分、随时取消。
+  // 状态挂 store 是因为画布（Home/FamilyTree）与抽屉各在一处，
+  // 且同一时刻只允许一个包处于预览。
+  /** 正在预览的树 id；null = 没有预览 */
+  const previewTreeId = ref(null)
+  /** 正在预览的提交包 id */
+  const previewSubmissionId = ref(null)
+  /**
+   * 预览标记：哪些成员 / 关系是「新增 / 变化 / 待删除」。
+   * { memberAdded, memberChanged, memberRemoved, relationAdded, relationChanged, relationRemoved }
+   */
+  const previewMarks = ref(null)
+  /** 预览前的本机图；取消预览时用它整图还原 */
+  const previewSnapshot = ref(null)
+
+  function previewFor(id) {
+    if (!id || previewTreeId.value !== id) return null
+    return {
+      treeId: previewTreeId.value,
+      submissionId: previewSubmissionId.value,
+      marks: previewMarks.value,
+      /** 预览前的本机图：取消预览用它还原，同时作为「待提交」diff 的对照 */
+      snapshot: previewSnapshot.value,
+    }
+  }
+
+  function isPreviewing(id, submissionId = null) {
+    if (!id || previewTreeId.value !== id) return false
+    if (submissionId == null) return true
+    return previewSubmissionId.value === submissionId
+  }
+
+  function setPreview(id, submissionId, marks, snapshot) {
+    previewTreeId.value = id ?? null
+    previewSubmissionId.value = submissionId ?? null
+    previewMarks.value = marks ?? null
+    previewSnapshot.value = snapshot ?? null
+  }
+
+  function clearPreview() {
+    previewTreeId.value = null
+    previewSubmissionId.value = null
+    previewMarks.value = null
+    previewSnapshot.value = null
+  }
+
   function open(id) {
     treeId.value = id ?? null
     visible.value = true
@@ -236,6 +283,14 @@ export const useChangeReviewStore = defineStore('change-review', () => {
     appendPendingResolution,
     markPublished,
     retainPendingResolutions,
+    previewTreeId,
+    previewSubmissionId,
+    previewMarks,
+    previewSnapshot,
+    previewFor,
+    isPreviewing,
+    setPreview,
+    clearPreview,
     gateTreeId,
     gateState,
     gateVerifiedAt,

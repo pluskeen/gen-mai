@@ -28,6 +28,7 @@ import { applyItems, detectConflicts, planClosure } from '../services/changeAppl
 import {
   canMergeSubmission,
   isOpenItem,
+  isOpenSubmission,
   PUBLISH_QUEUE_REASON,
   sortSubmissionsAsc,
   unresolvedOpenSubmissionIds,
@@ -201,7 +202,17 @@ export function useChangeReview(treeIdRef) {
    *   blocked?: any[], reason?: string
    * }>}
    */
-  async function applySelection({ submissionId, items, selectedIds, validate }) {
+  /**
+   * 写入前的全部门槛与预演：对齐 → 同作者顺序 → 闭包 → 冲突。
+   * 不写任何数据，接受（applySelection）与预览（useChangePreview）共用，
+   * 避免两条路径的门槛口径分叉。
+   *
+   * @returns {Promise<
+   *   { ok: true, before: object, planned: object[], implied: object[] } |
+   *   { ok: false, reason: string, blocked?: any[], implied?: any[], conflicts?: any[] }
+   * >}
+   */
+  async function planSelection({ submissionId, items, selectedIds }) {
     const id = treeId()
     if (!id) return { ok: false, reason: '缺少族谱' }
 
@@ -210,7 +221,7 @@ export function useChangeReview(treeIdRef) {
     }
 
     if (pendingResolutions.value.some(e => e.submissionId === submissionId)) {
-      return { ok: false, reason: '该提交已写入本机，请先发布或撤回' }
+      return { ok: false, reason: '该提交已写入本地，请先发布或撤回' }
     }
 
     // 0. 对齐检查：本机必须已是云端最新正式版。
@@ -220,7 +231,7 @@ export function useChangeReview(treeIdRef) {
       return { ok: false, reason: '读取不到云端版本，请先同步' }
     }
     if (getLocalCloudTs(id) !== updatedAt.value) {
-      return { ok: false, reason: '本机版本落后，请先拉取云端最新版本' }
+      return { ok: false, reason: '本地版本落后，请先拉取云端最新版本' }
     }
 
     // 同作者顺序：仅最早开放包可写入（与 Dialog / Edge ORDER_LOCKED 同口径）
@@ -261,6 +272,17 @@ export function useChangeReview(treeIdRef) {
       }
     }
 
+    return { ok: true, before, planned, implied, blocked }
+  }
+
+  async function applySelection({ submissionId, items, selectedIds, validate }) {
+    const id = treeId()
+    if (!id) return { ok: false, reason: '缺少族谱' }
+
+    const plan = await planSelection({ submissionId, items, selectedIds })
+    if (!plan.ok) return plan
+
+    const { before, planned, implied, blocked } = plan
     const result = applyItems(before, planned, { implied })
 
     if (typeof validate === 'function') {
@@ -392,7 +414,7 @@ export function useChangeReview(treeIdRef) {
         // 发布被取消（破坏性收缩拦截）或失败：整批回滚，item 保持 pending
         if (snapshot) restoreLocal(snapshot)
         reviewStore.clearUnpublished()
-        return { ok: false, reason: '发布未完成，本机已回滚' }
+        return { ok: false, reason: '发布未完成，本地已回滚' }
       }
 
       // 云端已一致：清掉回滚快照，记下版本；之后失败只重试记账
@@ -405,7 +427,7 @@ export function useChangeReview(treeIdRef) {
         if (snapshot) restoreLocal(snapshot)
         reviewStore.clearUnpublished()
         lastError.value = e
-        return { ok: false, reason: e?.message ?? '发布失败，本机已回滚' }
+        return { ok: false, reason: e?.message ?? '发布失败，本地已回滚' }
       }
       lastError.value = e
       return { ok: false, count: 0, reason: RECORD_RETRY_REASON, needsRecord: true }
@@ -466,6 +488,9 @@ export function useChangeReview(treeIdRef) {
     canRecordNow,
     refresh,
     isAligned,
+    planSelection,
+    snapshotLocal,
+    restoreLocal,
     applySelection,
     publishPending,
     discardPending,
