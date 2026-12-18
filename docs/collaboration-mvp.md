@@ -175,6 +175,8 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 ## 5. 状态机
 
+> 本节描述**当前实现**。目标模型（提交级直接存状态、条目不带状态）见 §11，尚未实施。
+
 `submission.status` 由 items 派生，不单独维护：
 
 | status | 条件 |
@@ -519,11 +521,128 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 **人工绕出**（需开发介入，MVP 未做 UI）：从 `zu_pu_tree_{treeId}` 回滚到接受前的状态（若用户在操作前导出过备份），或直接调 `tree-changes` 的 `resolveAll` 把包结案，再让协作者基于新版重提。
 
-**后续修法**（未实现，见 §11）：持久化未发布清单；或刷新后从「本地树 vs 云端正式版」反推哪些包已写入；或放宽 `planSelection`，把已应用的条目判 `skipped` 而非整包冲突。
+**后续修法**（未实现，见 §11.1）：把提交级状态改成直接存储、条目不带状态，并以「`resolved_at` vs `trees.updated_at`」推导发布进度。
 
 ---
 
-## 11. 明确不做
+## 11. 待实施设计：提交级状态机
+
+> 状态：**设计已定，代码未实施**。当前实现仍是 §5 的「条目派生 + 两段式记账」。
+> 本节记录目标模型与它对现有代码的改动面，避免实施时重新推导。
+
+### 11.1 动机
+
+现有模型的三个问题：
+
+| 问题 | 现状 |
+|---|---|
+| 状态由条目派生 | `deriveSubmissionStatus` 每次结案都回写，提交级与条目级存在两套真相 |
+| 条目带 `conflict` 状态 | 服务端**从不写入** `conflict`，只是 CHECK 约束和前端展示在引用它 |
+| 「已本地写入」无归属 | 只存在于 `changeReviewStore` 内存，刷新即丢，且无法跨设备（§10.5） |
+
+### 11.2 目标模型
+
+**状态只存在提交上**，三种终态 + 一个初始态：
+
+| status | 含义 | 何时写入 |
+|---|---|---|
+| `pending` | 待合并，作者已提交 | `submit` |
+| `accepted` | 已接受，内容已写入 owner 本地 | `accept` 时**立即**写 `resolved_at` |
+| `rejected` | 已拒绝 | `reject` 时写 `resolved_at` |
+| `withdrawn` | 作者撤回 | `withdraw`（仅 `pending` 可撤） |
+
+`tree_change_items` **不存状态**，只留 `kind` / `before` / `after` / `target_*` / `sort_index`。
+理由：审合粒度本来就是整包（§5），条目级状态从未被单独读写。
+
+「已发布」**不新增字段**，由时间推导：
+
+```
+已发布  ⟺  submission.status = 'accepted'  AND  submission.resolved_at < trees.updated_at
+待发布  ⟺  submission.status = 'accepted'  AND  submission.resolved_at > trees.updated_at
+```
+
+这个推导依赖一条**可证明的不变量**：发布时刻 P 若还有 `pending` 包，闸门（§4.5）会以 `GM425` 挡住。因此 P 时刻未结案的包只可能已结案，其 `created_at` 必然晚于上一次发布。于是：
+
+- **owner 可见的待处理记录** = `created_at > trees.updated_at`（且 `status = 'pending'`）
+- `created_at <= trees.updated_at` 的提交，其内容必然已在正式版里，无需再处理
+
+### 11.3 与现实现的差异
+
+| 位置 | 现状 | 目标 |
+|---|---|---|
+| `tree_change_items.status` | 有 `pending/accepted/rejected/conflict` | 删列 |
+| `deriveSubmissionStatus` | 由条目派生后回写 | 删除 |
+| `resolveAll` 两段式 | push 成功后再记账（`appliedUpdatedAt`） | **接受当场写状态**，push 成功即隐式「已发布」 |
+| `assertPublished` / `hasPublishedPastBase` | 双重校验防假成功 | 不再需要：状态写入即事实，发布由时间推导 |
+| `changeReviewStore.pendingResolutions` | 内存清单 | 删除，改为查询提交状态 |
+| `ChangeReviewDialog` 待发布条 | 由内存清单驱动 | 由 `accepted + resolved_at > updated_at` 驱动 |
+
+**收益**：§10.5 的两个丢失问题同时消失；不再有「确认接受」失败重试；跨设备天然一致。
+**代价**：发布粒度从「提交级可见」变成「树级事实」，无法回答「这个包是被哪次 push 带上云的」。
+
+### 11.4 批量接受保留，但必须补三道闸
+
+批量意味着「`accepted` 但还没发布」的窗口必然存在，以下改动**缺一不可**：
+
+**① 发布闸门必须把 `accepted` 也算进去**
+
+现在只数 `pending`：
+
+```sql
+WHERE s.tree_id = v_tree_id AND s.status = 'pending' AND (...)
+```
+
+不改的后果：设备 A 接受 S 未发布，设备 B 发布自己的改动时闸门放行，`updated_at` 一推进，S 就被判成「已发布」——云端没有 S 的内容，**内容静默丢失且记录被隐藏**。必须改成 `status IN ('pending', 'accepted')`，并让 `p_resolving` 同时豁免这两类。
+
+**② `pending` 永远不能被可见性过滤掉**
+
+提交插入与闸门查询不在同一事务，存在极窄竞态：包在闸门检查后、push 提交前插入，`created_at < updated_at` 但仍是 `pending`。按 §11.2 的过滤条件它会被隐藏，owner 看不到又发不了布 → 死锁。
+规避：`status = 'pending'` 一律可见，不受 `created_at` 约束。
+
+**③ 跨设备物化必须幂等**
+
+其他设备登录后，对可见的 `accepted && resolved_at > updated_at` 包自动写入本地。必须处理：
+
+- **重放安全**：`detectConflicts` 与 `applyItems` 对「已应用」必须同口径（现状相反，见 §11.5）
+- **依赖闭包与同作者顺序**：按 `created_at` 正序、逐包 `planClosure` 后应用
+- **与本地未发布调整冲突**：不得静默覆盖。检测到本地已有该包的痕迹时，跳过并提示
+- **内容比对**：`member_add` 目标 id 已存在时要比对 `after` 字段内容，区分「已应用」与「真冲突」
+
+> 注意 `resolved_at` 的写入时机是硬约束：必须取**接受动作的时刻**。若沿用现在「push 成功后 `nowIso`」的写法，`resolved_at` 恒大于 `updated_at`，每个刚发布的包都会被永久判成待发布。这正是 §11.3 要求删除两段式记账的原因。
+
+### 11.5 前置缺陷：冲突判定与写入行为不一致
+
+与状态机改造无关，可独立修复。同一个「条目已应用过」，两处给相反答案：
+
+```js
+// applyItems：宽容
+case 'member_add': {
+  if (memberById.has(item.targetMemberId)) return 'skipped'
+```
+
+```js
+// detectConflicts：拦死
+} else if (item.kind === 'member_add') {
+  if (memberById.has(item.targetMemberId)) {
+    problems.push({ itemId: item.id, reason: '正式版已有该成员' })
+```
+
+`member_delete` / `relation_add` 同样相反。后果：**如果放行到真正应用是安全的（全部 `skipped`），是前置检查把它挡成了整包冲突**——§10.5.2 的卡死直接由此产生。
+
+修法：`detectConflicts` 对已应用条目返回 `skipped` 结论而非冲突；`member_add` 需比对 `after` 内容以区分「已应用」与「id 撞车但内容不同」。
+
+### 11.6 实施顺序建议
+
+1. §11.5 口径统一（纯前端逻辑，不改 schema，立刻解开卡死）
+2. 迁移：删 `tree_change_items.status`，`status` / `resolved_at` 改为直接写
+3. Edge Function：`accept` 当场写状态，删 `resolveAll` 的两段式与 `assertPublished`
+4. 闸门补 `accepted`（§11.4 ①）
+5. 前端：删 `pendingResolutions` / `publishedAt`，改为查询驱动
+6. 跨设备物化（§11.4 ③），最后做
+
+---
+
+## 12. 明确不做
 
 - 字段级自动三方合并 / CRDT / OT
 - Realtime 同屏编辑
@@ -537,11 +656,11 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 - 协作者在云端未对齐时继续编辑
 - 提交包预览的持久化 / 多人同时预览 / 预览时编辑
 - 预览的「只高亮不改布局」模式（MVP 直接临时应用整图）
-- 未发布清单的持久化与刷新后的自动恢复（§10.5）
+- 未发布清单的持久化（改为查询驱动，见 §11）
 
 ---
 
-## 12. 关键文件
+## 13. 关键文件
 
 ```
 # SQL / Edge
@@ -600,7 +719,7 @@ tests/composables/useTreeValidation.test.js
 
 ---
 
-## 13. 验收
+## 14. 验收
 
 `scripts/e2e-collab.mjs` 用两个真实账号直调 Supabase 与 Edge Function，共 41 项断言，覆盖权限、基线、响应形状、接受门槛、两段式、发布闸门（含 `GM425`）、乐观锁、结构校验。
 
