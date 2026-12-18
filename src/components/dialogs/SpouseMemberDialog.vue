@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="管理子女归属"
+    title="子女归属"
     width="680px"
     draggable
     :close-on-click-modal="false"
@@ -63,6 +63,12 @@ import {
     RelationType,
     UNION_TYPES,
 } from "../../config/relationTypes.js";
+import {
+  Affil,
+  affilAdoptedWith,
+  affilBornWith,
+  buildAffiliationOptions,
+} from "../../composables/childAffiliation.js";
 import { useTreeStore } from "../../stores/treeStore.js";
 
 const props = defineProps({
@@ -223,39 +229,18 @@ const childRows = computed(() => {
 function inferChoice(child) {
   const owner = child.optionPartners?.find((sp) => sp.id === child.ownerExternalId);
   if (child.isAdopted) {
-    return owner ? `adopted_with_${owner.id}` : "adopted_single";
+    return owner ? affilAdoptedWith(owner.id) : Affil.ADOPTED_SINGLE;
   }
-  return owner ? `born_with_${owner.id}` : "born_single";
+  return owner ? affilBornWith(owner.id) : Affil.BORN_SINGLE;
 }
 
 function buildOptions(child) {
-  const options = [];
-
-  for (const partner of child.optionPartners ?? []) {
-    options.push({
-      value: `born_with_${partner.id}`,
-      label: `和${child.partnerRole}【${partner.name}】所生`,
-    });
-  }
-
-  for (const partner of child.optionPartners ?? []) {
-    options.push({
-      value: `adopted_with_${partner.id}`,
-      label: `和${child.partnerRole}【${partner.name}】领养`,
-    });
-  }
-
-  options.push({
-    value: "adopted_single",
-    label: "独自领养",
+  return buildAffiliationOptions({
+    partners: (child.optionPartners ?? []).map((p) => ({ id: p.id, name: p.name })),
+    partnerRole: child.partnerRole,
+    allowUnknown: true,
+    allowNew: false,
   });
-
-  options.push({
-    value: "born_single",
-    label: "另一方不详",
-  });
-
-  return options;
 }
 
 
@@ -278,7 +263,8 @@ function onSave() {
 
   for (const child of childRows.value) {
     const choice = assignments[child.id] ?? inferChoice(child);
-    const isAdopted = String(choice).startsWith("adopted_");
+    const isAdopted =
+      choice === Affil.ADOPTED_SINGLE || String(choice).startsWith("adopted_with_");
     const targetType = isAdopted ? RelationType.ADOPTED_CHILD : RelationType.CHILD;
 
     let spouseId = null;
@@ -286,8 +272,10 @@ function onSave() {
       String(choice).startsWith("born_with_") ||
       String(choice).startsWith("adopted_with_")
     ) {
-      // 成员 id 可能是数字或字符串，按文本匹配候选以取回原始 id
-      const raw = String(choice).split("_").pop();
+      const prefix = String(choice).startsWith("adopted_with_")
+        ? "adopted_with_"
+        : "born_with_";
+      const raw = String(choice).slice(prefix.length);
       spouseId =
         (child.optionPartners ?? []).find((p) => String(p.id) === raw)?.id ?? null;
     }

@@ -2,7 +2,14 @@ import { ElMessageBox } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Gender, RelationType } from "../../src/config/relationTypes.js";
-import { AddRole, NEW_PARENT, UNKNOWN_PARENT, useQuickAddDialog } from "../../src/composables/useQuickAddDialog.js";
+import {
+  Affil,
+  AddRole,
+  NEW_PARENT,
+  affilAdoptedWith,
+  affilBornWith,
+  useQuickAddDialog,
+} from "../../src/composables/useQuickAddDialog.js";
 import { useTreeListStore } from "../../src/stores/treeListStore.js";
 import { useTreeStore } from "../../src/stores/treeStore.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
@@ -57,15 +64,15 @@ beforeEach(() => {
 describe("快速添加子女", () => {
   const base = [M("f", "张父", "male"), ext("w1", "王氏", "female"), ext("w2", "李氏", "female"), M("mo", "族内母", "female")];
 
-  it("只有一位配偶：另一方自动选中，写入 otherParentId", async () => {
+  it("只有一位配偶：另一方自动选中为所生，写入 otherParentId", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: base.slice(0, 2),
       relationships: [union("u1", "f", "w1", "spouse", 1)],
       anchorId: "f",
     });
     expect(dialog.needSelectOtherParent.value).toBe(false);
-    expect(dialog.form.otherParentId).toBe("w1");
-    fill({ childType: AddRole.SON });
+    expect(dialog.form.affiliation).toBe(affilBornWith("w1"));
+    fill({ gender: Gender.MALE });
     await dialog.handleSubmit();
 
     const child = store.members.find((m) => m.name === "新人");
@@ -74,7 +81,7 @@ describe("快速添加子女", () => {
     expect(edge.attrs.otherParentId).toBe("w1");
   });
 
-  it("多位配偶：未选另一方时拒绝提交，不产生任何成员", async () => {
+  it("多位配偶：未选归属时拒绝提交，不产生任何成员", async () => {
     const { store, dialog, fill } = setup({
       members: base,
       relationships: [
@@ -84,7 +91,7 @@ describe("快速添加子女", () => {
       anchorId: "f",
     });
     expect(dialog.needSelectOtherParent.value).toBe(true);
-    expect(dialog.form.otherParentId).toBeNull();
+    expect(dialog.form.affiliation).toBeNull();
     fill({});
     const before = store.members.length;
     await dialog.handleSubmit();
@@ -101,7 +108,7 @@ describe("快速添加子女", () => {
       ],
       anchorId: "f",
     });
-    fill({ otherParentId: UNKNOWN_PARENT });
+    fill({ affiliation: Affil.BORN_SINGLE });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     const edges = edgesOf((r) => r.relatedId === child.id);
@@ -115,7 +122,7 @@ describe("快速添加子女", () => {
       relationships: [union("u1", "f", "mo", "spouse", 1)],
       anchorId: "f",
     });
-    fill({ childType: AddRole.DAUGHTER });
+    fill({ gender: Gender.FEMALE });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     const edges = edgesOf((r) => r.relatedId === child.id);
@@ -125,13 +132,13 @@ describe("快速添加子女", () => {
     ]);
   });
 
-  it("养子：另一方的镜像边也是养子类型", async () => {
+  it("和另一方领养：双方镜像边都是养子类型", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("f", "张父", "male"), M("mo", "族内母", "female")],
       relationships: [union("u1", "f", "mo", "spouse", 1)],
       anchorId: "f",
     });
-    fill({ childType: AddRole.ADOPTED_SON });
+    fill({ affiliation: affilAdoptedWith("mo") });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     expect(edgesOf((r) => r.relatedId === child.id).map((r) => r.relationType)).toEqual([
@@ -146,7 +153,7 @@ describe("快速添加子女", () => {
       relationships: [union("u1", "f", "w1", "spouse", 1)],
       anchorId: "w1",
     });
-    fill({ childType: AddRole.SON });
+    fill({ gender: Gender.MALE });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     const edge = edgesOf((r) => r.relatedId === child.id)[0];
@@ -160,7 +167,7 @@ describe("快速添加子女", () => {
       relationships: [],
       anchorId: "w1",
     });
-    fill({});
+    fill({ affiliation: Affil.ADOPTED_SINGLE });
     await dialog.handleSubmit();
     expect(msg.error).toHaveBeenCalled();
     expect(store.members.find((m) => m.name === "新人")).toBeUndefined();
@@ -182,7 +189,7 @@ describe("快速添加子女", () => {
         relationships: [],
         anchorId: "f",
       });
-      fill({ otherParentId: NEW_PARENT, newParentName: " 田氏 " });
+      fill({ affiliation: Affil.BORN_NEW, newParentName: " 田氏 " });
       await dialog.handleSubmit();
       const other = store.members.find((m) => m.name === "田氏");
       const child = store.members.find((m) => m.name === "新人");
@@ -202,7 +209,12 @@ describe("快速添加子女", () => {
         anchorId: "mo",
         mode: "child",
       });
-      fill({ childType: AddRole.DAUGHTER, otherParentId: NEW_PARENT, newParentName: "某男", newParentUnion: "partner" });
+      fill({
+        gender: Gender.FEMALE,
+        affiliation: Affil.BORN_NEW,
+        newParentName: "某男",
+        newParentUnion: "partner",
+      });
       await dialog.handleSubmit();
       const other = store.members.find((m) => m.name === "某男");
       expect(other.gender).toBe(Gender.MALE);
@@ -213,7 +225,7 @@ describe("快速添加子女", () => {
 
     it("未填对方姓名：拒绝提交，不产生任何成员", async () => {
       const { store, dialog, fill } = setup({ members: [M("f", "张父", "male")], anchorId: "f" });
-      fill({ otherParentId: NEW_PARENT, newParentName: "  " });
+      fill({ affiliation: Affil.BORN_NEW, newParentName: "  " });
       await dialog.handleSubmit();
       expect(msg.warning).toHaveBeenCalled();
       expect(store.members).toHaveLength(1);
@@ -227,20 +239,20 @@ describe("快速添加子女", () => {
         anchorId: "f",
       };
       let { store, dialog, fill } = setup(opts);
-      fill({ otherParentId: NEW_PARENT, newParentName: "李氏" });
+      fill({ affiliation: Affil.BORN_NEW, newParentName: "李氏" });
       await dialog.handleSubmit();
       expect(msg.error).toHaveBeenCalled();
       expect(store.members).toHaveLength(2);
 
       ({ store, dialog, fill } = setup(opts));
-      fill({ otherParentId: NEW_PARENT, newParentName: "李氏", newParentUnion: "partner" });
+      fill({ affiliation: Affil.BORN_NEW, newParentName: "李氏", newParentUnion: "partner" });
       await dialog.handleSubmit();
       expect(store.members.map((m) => m.name)).toEqual(expect.arrayContaining(["李氏", "新人"]));
     });
 
     it("切换模式会清空新建另一方的输入", () => {
       const { dialog, fill } = setup({ members: [M("f", "张父", "male")], anchorId: "f" });
-      fill({ otherParentId: NEW_PARENT, newParentName: "田氏", newParentUnion: "partner" });
+      fill({ affiliation: Affil.BORN_NEW, newParentName: "田氏", newParentUnion: "partner" });
       dialog.switchMode("child");
       expect(dialog.form.newParentName).toBe("");
       expect(dialog.form.newParentUnion).toBe("marriage");
@@ -257,7 +269,8 @@ describe("快速添加父母", () => {
       anchorId: "me",
       mode: "parent",
     });
-    expect(dialog.form.parentType).toBe(AddRole.MOTHER);
+    expect(dialog.form.gender).toBe(Gender.FEMALE);
+    expect(dialog.parentRole.value).toBe(AddRole.MOTHER);
     fill({ gender: Gender.FEMALE });
     await dialog.handleSubmit();
 
@@ -426,7 +439,7 @@ describe("快速添加父母", () => {
       anchorId: "me",
       mode: "parent",
     });
-    fill({ parentType: AddRole.FATHER });
+    fill({ gender: Gender.MALE });
     const before = store.members.length;
     await dialog.handleSubmit();
     expect(store.members).toHaveLength(before);
@@ -444,7 +457,7 @@ describe("快速添加兄弟姐妹", () => {
     });
     expect(dialog.canAddSibling.value).toBe(false);
     expect(dialog.selectedMode.value).toBe("sibling");
-    fill({ siblingType: AddRole.YOUNGER_BROTHER });
+    fill({ gender: Gender.MALE });
     await dialog.handleSubmit();
     expect(store.members).toHaveLength(1);
     expect(msg.error).not.toHaveBeenCalled();
@@ -463,7 +476,7 @@ describe("快速添加兄弟姐妹", () => {
     expect(msg.warning).not.toHaveBeenCalled();
   });
 
-  it("有父母时：新增成员并挂到父母下（父母边都带另一方）", async () => {
+  it("有父母且双方有生日：挂到父母下，并按生日写 elderId", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("me", "我", "male"), M("f", "父", "male"), M("mo", "母", "female")],
       relationships: [
@@ -474,7 +487,8 @@ describe("快速添加兄弟姐妹", () => {
       anchorId: "me",
       mode: "sibling",
     });
-    fill({ siblingType: AddRole.YOUNGER_BROTHER });
+    // 锚点 1980，新人 2000 → 锚点年长
+    fill({ gender: Gender.MALE, birthDate: "2000-01-01" });
     await dialog.handleSubmit();
     const sib = store.members.find((m) => m.name === "新人");
     const parentEdges = edgesOf((r) => r.relatedId === sib.id && r.relationType === RelationType.CHILD);
@@ -485,6 +499,27 @@ describe("快速添加兄弟姐妹", () => {
     expect(edgesOf((r) => r.relationType === RelationType.SIBLING)).toEqual([
       expect.objectContaining({ memberId: "me", relatedId: sib.id, attrs: { elderId: "me" } }),
     ]);
+    expect(msg.success).toHaveBeenCalledWith("已添加弟弟「新人」");
+  });
+
+  it("缺生日：不写 elderId，接受称谓不定", async () => {
+    const { store, dialog, fill, edgesOf } = setup({
+      members: [M("me", "我", "male"), M("f", "父", "male"), M("mo", "母", "female")],
+      relationships: [
+        union("u1", "f", "mo", "spouse", 1),
+        R("e1", "f", "me", RelationType.CHILD, { otherParentId: "mo" }),
+        R("e2", "mo", "me", RelationType.CHILD, { otherParentId: "f" }),
+      ],
+      anchorId: "me",
+      mode: "sibling",
+    });
+    fill({ gender: Gender.FEMALE, birthDate: "" });
+    await dialog.handleSubmit();
+    const sib = store.members.find((m) => m.name === "新人");
+    expect(edgesOf((r) => r.relationType === RelationType.SIBLING)).toEqual([
+      expect.objectContaining({ memberId: "me", relatedId: sib.id, attrs: {} }),
+    ]);
+    expect(msg.success).toHaveBeenCalledWith("已添加姐妹「新人」");
   });
 });
 
@@ -497,7 +532,7 @@ describe("提交前预览（试跑 + 确认）", () => {
 
   it("预览列出将新增的成员与关系，确认后才真正写入", async () => {
     const { store, dialog, fill } = setup(family());
-    fill({ childType: AddRole.SON, name: "新儿" });
+    fill({ gender: Gender.MALE, name: "新儿" });
     const before = store.members.length;
     await dialog.handleSubmit();
 
@@ -512,7 +547,7 @@ describe("提交前预览（试跑 + 确认）", () => {
   it("点击「返回修改」：试跑数据被丢弃，store 与关系都不变，也不提示成功", async () => {
     const { store, dialog, fill } = setup(family());
     ElMessageBox.confirm.mockRejectedValueOnce("cancel");
-    fill({ childType: AddRole.SON, name: "新儿" });
+    fill({ gender: Gender.MALE, name: "新儿" });
     const membersBefore = JSON.stringify(store.members);
     const relsBefore = JSON.stringify(store.relationships);
 
@@ -527,7 +562,7 @@ describe("提交前预览（试跑 + 确认）", () => {
 
   it("未填出生日期：预览里给出风险提示（不再单独弹一次确认）", async () => {
     const { dialog, fill } = setup(family());
-    fill({ childType: AddRole.SON, name: "无生日", birthDate: "" });
+    fill({ gender: Gender.MALE, name: "无生日", birthDate: "" });
     await dialog.handleSubmit();
 
     expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1);
@@ -542,7 +577,7 @@ describe("提交前预览（试跑 + 确认）", () => {
       relationships: [],
       anchorId: "w9",
     });
-    fill({ childType: AddRole.SON, name: "不该出现" });
+    fill({ gender: Gender.MALE, name: "不该出现", affiliation: Affil.ADOPTED_SINGLE });
     const before = store.members.length;
     await dialog.handleSubmit();
 
@@ -559,7 +594,7 @@ describe("提交前预览（试跑 + 确认）", () => {
       anchorId: "me",
       mode: "parent",
     });
-    fill({ parentType: AddRole.MOTHER, name: "新母" });
+    fill({ gender: Gender.FEMALE, name: "新母" });
     dialog.form.parentPick = NEW_PARENT;
     await dialog.handleSubmit();
 

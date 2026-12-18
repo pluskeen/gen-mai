@@ -236,16 +236,16 @@ function commitDisplay() {
 async function materializeAccepted() {
   // 预览中不能动正式图：快照是按预览前的图拍的
   if (previewActive.value) return
-  if (!review.hasPendingMaterialize.value) {
+  if (!reviewState.hasPendingMaterialize.value) {
     materializeHinted.value = null
     return
   }
-  if (!review.isAligned()) {
+  if (!reviewState.isAligned()) {
     // 本机有未发布的编辑，不能自动补写；提示一次，避免用户完全察觉不到
     hintMaterializeBlocked()
     return
   }
-  const result = await review.materializeLocal()
+  const result = await reviewState.materializeLocal()
   if (result?.applied?.length) {
     // 物化改变了本机树，通知外层重排 / 重跑校验
     emit('reviewed')
@@ -258,7 +258,7 @@ async function materializeAccepted() {
 /** 物化被跳过时提示一次（同一棵树同一批包只提示一次） */
 function hintMaterializeBlocked() {
   const id = activeTreeId.value
-  const signature = `${id}:${review.pendingMaterialize.value.map(s => s.id).join(',')}`
+  const signature = `${id}:${reviewState.pendingMaterialize.value.map(s => s.id).join(',')}`
   if (materializeHinted.value === signature) return
   materializeHinted.value = signature
   ElMessage.info('另有已接受的变更未写入本机，同步后可补齐')

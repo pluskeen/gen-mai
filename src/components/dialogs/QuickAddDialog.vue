@@ -50,12 +50,10 @@
       <el-form-item label="姓名" prop="name">
         <el-input v-model="form.name" placeholder="请输入姓名" />
       </el-form-item>
-      <el-form-item label="称谓" prop="childType">
-        <el-radio-group v-model="form.childType">
-          <el-radio-button :value="AddRole.SON">儿子</el-radio-button>
-          <el-radio-button :value="AddRole.DAUGHTER">女儿</el-radio-button>
-          <el-radio-button :value="AddRole.ADOPTED_SON">养子</el-radio-button>
-          <el-radio-button :value="AddRole.ADOPTED_DAUGHTER">养女</el-radio-button>
+      <el-form-item label="性别" prop="gender">
+        <el-radio-group v-model="form.gender">
+          <el-radio-button :value="Gender.MALE">男</el-radio-button>
+          <el-radio-button :value="Gender.FEMALE">女</el-radio-button>
         </el-radio-group>
       </el-form-item>
       <el-form-item label="出生日期">
@@ -64,32 +62,22 @@
       <el-form-item label="死亡日期">
         <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
       </el-form-item>
-      <!-- 另一方父/母：从已有配偶 / 伴侣中选，或标「不详」、当场新建；多段时必填 -->
+      <!-- 归属：与「子女归属」同构（所生 / 领养 / 不详 / 新建） -->
       <el-form-item
-        v-if="otherParentOptions.length > 0 || !anchorMember?.isSpouseMember"
-        label="另一方"
+        v-if="affiliationOptions.length > 0"
+        label="归属"
         :required="needSelectOtherParent"
       >
         <el-select
-          v-model="form.otherParentId"
+          v-model="form.affiliation"
           style="width:100%"
           :placeholder="needSelectOtherParent ? '请选择（必填）' : '请选择'"
         >
           <el-option
-            v-for="m in otherParentOptions"
-            :key="m.spouseId"
-            :value="m.spouseId"
-            :label="`${m.spouseName}（${m.statusText}）`"
-          />
-          <el-option
-            v-if="!anchorMember?.isSpouseMember"
-            :value="UNKNOWN_PARENT"
-            label="另一方不详"
-          />
-          <el-option
-            v-if="!anchorMember?.isSpouseMember"
-            :value="NEW_PARENT"
-            label="＋ 新建另一方"
+            v-for="opt in affiliationOptions"
+            :key="opt.value"
+            :value="opt.value"
+            :label="opt.label"
           />
         </el-select>
       </el-form-item>
@@ -119,20 +107,20 @@
         label-width="80px"
         class="qa-form"
       >
-        <el-form-item label="称谓" prop="parentType">
-          <el-radio-group v-model="form.parentType">
-            <el-radio-button :value="AddRole.FATHER" :disabled="alreadyHasFather">
-              爸爸{{ alreadyHasFather ? '（已有）' : '' }}
+        <el-form-item label="性别" prop="gender">
+          <el-radio-group v-model="form.gender">
+            <el-radio-button :value="Gender.MALE" :disabled="alreadyHasFather">
+              男{{ alreadyHasFather ? '（已有）' : '' }}
             </el-radio-button>
-            <el-radio-button :value="AddRole.MOTHER" :disabled="alreadyHasMother">
-              妈妈{{ alreadyHasMother ? '（已有）' : '' }}
+            <el-radio-button :value="Gender.FEMALE" :disabled="alreadyHasMother">
+              女{{ alreadyHasMother ? '（已有）' : '' }}
             </el-radio-button>
           </el-radio-group>
         </el-form-item>
         <!-- 另一方父/母已有配偶 / 伴侣时：可直接选其中一位，避免重复建人 -->
         <el-form-item
           v-if="parentCandidates.length"
-          :label="`${form.parentType === AddRole.FATHER ? '爸爸' : '妈妈'}是`"
+          :label="`${parentRole === AddRole.FATHER ? '爸爸' : '妈妈'}是`"
           required
         >
           <el-select
@@ -185,12 +173,10 @@
         <el-form-item label="姓名" prop="name">
           <el-input v-model="form.name" placeholder="请输入姓名" />
         </el-form-item>
-        <el-form-item label="称谓" prop="siblingType">
-          <el-radio-group v-model="form.siblingType">
-            <el-radio-button :value="AddRole.ELDER_BROTHER">哥哥</el-radio-button>
-            <el-radio-button :value="AddRole.YOUNGER_BROTHER">弟弟</el-radio-button>
-            <el-radio-button :value="AddRole.ELDER_SISTER">姐姐</el-radio-button>
-            <el-radio-button :value="AddRole.YOUNGER_SISTER">妹妹</el-radio-button>
+        <el-form-item label="性别" prop="gender">
+          <el-radio-group v-model="form.gender">
+            <el-radio-button :value="Gender.MALE">男</el-radio-button>
+            <el-radio-button :value="Gender.FEMALE">女</el-radio-button>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="出生日期">
@@ -201,7 +187,7 @@
         </el-form-item>
         <div class="qa-block-tip" style="margin-top:0">
           <el-icon><InfoFilled /></el-icon>
-          将挂到同一父母下，并进入族谱树同一辈分。
+          <span>将挂到同一父母下。长幼由出生日期自动判定；未填生日时称谓不定。</span>
         </div>
       </el-form>
     </template>
@@ -222,8 +208,7 @@ import { computed, toRef } from 'vue'
 import CalendarDateField from '../forms/CalendarDateField.vue'
 import { formatDateWithLunar } from '../../utils/lunarDate'
 import { useTreeListStore } from '../../stores/treeListStore'
-import { Gender } from '../../config/relationTypes'
-import { AddRole, NEW_PARENT, UNKNOWN_PARENT, useQuickAddDialog } from '../../composables/useQuickAddDialog'
+import { AddRole, NEW_PARENT, useQuickAddDialog } from '../../composables/useQuickAddDialog'
 
 const props = defineProps({
   modelValue:  { type: Boolean, default: false },
@@ -245,11 +230,13 @@ const {
   alreadyHasFather,
   alreadyHasMother,
   parentBothExist,
+  parentRole,
   canAddSibling,
   existingCoParent,
   parentCandidates,
   isExistingParentPick,
-  otherParentOptions,
+  Gender,
+  affiliationOptions,
   needSelectOtherParent,
   isNewOtherParent,
   contextInfo,
@@ -337,7 +324,7 @@ const {
 /* 阻断提示 */
 .qa-block-tip {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
   padding: 10px 12px;
   background: rgba(230,99,34,0.08);
@@ -348,5 +335,5 @@ const {
   line-height: 1.5;
   margin-top: 8px;
 }
-.qa-block-tip .el-icon { flex-shrink: 0; margin-top: 1px; }
+.qa-block-tip .el-icon { flex-shrink: 0; }
 </style>

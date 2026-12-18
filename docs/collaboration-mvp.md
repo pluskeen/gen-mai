@@ -86,7 +86,7 @@ CREATE TABLE public.tree_change_items (
 );
 ```
 
-**条目不带状态**。`tree_change_items` 只描述「改什么」，没有 `status` / `resolve_note` / `resolved_at`（2026-12-18 由 `20261218000001_submission_level_status.sql` 删除）。原因：审合粒度是整包（§3.1），条目级状态从未被单独读写；`conflict` 也只是 CHECK 约束在引用，服务端从未写入过。所有状态只看 `tree_change_submissions.status`（§11）。
+**条目不带状态**。`tree_change_items` 只描述「改什么」，没有 `status` / `resolve_note` / `resolved_at`。原因：审合粒度是整包（§3.1），条目级状态从未被单独读写；`conflict` 也只是 CHECK 约束在引用，服务端从未写入过。所有状态只看 `tree_change_submissions.status`（§11）。
 
 两张表整表 `REVOKE`（`PUBLIC, anon, authenticated`），唯一读写路径是 Edge `tree-changes`（service_role）。DDL 以 `supabase/migrations/20261204000001_init_schema.sql` 为准。
 
@@ -519,7 +519,7 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 ## 11. 提交级状态机
 
-> 状态：**已实施**（2026-12-18，`20261218000001_submission_level_status.sql`）。
+> 状态：**已实施**（已并入 `supabase/migrations/20261204000001_init_schema.sql`）。
 > §5 的「条目派生 + 两段式记账」已被本节取代；以下既是设计也是当前实现。
 
 ### 11.1 动机

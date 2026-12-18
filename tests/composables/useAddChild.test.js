@@ -2,7 +2,15 @@ import { ElMessageBox } from "element-plus";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
-import { AddRole, NEW_PARENT, UNKNOWN_PARENT, useAddChild } from "../../src/composables/useAddChild.js";
+import { Gender, RelationType } from "../../src/config/relationTypes.js";
+import {
+  Affil,
+  affilAdoptedWith,
+  affilBornWith,
+  NEW_PARENT,
+  UNKNOWN_PARENT,
+  useAddChild,
+} from "../../src/composables/useAddChild.js";
 import { useTreeListStore } from "../../src/stores/treeListStore.js";
 import { useTreeStore } from "../../src/stores/treeStore.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
@@ -74,10 +82,10 @@ describe("useAddChild：家庭面板预选另一方", () => {
   it("预选的另一方覆盖默认值，多段婚姻下也不再需要手动选", async () => {
     const { store, dialog, fill, edgesOf } = setup({ ...twoWives(), getPreset: () => "w2", locked: true });
     await nextTick();
-    expect(dialog.form.otherParentId).toBe("w2");
+    expect(dialog.form.affiliation).toBe(affilBornWith("w2"));
     expect(dialog.isLocked.value).toBe(true);
-    expect(dialog.presetLabel.value).toContain("李氏");
-    fill({ childType: AddRole.SON });
+    expect(dialog.affiliationOptions.value.some((o) => o.label.includes("李氏"))).toBe(true);
+    fill({ gender: Gender.MALE });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     expect(edgesOf((r) => r.relatedId === child.id)[0].attrs.otherParentId).toBe("w2");
@@ -96,10 +104,21 @@ describe("useAddChild：家庭面板预选另一方", () => {
     expect(edgesOf((r) => r.relatedId === child.id)[0].attrs).toEqual({ otherParentId: null });
   });
 
+  it("锁定时可改为与预选方领养", async () => {
+    const { store, dialog, fill, edgesOf } = setup({ ...twoWives(), getPreset: () => "w1", locked: true });
+    await nextTick();
+    fill({ affiliation: affilAdoptedWith("w1") });
+    await dialog.handleSubmit();
+    const child = store.members.find((m) => m.name === "新人");
+    const edge = edgesOf((r) => r.relatedId === child.id)[0];
+    expect(edge.relationType).toBe(RelationType.ADOPTED_CHILD);
+    expect(edge.attrs.otherParentId).toBe("w1");
+  });
+
   it("没有预选时：多段婚姻下必须手动选", async () => {
     const { dialog } = setup({ ...twoWives() });
     await nextTick();
-    expect(dialog.form.otherParentId).toBeNull();
+    expect(dialog.form.affiliation).toBeNull();
     expect(dialog.needSelectOtherParent.value).toBe(true);
   });
 
@@ -114,28 +133,28 @@ describe("useAddChild：家庭面板预选另一方", () => {
 });
 
 describe("useAddChild：基础写入", () => {
-  it("只有一位配偶：另一方自动选中", async () => {
+  it("只有一位配偶：另一方自动选中为所生", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("f", "张父", "male"), ext("w1", "王氏", "female")],
       relationships: [union("u1", "f", "w1", "spouse", 1)],
       anchorId: "f",
     });
     await nextTick();
-    expect(dialog.form.otherParentId).toBe("w1");
-    fill({ childType: AddRole.SON });
+    expect(dialog.form.affiliation).toBe(affilBornWith("w1"));
+    fill({ gender: Gender.MALE });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     expect(edgesOf((r) => r.relatedId === child.id)[0].attrs.otherParentId).toBe("w1");
   });
 
-  it("新建另一方：先建外来配偶与婚姻", async () => {
+  it("新建另一方并所生：先建外来配偶与婚姻", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("f", "张父", "male")],
       relationships: [],
       anchorId: "f",
     });
     await nextTick();
-    fill({ otherParentId: NEW_PARENT, newParentName: " 田氏 " });
+    fill({ affiliation: Affil.BORN_NEW, newParentName: " 田氏 " });
     await dialog.handleSubmit();
     const child = store.members.find((m) => m.name === "新人");
     const other = store.members.find((m) => m.name === "田氏");

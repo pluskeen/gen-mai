@@ -20,11 +20,7 @@ migrations/20261204000001_init_schema.sql
 | `tree_change_items` | 变更包条目（一成员 / 一关系 / 一别名一条；`before` 用于应用前冲突判定） |
 | `feedback` | 意见反馈（anon / authenticated 可 INSERT，不可读） |
 
-函数、触发器与列级权限以 SQL 为准，本文不复述。
-
-关系语义：亲子只存「父母 `member_id` → 子女 `related_id`」；兄弟姐妹一条 `sibling`（长者在 `attrs.elderId`）；婚姻为 `spouse` / `divorced` / `partner`。
-
-族谱重名：`trees_user_name_unique (user_id, name)`，同一账号下不允许同名（跨账号互不影响；共享给我的树在别人 `user_id` 下，不参与）。约束是 `DEFERRABLE INITIALLY DEFERRED`，`push_tree` 事务内不会中途触发，报错落在提交点。前端在新建 / 改名 / 导入三处提前判重，判据与约束一致（`treeListStore.hasTreeNameConflict`），避免「前端放过、同步才被拒」。
+函数、触发器、约束与列级权限以 SQL 为准，本文不复述。
 
 ## 如何执行
 
@@ -70,11 +66,3 @@ supabase functions deploy verify-turnstile
 | Edge Function | Publishable / Secret | 平台注入 `SUPABASE_PUBLISHABLE_KEYS`、`SUPABASE_SECRET_KEYS`（JSON 的 `default`） |
 
 不要使用已废弃的 `anon` / `service_role` 或 `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY`。
-
-## 刻意未纳入 schema 的内容
-
-| 项 | 原因 |
-|----|------|
-| anon 直读分享 RLS | 已改为 `share-tree` |
-| `trees.share_*` 列 | 已拆到 `tree_share_settings`（PostgREST 无法按行限列，留在 `trees` 会随协作者 SELECT 泄露密码哈希） |
-| 分享返回 `members.attrs` | `share-tree` 按列白名单；需分享某字段时再加入白名单并纳入脱敏 |

@@ -18,7 +18,7 @@
  *
  * 因此 resolveAll 不再需要 appliedUpdatedAt，也不再校验「是否已发布」：
  * accepted 表示「已写进 owner 本地」，发布与否由时间推导，写状态即事实。
- * 对应地，发布闸门必须把 accepted 也算进去（见 20261218000001 迁移）。
+ * 对应地，发布闸门必须把 accepted 也算进去（见 init_schema 的 push_tree）。
  *
  * 错误码（前端按码给文案，不要匹配 message）：
  *   INVALID_PARAMS / UNAUTHORIZED / TREE_NOT_FOUND / NOT_COLLABORATOR

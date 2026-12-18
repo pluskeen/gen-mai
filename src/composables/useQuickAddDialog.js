@@ -2,6 +2,7 @@ import { ElMessage } from "element-plus";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import {
   CHILD_TYPES,
+  Gender,
   RelationType,
   UNION_TYPES,
 } from "../config/relationTypes";
@@ -17,16 +18,21 @@ import {
   AddRole,
   NEW_PARENT,
   ROLE_LABEL,
-  UNKNOWN_PARENT,
   genderOfRole,
-  isElderRole,
   otherParentRoleOf,
 } from "./addRoles";
+import {
+  Affil,
+  buildAffiliationOptions,
+  defaultAffiliation,
+  partnerRoleOf,
+} from "./childAffiliation";
 import { applyAddChild } from "./useAddChild";
 import { useGraphWritePreview } from "./useGraphWritePreview";
 import { useMarriageManager, UnionMode } from "./useMarriageManager";
 
 export { AddRole, NEW_PARENT, UNKNOWN_PARENT } from "./addRoles";
+export { Affil, affilBornWith, affilAdoptedWith } from "./childAffiliation";
 
 const MODES = [
   { value: "child", label: "添加子女" },
@@ -53,29 +59,30 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
 
   const form = reactive({
     name: "",
-    childType: AddRole.SON,
-    parentType: AddRole.FATHER,
-    siblingType: AddRole.YOUNGER_BROTHER,
+    gender: Gender.MALE,
+    affiliation: null,
     birthDate: "",
     deathDate: "",
     birthDateLunar: "",
     deathDateLunar: "",
-    otherParentId: null,
     newParentName: "",
     newParentUnion: UnionMode.MARRIAGE,
     /** 添加父母：选中的已有成员 id，或 NEW_PARENT 新建 */
     parentPick: null,
   });
 
+  /** 添加父母：性别 → 爸爸 / 妈妈 */
+  const parentRole = computed(() =>
+    form.gender === Gender.FEMALE ? AddRole.MOTHER : AddRole.FATHER,
+  );
+
   const nameRule = [{ required: true, message: "请输入姓名", trigger: "blur" }];
   const rulesChild = { name: nameRule };
   const rulesParent = computed(() => ({
     ...(isExistingParentPick.value ? {} : { name: nameRule }),
-    parentType: [{ required: true, message: "请选择称谓", trigger: "change" }],
   }));
   const rulesSibling = {
     name: [{ required: true, message: "请输入姓名", trigger: "blur" }],
-    siblingType: [{ required: true, message: "请选择称谓", trigger: "change" }],
   };
 
   const visibleModes = computed(() =>
@@ -139,8 +146,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   const canAddSibling = computed(() => alreadyHasFather.value || alreadyHasMother.value);
 
   const existingCoParent = computed(() => {
-    if (!form.parentType) return null;
-    const id = getExistingParentId(otherParentRoleOf(form.parentType));
+    if (selectedMode.value !== "parent" || parentBothExist.value) return null;
+    const id = getExistingParentId(otherParentRoleOf(parentRole.value));
     return id != null ? treeStore.memberMap.get(id) ?? null : null;
   });
 
@@ -148,7 +155,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     const anchor = getAnchorMember();
     const coParent = existingCoParent.value;
     if (!anchor || !coParent) return [];
-    const gender = genderOfRole(form.parentType);
+    const gender = genderOfRole(parentRole.value);
     let marriageNum = 0;
     return listUnionRelations(coParent.id, treeStore.relationships, UNION_TYPES)
       .map((r) => {
@@ -172,9 +179,24 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     return list.length ? null : NEW_PARENT;
   }
 
-  const otherParentOptions = computed(() => existingMarriages.value);
-  const isNewOtherParent = computed(() => form.otherParentId === NEW_PARENT);
-  const needSelectOtherParent = computed(() => otherParentOptions.value.length > 1);
+  const partners = computed(() =>
+    existingMarriages.value.map((m) => ({ id: m.spouseId, name: m.spouseName })),
+  );
+  const partnerRole = computed(() => partnerRoleOf(getAnchorMember()?.gender));
+  const affiliationOptions = computed(() => {
+    const anchor = getAnchorMember();
+    return buildAffiliationOptions({
+      partners: partners.value,
+      partnerRole: partnerRole.value,
+      allowUnknown: !anchor?.isSpouseMember,
+      allowNew: !anchor?.isSpouseMember,
+    });
+  });
+  const isNewOtherParent = computed(
+    () =>
+      form.affiliation === Affil.BORN_NEW || form.affiliation === Affil.ADOPTED_NEW,
+  );
+  const needSelectOtherParent = computed(() => partners.value.length !== 1);
 
   const contextInfo = computed(() => {
     const anchor = getAnchorMember();
@@ -205,19 +227,17 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     form.deathDate = "";
     form.birthDateLunar = "";
     form.deathDateLunar = "";
-    form.childType = AddRole.SON;
-    form.siblingType = AddRole.YOUNGER_BROTHER;
-    form.otherParentId =
-      otherParentOptions.value.length === 1 ? otherParentOptions.value[0].spouseId : null;
+    form.affiliation = defaultAffiliation({ partners: partners.value });
     form.newParentName = "";
     form.newParentUnion = UnionMode.MARRIAGE;
 
     if (mode === "parent") {
-      if (!alreadyHasFather.value) form.parentType = AddRole.FATHER;
-      else if (!alreadyHasMother.value) form.parentType = AddRole.MOTHER;
-      else form.parentType = null;
+      // 缺哪边补哪边：无父优先男，已有父则女
+      if (!alreadyHasFather.value) form.gender = Gender.MALE;
+      else if (!alreadyHasMother.value) form.gender = Gender.FEMALE;
+      else form.gender = Gender.MALE;
     } else {
-      form.parentType = null;
+      form.gender = Gender.MALE;
     }
     form.parentPick = mode === "parent" ? defaultParentPick() : null;
     nextTick(() => formRef.value?.clearValidate?.());
@@ -225,7 +245,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
 
   // 同步执行：必须在赋值的当下完成，不能拖到提交流程中的微任务里
   watch(
-    () => form.parentType,
+    () => form.gender,
     () => {
       if (selectedMode.value === "parent") form.parentPick = defaultParentPick();
     },
@@ -262,7 +282,11 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       ElMessage.warning("未选择关联成员");
       return;
     }
-    if (selectedMode.value === "parent" && form.parentType && !form.parentPick) {
+    if (
+      selectedMode.value === "parent" &&
+      parentCandidates.value.length > 0 &&
+      form.parentPick == null
+    ) {
       ElMessage.warning(
         `「${existingCoParent.value?.name ?? "另一方"}」有多段婚姻/伴侣，请选择是谁，或选「新建」`,
       );
@@ -275,12 +299,12 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         return;
       }
     }
-    if (
-      selectedMode.value === "child" &&
-      needSelectOtherParent.value &&
-      !form.otherParentId
-    ) {
-      ElMessage.warning("该成员有多段婚姻/伴侣，请选择此子女的另一方父/母（或选「不详」）");
+    if (selectedMode.value === "child" && !form.affiliation) {
+      ElMessage.warning(
+        needSelectOtherParent.value
+          ? "该成员有多段婚姻/伴侣，请选择此子女的归属（或选「不详」）"
+          : "请选择子女归属",
+      );
       return;
     }
     if (selectedMode.value === "child" && isNewOtherParent.value) {
@@ -364,21 +388,18 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   }
 
   function submitParent({ anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
-    if (!form.parentType) {
-      notify.error("请选择称谓");
-      return;
-    }
-    if (form.parentType === AddRole.FATHER && alreadyHasFather.value) {
+    const role = parentRole.value;
+    if (role === AddRole.FATHER && alreadyHasFather.value) {
       notify.error("已有爸爸，无法重复添加");
       return;
     }
-    if (form.parentType === AddRole.MOTHER && alreadyHasMother.value) {
+    if (role === AddRole.MOTHER && alreadyHasMother.value) {
       notify.error("已有妈妈，无法重复添加");
       return;
     }
 
-    const label = ROLE_LABEL[form.parentType];
-    const otherParentId = getExistingParentId(otherParentRoleOf(form.parentType));
+    const label = ROLE_LABEL[role];
+    const otherParentId = getExistingParentId(otherParentRoleOf(role));
 
     if (isExistingParentPick.value) {
       const picked = treeStore.memberMap.get(form.parentPick);
@@ -395,7 +416,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
 
     const parent = treeStore.addMember({
       name: form.name,
-      gender: genderOfRole(form.parentType),
+      gender: genderOfRole(role),
       birthDate,
       deathDate,
       birthDateLunar,
@@ -433,28 +454,39 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   }
 
   function submitSibling({ anchorId, birthDate, deathDate, birthDateLunar, deathDateLunar, isDeceased }) {
-    if (!form.siblingType) {
-      notify.error("请选择称谓");
-      return;
-    }
     if (!canAddSibling.value) return;
+    const gender = form.gender === Gender.FEMALE ? Gender.FEMALE : Gender.MALE;
     const sibling = treeStore.addMember({
       name: form.name,
-      gender: genderOfRole(form.siblingType),
+      gender,
       birthDate,
       deathDate,
       birthDateLunar,
       deathDateLunar,
       isDeceased,
     });
+    // 双方都有生日 → 自动写 elderId；缺生日则不写，称谓长幼不定
+    const anchorBirth = treeStore.memberMap.get(anchorId)?.birthDate || null;
+    let elderId = null;
+    if (birthDate && anchorBirth && birthDate !== anchorBirth) {
+      elderId = birthDate < anchorBirth ? sibling.id : anchorId;
+    }
     treeStore.addRelationship({
       memberId: anchorId,
       relatedId: sibling.id,
       relationType: RelationType.SIBLING,
-      attrs: { elderId: isElderRole(form.siblingType) ? sibling.id : anchorId },
+      ...(elderId != null ? { attrs: { elderId } } : {}),
     });
-    notify.success(`已添加${ROLE_LABEL[form.siblingType]}「${form.name}」`);
+    notify.success(`已添加${siblingLabel(gender, elderId, sibling.id)}「${form.name}」`);
     finish();
+  }
+
+  /** 有长幼用哥/弟/姐/妹；无则用兄弟/姐妹 */
+  function siblingLabel(gender, elderId, siblingId) {
+    const female = gender === Gender.FEMALE;
+    if (elderId == null) return female ? "姐妹" : "兄弟";
+    if (elderId === siblingId) return female ? "姐姐" : "哥哥";
+    return female ? "妹妹" : "弟弟";
   }
 
   return {
@@ -469,6 +501,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     alreadyHasFather,
     alreadyHasMother,
     parentBothExist,
+    parentRole,
     canAddSibling,
     existingCoParent,
     parentCandidates,
@@ -477,7 +510,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     activeMarriageBlocked,
     activeSpouseNames,
     marriagePolicy,
-    otherParentOptions,
+    Gender,
+    affiliationOptions,
     needSelectOtherParent,
     isNewOtherParent,
     contextInfo,

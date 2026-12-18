@@ -31,12 +31,10 @@
       <el-form-item label="姓名" prop="name">
         <el-input v-model="form.name" placeholder="请输入姓名" />
       </el-form-item>
-      <el-form-item label="称谓" prop="childType">
-        <el-radio-group v-model="form.childType">
-          <el-radio-button :value="AddRole.SON">儿子</el-radio-button>
-          <el-radio-button :value="AddRole.DAUGHTER">女儿</el-radio-button>
-          <el-radio-button :value="AddRole.ADOPTED_SON">养子</el-radio-button>
-          <el-radio-button :value="AddRole.ADOPTED_DAUGHTER">养女</el-radio-button>
+      <el-form-item label="性别" prop="gender">
+        <el-radio-group v-model="form.gender">
+          <el-radio-button :value="Gender.MALE">男</el-radio-button>
+          <el-radio-button :value="Gender.FEMALE">女</el-radio-button>
         </el-radio-group>
       </el-form-item>
       <el-form-item label="出生日期">
@@ -46,41 +44,25 @@
         <CalendarDateField v-model="form.deathDate" v-model:lunar-text="form.deathDateLunar" :default-calendar="dateCalendar" placeholder="选择死亡日期" />
       </el-form-item>
 
-      <!-- 家庭面板入口：另一方已锁定，只展示文案 -->
-      <el-form-item v-if="isLocked" label="另一方">
-        <div class="ac-locked">{{ presetLabel }}</div>
-      </el-form-item>
-
-      <!-- 普通入口：可选手动选择 / 不详 / 新建 -->
       <el-form-item
-        v-else-if="otherParentOptions.length > 0 || !anchorMember?.isSpouseMember"
-        label="另一方"
-        :required="needSelectOtherParent"
+        v-if="affiliationOptions.length > 0"
+        label="归属"
+        :required="needSelectOtherParent || isLocked"
       >
         <el-select
-          v-model="form.otherParentId"
+          v-model="form.affiliation"
           style="width:100%"
           :placeholder="needSelectOtherParent ? '请选择（必填）' : '请选择'"
         >
           <el-option
-            v-for="m in otherParentOptions"
-            :key="m.spouseId"
-            :value="m.spouseId"
-            :label="`${m.spouseName}（${m.statusText}）`"
-          />
-          <el-option
-            v-if="!anchorMember?.isSpouseMember"
-            :value="UNKNOWN_PARENT"
-            label="另一方不详"
-          />
-          <el-option
-            v-if="!anchorMember?.isSpouseMember"
-            :value="NEW_PARENT"
-            label="＋ 新建另一方"
+            v-for="opt in affiliationOptions"
+            :key="opt.value"
+            :value="opt.value"
+            :label="opt.label"
           />
         </el-select>
       </el-form-item>
-      <template v-if="!isLocked && isNewOtherParent">
+      <template v-if="isNewOtherParent">
         <el-form-item label="对方姓名" required>
           <el-input v-model="form.newParentName" placeholder="新建的另一方父/母" />
         </el-form-item>
@@ -106,8 +88,7 @@ import { computed, toRef } from 'vue'
 import CalendarDateField from '../forms/CalendarDateField.vue'
 import { formatDateWithLunar } from '../../utils/lunarDate'
 import { useTreeListStore } from '../../stores/treeListStore'
-import { Gender } from '../../config/relationTypes'
-import { AddRole, NEW_PARENT, UNKNOWN_PARENT, useAddChild } from '../../composables/useAddChild'
+import { useAddChild } from '../../composables/useAddChild'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -125,11 +106,11 @@ const {
   formRef,
   form,
   rules,
-  otherParentOptions,
+  Gender,
+  affiliationOptions,
   needSelectOtherParent,
   isNewOtherParent,
   isLocked,
-  presetLabel,
   contextInfo,
   dialogTitle,
   onClosed,
@@ -170,13 +151,4 @@ const {
 }
 
 .ac-form { padding-top: 4px; }
-.ac-locked {
-  width: 100%;
-  padding: 0 11px;
-  line-height: 32px;
-  font-size: 14px;
-  color: var(--gm-text-primary, #333);
-  background: rgba(0,0,0,0.03);
-  border-radius: 4px;
-}
 </style>

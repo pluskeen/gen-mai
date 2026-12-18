@@ -17,7 +17,8 @@
       <p class="share-error-title">协作邀请</p>
       <p class="share-error-sub invite-copy">
         <strong>{{ preview.inviterName }}</strong>
-        创建了「{{ preview.treeName }}」，邀请你一起维护
+        创建了「{{ preview.treeName }}」<br>
+        邀请你一起维护
       </p>
 
       <template v-if="!authStore.isLoggedIn">

@@ -3,21 +3,24 @@ import { computed, nextTick, reactive, ref, watch } from "vue";
 import { CHILD_TYPES, Gender, RelationType, UNION_TYPES } from "../config/relationTypes";
 import { useTreeStore } from "../stores/treeStore";
 import {
-  AddRole,
-  NEW_PARENT,
-  ROLE_LABEL,
-  UNKNOWN_PARENT,
-  childRelTypeOf,
-  genderOfRole,
-} from "./addRoles";
+  Affil,
+  buildAffiliationOptions,
+  childTitleLabel,
+  defaultAffiliation,
+  parseAffiliation,
+  partnerRoleOf,
+} from "./childAffiliation";
+import { NEW_PARENT, UNKNOWN_PARENT } from "./addRoles";
 import { useGraphWritePreview } from "./useGraphWritePreview";
 import { useMarriageManager, UnionMode } from "./useMarriageManager";
 
-export { AddRole, NEW_PARENT, UNKNOWN_PARENT } from "./addRoles";
+export { NEW_PARENT, UNKNOWN_PARENT } from "./addRoles";
+export { Affil, affilBornWith, affilAdoptedWith } from "./childAffiliation";
 
 /**
  * 写入一位子女（与表单 / 弹框无关的纯落库逻辑）。
  * 试跑与正式提交共用；不改写 form，新建另一方时用本地变量承接 id。
+ * form：{ name, gender, affiliation, birthDate, …, newParentName, newParentUnion }
  */
 export function applyAddChild({
   treeStore,
@@ -27,8 +30,9 @@ export function applyAddChild({
   notify,
   finish,
 }) {
-  const childGender = genderOfRole(form.childType);
-  const childRelType = childRelTypeOf(form.childType);
+  const { isAdopted, otherParentId: parsedOther, createNew } = parseAffiliation(form.affiliation);
+  const childGender = form.gender === Gender.FEMALE ? Gender.FEMALE : Gender.MALE;
+  const childRelType = isAdopted ? RelationType.ADOPTED_CHILD : RelationType.CHILD;
   const child = treeStore.addMember({
     name: form.name,
     gender: childGender,
@@ -40,8 +44,8 @@ export function applyAddChild({
   });
 
   const isExternalAnchor = !!anchor.isSpouseMember;
-  let chosenOther = form.otherParentId;
-  if (!isExternalAnchor && form.otherParentId === NEW_PARENT) {
+  let chosenOther = resolveOtherParentId(parsedOther, existingMarriages, treeStore.memberMap);
+  if (!isExternalAnchor && createNew) {
     chosenOther = createOtherParentMember(treeStore, anchor.id, form);
   }
 
@@ -64,17 +68,18 @@ export function applyAddChild({
       attrs: { otherParentId: anchor.id },
     });
   } else {
-    const otherUnknown = chosenOther === UNKNOWN_PARENT;
+    const otherUnknown =
+      form.affiliation === Affil.BORN_SINGLE ||
+      form.affiliation === Affil.ADOPTED_SINGLE ||
+      chosenOther === UNKNOWN_PARENT;
     const otherParentId = otherUnknown ? null : chosenOther;
     treeStore.addRelationship({
       memberId: anchor.id,
       relatedId: child.id,
       relationType: childRelType,
-      ...(otherUnknown
-        ? { attrs: { otherParentId: null } }
-        : otherParentId
-          ? { attrs: { otherParentId } }
-          : {}),
+      ...(otherUnknown || otherParentId
+        ? { attrs: { otherParentId: otherParentId ?? null } }
+        : {}),
     });
     if (otherParentId) {
       const otherParent = treeStore.memberMap.get(otherParentId);
@@ -90,8 +95,19 @@ export function applyAddChild({
     }
   }
 
-  notify.success(`已添加${ROLE_LABEL[form.childType]}「${form.name}」`);
+  notify.success(`已添加${childTitleLabel(childGender, isAdopted)}「${form.name}」`);
   finish();
+}
+
+/** affiliation 里 id 被拼成字符串后，还原成图谱里的原始 id */
+function resolveOtherParentId(raw, marriages, memberMap) {
+  if (raw == null || raw === NEW_PARENT || raw === UNKNOWN_PARENT) return raw;
+  if (memberMap.has(raw)) return raw;
+  const fromMarriage = (marriages ?? []).find((m) => String(m.spouseId) === String(raw));
+  if (fromMarriage) return fromMarriage.spouseId;
+  const asNum = Number(raw);
+  if (raw !== "" && !Number.isNaN(asNum) && memberMap.has(asNum)) return asNum;
+  return raw;
 }
 
 /** 新建外来配偶 / 伴侣并与锚点建立结合，返回其 id */
@@ -115,7 +131,7 @@ export function createOtherParentMember(treeStore, anchorId, form) {
 /**
  * 添加子女弹框逻辑（管理婚姻的瘦入口与快速添加的子女页共用写入）。
  * @param {{ getAnchorMember: () => object|null, getVisible: () => boolean, close: (v:boolean)=>void, getPresetOtherParent?: () => string|number|null, getLockedOtherParent?: () => boolean }} options
- * getLockedOtherParent：来自家庭面板时锁定另一方，不展示「新建」
+ * getLockedOtherParent：来自家庭面板时锁定另一方，不展示「新建」与换人
  */
 export function useAddChild({
   getAnchorMember,
@@ -135,21 +151,47 @@ export function useAddChild({
   const formRef = ref(null);
   const form = reactive({
     name: "",
-    childType: AddRole.SON,
+    gender: Gender.MALE,
+    affiliation: null,
     birthDate: "",
     deathDate: "",
     birthDateLunar: "",
     deathDateLunar: "",
-    otherParentId: null,
     newParentName: "",
     newParentUnion: UnionMode.MARRIAGE,
   });
 
   const rules = { name: [{ required: true, message: "请输入姓名", trigger: "blur" }] };
-  const otherParentOptions = computed(() => existingMarriages.value);
-  const isNewOtherParent = computed(() => form.otherParentId === NEW_PARENT);
-  const needSelectOtherParent = computed(() => otherParentOptions.value.length > 1);
   const isLocked = computed(() => !!getLockedOtherParent());
+
+  const partners = computed(() =>
+    existingMarriages.value.map((m) => ({ id: m.spouseId, name: m.spouseName })),
+  );
+
+  const partnerRole = computed(() => partnerRoleOf(getAnchorMember()?.gender));
+
+  const affiliationOptions = computed(() => {
+    const anchor = getAnchorMember();
+    const allowUnknown = !anchor?.isSpouseMember;
+    const allowNew = !anchor?.isSpouseMember && !isLocked.value;
+    const preset = getPresetOtherParent();
+    return buildAffiliationOptions({
+      partners: partners.value,
+      partnerRole: partnerRole.value,
+      allowUnknown,
+      allowNew,
+      ...(isLocked.value && preset != null ? { lockPartnerId: preset } : {}),
+    });
+  });
+
+  const isNewOtherParent = computed(
+    () =>
+      form.affiliation === Affil.BORN_NEW || form.affiliation === Affil.ADOPTED_NEW,
+  );
+  /** 多段婚姻、或无人可选时必须显式选归属（锁定除外） */
+  const needSelectOtherParent = computed(
+    () => !isLocked.value && partners.value.length !== 1,
+  );
 
   const existingChildren = computed(() => {
     const anchor = getAnchorMember();
@@ -182,14 +224,6 @@ export function useAddChild({
     return `已有子女：${existingChildren.value.map((m) => m.name).join("、")}`;
   });
 
-  const presetLabel = computed(() => {
-    const preset = form.otherParentId;
-    if (preset == null) return null;
-    if (preset === UNKNOWN_PARENT) return "另一方不详";
-    const m = otherParentOptions.value.find((o) => o.spouseId === preset);
-    return m ? `${m.spouseName}（${m.statusText}）` : treeStore.memberMap.get(preset)?.name ?? String(preset);
-  });
-
   const dialogTitle = computed(() => {
     const anchor = getAnchorMember();
     return anchor ? `添加子女 — ${anchor.name}` : "添加子女";
@@ -201,17 +235,13 @@ export function useAddChild({
     form.deathDate = "";
     form.birthDateLunar = "";
     form.deathDateLunar = "";
-    form.childType = AddRole.SON;
+    form.gender = Gender.MALE;
     form.newParentName = "";
     form.newParentUnion = UnionMode.MARRIAGE;
-
-    const preset = getPresetOtherParent();
-    if (preset != null) {
-      form.otherParentId = preset;
-    } else {
-      form.otherParentId =
-        otherParentOptions.value.length === 1 ? otherParentOptions.value[0].spouseId : null;
-    }
+    form.affiliation = defaultAffiliation({
+      partners: partners.value,
+      preset: getPresetOtherParent(),
+    });
     nextTick(() => formRef.value?.clearValidate?.());
   }
 
@@ -236,8 +266,12 @@ export function useAddChild({
         return;
       }
     }
-    if (!isLocked.value && needSelectOtherParent.value && !form.otherParentId) {
-      ElMessage.warning("该成员有多段婚姻/伴侣，请选择此子女的另一方父/母（或选「不详」）");
+    if (!form.affiliation) {
+      ElMessage.warning(
+        needSelectOtherParent.value
+          ? "该成员有多段婚姻/伴侣，请选择此子女的归属（或选「不详」）"
+          : "请选择子女归属",
+      );
       return;
     }
     if (isNewOtherParent.value) {
@@ -271,11 +305,11 @@ export function useAddChild({
     formRef,
     form,
     rules,
-    otherParentOptions,
+    Gender,
+    affiliationOptions,
     needSelectOtherParent,
     isNewOtherParent,
     isLocked,
-    presetLabel,
     contextInfo,
     dialogTitle,
     onClosed,
