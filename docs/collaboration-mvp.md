@@ -18,7 +18,8 @@
 ```
 正式云端（canonical）  ←── 仅 owner push_tree；无开放提交时才能推进
     ▲
-    │  owner 整包审合：写入本地 →（队列无开放包）→ push → 记账
+    │  owner 整包审合：接受 → 写本地并标记 accepted
+    │  （队列无开放包，且已接受的都已发布）→ push
     │
 变更包队列（按作者分组，组内按提交时间正序）
     ▲
@@ -33,7 +34,7 @@ editor 工作副本（本地）── 另有「已提交基线」用于算下次
 
 | 门槛 | 规则 | 目的 |
 |---|---|---|
-| **A. 拥有者发布** | 树上仍有开放提交（`pending`）时，不得推进正式版。未处理的包须全部接受写入或拒绝，才能发布。 | 避免正式版前进后剩余包成片 `BASE_STALE` / `before` 失配 |
+| **A. 拥有者发布** | 树上仍有开放提交（`pending` 或已接受待发布 `accepted`）时，不得推进正式版。未处理的包须全部接受写入或拒绝；已接受的须随这次 push 一起上云。 | 避免正式版前进后剩余包成片 `BASE_STALE` / `before` 失配，也避免「已接受但云端没有」的内容被误判成已发布 |
 | **B. 协作者编辑** | 工作副本必须对齐云端（优先 `content_hash`，否则 `updated_at`）。未对齐时画布只读，须先合并。 | 禁止在过期基线上堆 diff |
 
 门槛 A 由服务端强制（§4.5），前端只做体验层短路；门槛 B 由前端强制，服务端以 `BASE_STALE` 兜底。
@@ -62,7 +63,12 @@ CREATE TABLE public.tree_change_submissions (
   status              text        NOT NULL DEFAULT 'pending'
                       CHECK (status IN ('pending','accepted','rejected','withdrawn')),
   created_at          timestamptz NOT NULL DEFAULT now(),
-  resolved_at         timestamptz
+  resolved_at         timestamptz,  -- pending 时为 NULL；其余状态必须有值
+  CONSTRAINT tree_change_submissions_resolved_at_ck CHECK (
+    (status = 'pending'   AND resolved_at IS NULL)
+    OR (status = 'withdrawn' AND resolved_at IS NOT NULL)
+    OR (status IN ('accepted','rejected') AND resolved_at IS NOT NULL)
+  )
 );
 
 CREATE TABLE public.tree_change_items (
@@ -76,13 +82,11 @@ CREATE TABLE public.tree_change_items (
   target_member_id   bigint,
   target_relation_id bigint,
   before             jsonb   NOT NULL DEFAULT '{}',  -- 应用前正式树原值；新增类为空对象
-  after              jsonb   NOT NULL,
-  status             text    NOT NULL DEFAULT 'pending'
-                     CHECK (status IN ('pending','accepted','rejected','conflict')),
-  resolve_note       text,
-  resolved_at        timestamptz
+  after              jsonb   NOT NULL
 );
 ```
+
+**条目不带状态**。`tree_change_items` 只描述「改什么」，没有 `status` / `resolve_note` / `resolved_at`（2026-12-18 由 `20261218000001_submission_level_status.sql` 删除）。原因：审合粒度是整包（§3.1），条目级状态从未被单独读写；`conflict` 也只是 CHECK 约束在引用，服务端从未写入过。所有状态只看 `tree_change_submissions.status`（§11）。
 
 两张表整表 `REVOKE`（`PUBLIC, anon, authenticated`），唯一读写路径是 Edge `tree-changes`（service_role）。DDL 以 `supabase/migrations/20261204000001_init_schema.sql` 为准。
 
@@ -122,9 +126,9 @@ Edge `tree-changes`，全部 `POST` + `{ action }`。
 | `list` | owner / editor | owner 得 `groups`（按作者分组，组内正序），editor 得 `submissions`（仅自己的）；`limit` 默认 50、上限 200 |
 | `get` | owner / 作者 | 包头 + 全部 items |
 | `withdraw` | 作者本人 | 仅 `pending` 可撤，置 `withdrawn` |
-| `resolveAll` | owner | 同包内仍 `pending` / `conflict` 的条目批量记账；`accept` 须带 `appliedUpdatedAt`。面板接受 / 拒绝均走此路径 |
+| `resolveAll` | owner | 整包接受 / 拒绝，**当场把状态写到提交上**（`accepted` / `rejected` + `resolved_at`）。不再需要 `appliedUpdatedAt`（§11.3）。面板接受 / 拒绝均走此路径 |
 
-错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `NOT_PUBLISHED` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_PENDING` / `ORDER_LOCKED` / `INVALID_ACTION` / `METHOD_NOT_ALLOWED` / `INTERNAL_ERROR`。
+错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_PENDING` / `ORDER_LOCKED` / `INVALID_ACTION` / `METHOD_NOT_ALLOWED` / `INTERNAL_ERROR`。
 
 ### 4.1 基线陈旧判定
 
@@ -149,45 +153,40 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 ### 4.3 接受门槛
 
-`resolveAll` 的 `accept` 须同时满足，否则 `NOT_PUBLISHED`：
+**已废除**（§11）。原实现要求 `accept` 带 `appliedUpdatedAt` 且云端已越过提交基线，用来防「标记已接受但 push 其实失败」的假成功。
 
-1. `appliedUpdatedAt == trees.updated_at`；
-2. 云端已越过该包的提交基线（优先比指纹）。
-
-只做条件 1 可被绕过：owner 只改本地时云端不动，拿当前时间戳记账两边天然相等。
+新模型下不再需要：`accepted` 的含义就是「内容已写入 owner 本地」，它不等同于「已发布」。是否上线由 `resolved_at < trees.updated_at` 推出来，写状态即事实，不存在假成功。相应地 `NOT_PUBLISHED` 错误码已删除。
 
 ### 4.4 同作者审合顺序
 
 按作者分组，**不同作者互不排队**。同作者下，仅「更早仍开放」的包结案后，才可处理下一笔；违反 → `ORDER_LOCKED`。
 
-- 开放：submission 为 `pending`。
-- 接受只写本地、尚未记账时，服务端仍视该包开放，同作者更晚包继续锁定。
+- 开放：submission 为 `pending`。`accepted` / `rejected` / `withdrawn` 均为已结案，不再占位。
 
 ### 4.5 发布闸门（服务端）
 
-`push_tree` 在写之前统计该树的开放包（`pending`）。`p_resolving` 之外的包还有剩余 → 抛 `GM425`，前端提示「请先处理完所有提交」。
+`push_tree` 在写之前统计该树的开放包（`status IN ('pending', 'accepted')`）。`p_resolving` 之外的包还有剩余 → 抛 `GM425`，前端提示「请先处理完所有提交」。
 
+- `accepted` 也必须计入：接受只写 owner 本地，云端还没有这批内容；若放行，`updated_at` 一推进，这些包就会被「已发布」的推导误判为已上线，内容静默丢失且记录从面板消失（§11.4 ①）。
 - 常规同步、手动「用本地覆盖」不传 `p_resolving`，因而被完全拦住。
-- 审合「立即发布」传入本轮要记账的包 id，服务端按清单豁免；清单外的开放包仍会拦截。
+- 审合「立即发布」传入本轮要上云的包 id（待发布的 `accepted` + 全部 `pending`），服务端按清单豁免；清单外的开放包仍会拦截。
 - 判断只对已通过鉴权的 owner 执行；非 owner 由原逻辑返回 `42501`，不泄露「该树有没有待审提交」。
 
 ---
 
 ## 5. 状态机
 
-> 本节描述**当前实现**。目标模型（提交级直接存状态、条目不带状态）见 §11，尚未实施。
+> 状态机现为**提交级**：`tree_change_submissions.status` 直接写，不由条目派生。本节只留结论，完整推导见 §11。
 
-`submission.status` 由 items 派生，不单独维护：
+| status | 含义 | 何时写入 |
+|---|---|---|
+| `pending` | 待合并，作者已提交 | `submit` |
+| `accepted` | 已接受，内容已写入 owner 本地 | `resolveAll(accept)` 当场写 `resolved_at` |
+| `rejected` | 已拒绝 | `resolveAll(reject)` 当场写 `resolved_at` |
+| `withdrawn` | 作者撤回 | `withdraw`（仅 `pending` 可撤） |
 
-| status | 条件 |
-|---|---|
-| `pending` | 仍有 `pending` 或 `conflict` 条目（含尚未处理的整包） |
-| `accepted` | 无 `pending` / `conflict`，且至少 1 个 `accepted` |
-| `rejected` | 无 `pending` / `conflict`，且 0 个 `accepted` |
-| `withdrawn` | 作者在 `pending` 时撤回 |
-
-- `conflict` 不是终态：owner 可整包拒绝，或对齐正式版后整包重试。
-- 审合只做整包（`resolveAll`），不存在单条中间态。
+- 「已发布」不是状态，由时间推导：`accepted && resolved_at < trees.updated_at`（§11.2）。
+- 审合只做整包（`resolveAll`），不存在单条中间态；条目表没有状态列。
 - 只有 `pending` 可撤整包。
 - 整包被拒后，作者在**新基线**上重新提交（新包，不复活旧包）。
 
@@ -234,34 +233,42 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 ## 7. 审合流程
 
-改树发生在 **owner 本地**，再 `push_tree`。两段式，受 §1.1 A 约束。
+改树发生在 **owner 本地**。接受与发布是两次独立动作（§11）：接受写本地并落状态，发布才上云。
 
 ```
+接受（applySelection）
 1. 对齐检查：getLocalCloudTs(treeId) === updatedAt，否则拒绝写入
-2. 同作者顺序：仅最早一笔仍开放的包可处理（§4.4）
-3. 拍本地快照（仅内存）
+2. 同作者顺序：仅最早一笔仍 pending 的包可处理（§4.4）
+3. 拍本地快照（仅内存，用于失败回滚）
 4. 整包 planClosure + detectConflicts
    └─ 任一 blocked / conflict → 整包不写，提示原因
-5. 按 APPLY_ORDER 应用本包全部待处理 items（含 implied 关系删除）
+5. 按 APPLY_ORDER 应用本包全部 items（含 implied 关系删除）
 6. 可选 validate 钩子（当前为空实现，见 §10.2）
-7. 发布闸门：仍有未处理开放包则不 push（§1.1 A / §4.5）
-8. push_tree(expectedTs, p_resolving = 本轮待记账包 id)  ← 「立即发布」
-9. push 成功 → resolveAll({ decision: 'accept', appliedUpdatedAt })
-   └─ 若部分/全部条目确认失败：保留失败包与 publishedAt，按钮改为「确认接受」（只调 resolveAll，不再 push）
+7. resolveAll({ decision: 'accept' })
+   └─ 失败 → 回滚步骤 3 的快照；成功 → 状态已接受（resolved_at = 现在）
+
+发布（publishPending）→「立即发布」
+8. 发布闸门：仍有 `pending` 或 `accepted` 包未处理则不 push（§1.1 A / §4.5）
+9. push_tree(expectedTs, p_resolving = 待发布 accepted 包 + 全部 pending 包)
+10. push 成功 → trees.updated_at 推进
+    └─ 无需任何后续调用：这些包的 resolved_at 早于新的 updated_at，
+       于是自动成为「已发布」
 ```
 
 失败处理：
 
 | 失败点 | 结果 |
 |---|---|
-| 步骤 4 / 5 / 6 | 本地不变（或回滚到快照），云端 item 保持 `pending` / `conflict` |
-| 步骤 7 未过闸 | 不推云端，本地待发布写入保留 |
-| 步骤 8（`GM409` / `22023` / 收缩拦截取消） | 整批回滚本地写入，item 保持 `pending` |
-| 步骤 9 | 本地已发布，不回滚；失败包留在清单，可点「确认接受」；不可「撤回写入」。重试确认前若云端已被推进，补确认已注定 `NOT_PUBLISHED`，放弃标记并提示回列表重处理 |
+| 步骤 4 / 5 / 6 | 本地不变（或回滚到快照），包保持 `pending` |
+| 步骤 7 | 回滚本地写入，包保持 `pending` |
+| 步骤 8 未过闸 | 不推云端，本地已接受的内容保留（仍是「待发布」） |
+| 步骤 9（`GM409` / `22023` / 收缩拦截取消） | **不回滚**：内容与 `accepted` 状态都保留，重试发布即可 |
 
-**不允许先标后推**：否则会出现「列表已接受、云端没变」。未发布清单挂在 `changeReviewStore`（状态条与抽屉共用）；切换**激活树**时由状态条清空清单与回滚快照。
+**没有「确认接受」这个补记步骤了**：旧实现里 push 成功后才记账，记账失败就要二次确认，且 `resolved_at` 取 push 之后会让每个刚发布的包永久判成待发布（§11.4）。现在状态在接受到那一刻就是事实。
 
-**预览不参与本流程**：§8.3.1 的预览只借用步骤 3–5 的同一套 `planClosure` / `detectConflicts` / `applyItems`，拍的是独立预览快照，不进 `pendingResolutions`、不影响闸门、不推进基线；预览与正式写入互斥，接受前先还原预览。
+**跨设备一致性**：状态在云端，`accepted && resolved_at > updated_at` 的包由其他设备自动物化到本地（§11.4 ③），不需要前端内存清单。
+
+**预览不参与本流程**：§8.3.1 的预览只借用步骤 3–5 的同一套 `planClosure` / `detectConflicts` / `applyItems`，拍的是独立预览快照，不写状态、不影响闸门、不推进基线；预览与正式写入互斥，接受前先还原预览。
 
 ### 7.1 依赖闭包
 
@@ -276,6 +283,12 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 ### 7.2 冲突判定
 
 应用前逐条比对 `before` 与当前本地正式副本，不一致 → `conflict`。当前值已等于 `after` 时视为「已生效」，记 `skipped` 而非冲突。整包中任一条冲突 → 整包拒写。
+
+`detectConflicts` 与 `applyItems` **必须同口径**（§11.5）：两边对「已应用」都给 `skipped`。否则会出现「放行到应用本身是安全的，却被前置检查整包拒绝」——这正是刷新后再接受同一包会卡死的原因。
+
+`member_add` / `relation_add` 的目标 id 已存在时，比对 `after` 字段内容：一致 → 已应用；不一致 → id 撞车，真冲突。
+
+`member_delete` / `relation_delete` 的目标已不存在时视为已应用，不算冲突。
 
 `relation_add` 的端点存在性与 §7.1 同口径：正式树已有，**或**同批待应用的 `member_add` 会补齐。
 
@@ -313,14 +326,15 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 | 已提交、等审合 | `N 条待合并` | 打开「我的提交」 |
 
 - 未对齐时画布只读（不可增删改成员 / 关系 / 别名），提交置灰并带原因，主操作是「先合并」。
-- 「已提交、等审合」不能显示成「与云端一致」：提交后本地 diff 清零，但改动未生效。计数取自己包的 `pending + conflict`，`withdrawn` 不计。
+- 「已提交、等审合」不能显示成「与云端一致」：提交后本地 diff 清零，但改动未生效。计数取自己包的 `pending` 条目数，`withdrawn` 不计。
 - 点击优先级：落后 → 本地待提交 → 「我的提交」。
 
 **owner**
 
 `N 条待合并` / `N 条已合并，M 条待合并`（部分写入本地）/ `N 条已合并，待发布`（全部写入）/ `与云端一致`。
 
-- 已合并条数取写入本地待发布清单的条目数（`itemIds` 之和）；待合并条数 = 队列里 `pending + conflict` 总数减去已合并条数（未发布前服务端条目不转 `accepted`，不减会重复计数）。
+- 计数全部由提交状态推导（`reviewProgress`，`src/services/changeReviewOrder.js`）：`accepted` 包的条目数累加为「已合并」，`pending` 包的条目数为「待合并」。
+- `accepted` 且 `resolved_at > trees.updated_at` 的才算「待发布」；`resolved_at < updated_at` 的包已发布，不再出现在计数里。
 - 无待合且未发布时不渲染。
 
 **查询失败**：显示 `状态查询失败，点击重试`，整条可点重查。
@@ -352,7 +366,7 @@ alice@example.com  ·  2 次提交
   └───────────────────────────────────────┘
 ```
 
-- 无 drawer footer；说明与「撤回写入 / 立即发布」都在顶部。
+- 无 drawer footer；说明与「立即发布」都在顶部。
 - 组头：协作者完整邮箱 + 提交次数；已离开的作者标 `已离开`。
 - 包行先展示绝对提交时间，再跟条数、状态胶囊。
 - 同作者仅最早一笔仍开放的包可操作；更晚的整卡降透明度并说明锁定原因。
@@ -377,15 +391,23 @@ alice@example.com  ·  2 次提交
 
 拒绝确认同理（整包；拒绝原因可选，对方可见）。
 
-**未发布 / 待确认提示**
+**未发布提示**
 
-接受只改本地，必须再发布才生效：抽屉顶部显示 `已写入本地 N 条，尚未发布到云端` + `撤回写入` + `立即发布`；有未处理开放包时「立即发布」禁用。push 成功但 `resolveAll` 未全部完成时，改为 `已发布到云端，N 条待确认接受` + `确认接受`（不可撤回）；若云端在补确认前已被推进，提示 `云端已被更新，本次确认已放弃`，清单清空、包回列表重处理。
+接受只改本地，必须再发布才生效：抽屉顶部显示 `已写入本地 N 条，尚未发布到云端` + `立即发布`；有未处理开放包时「立即发布」禁用。
+
+同一行下方补一句 `如需调整，可直接在画布上修改后一起发布`。接受后内容就是本机正式图的一部分，owner 想改就直接在画布上编辑 / 删除，然后跟这次发布一起上云 —— 不需要任何「撤销这次接受」的操作。
+
+**不做「撤回写入」**。曾有过这个按钮，但它实际是「从云端重拉、整树覆盖本地」——等于回滚，而不是撤销某一份提交，会连带丢掉接受之后 owner 在本地做过的其它编辑。
+
+按提交粒度撤销才是正确语义，但那要处理「接受后内容又被改过怎么办」，成本明显高于收益：owner 能看到接受了什么，写错了直接在本地改 / 删即可，不需要专门的反向操作。因此不做，相关内容已从代码与 UI 移除。
+
+发布成功即完成 —— 状态早在接受时写好了，`updated_at` 推进后这些包自动变成「已发布」，不再有任何补记步骤（§11.3）。
 
 #### 8.3.1 提交包预览
 
 owner 在接受前可把整包变更**临时**映到画布，用非正式样式区分正式数据；可一键取消。
 
-**定位**：预览只是「看一眼会变成什么样」，**不等于接受**。不改云端、不写 `pendingResolutions`、不推进基线、不产生历史记录。
+**定位**：预览只是「看一眼会变成什么样」，**不等于接受**。不改云端、不写提交状态、不推进基线、不产生历史记录。
 
 **入口**：仅 owner 审合抽屉，可操作开放包的操作条：`预览` / `接受` / `拒绝`。预览中该包按钮改为 `取消预览`，抽屉顶显示 `预览中 · 未写入正式流程`。editor「我的提交」不提供预览。
 
@@ -393,12 +415,12 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 1. owner，且该包 `canAct`（同作者最早一笔开放包，§4.4）；
 2. 本地已对齐云端（同 §7 步骤 1）；
-3. 无 `needsRecord`，且当前没有「已写入本地待发布」——预览与正式写入的快照严格互斥；
+3. 当前没有「已接受待发布」——预览与正式写入的快照严格互斥；
 4. `planClosure` 无 blocked、`detectConflicts` 无冲突；不过就不进预览，提示与接受失败同口径。
 
 **进入预览**：拍独立预览快照 → `planClosure`（整包开放条目）→ `detectConflicts` → `applyItems`（含 `implied`）→ 写入本地树仅作展示；给受影响成员 / 关系打预览标记。`pauseHistory`，结束 `resumeHistory`；不调 `appendPendingResolution`，不置「待提交」脏语义，不触发同步。画布只读。
 
-**退出预览**：还原预览快照、清标记。触发点：点 `取消预览`、切换激活树、点 `接受` / `拒绝`（先还原再走原流程）、开始 `撤回写入` / `立即发布`、离开编辑页。同时最多一个预览包。
+**退出预览**：还原预览快照、清标记。触发点：点 `取消预览`、切换激活树、点 `接受` / `拒绝`（先还原再走原流程）、开始 `立即发布`、离开编辑页。同时最多一个预览包。
 
 **预览跨抽屉存活**：预览是画布状态，不是抽屉状态。关掉审合抽屉预览继续留在画布上，状态条显示 `预览中 · 未写入正式流程`（虚线勾边），点状态条重新打开抽屉即可 `取消预览`。只有上面的触发点会真正结束预览。
 
@@ -413,7 +435,7 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 | `relation_delete` / `implied` 连带删边 | 幽灵虚线边（删除态），不直接抹掉 |
 | `alias_update` | 画布无对应对象时不画，条目高亮即可 |
 
-**与接受的关系**：预览成功 ≠ 已接受；接受仍走 §7 两段式与下方二次确认。若正预览同一包时点接受，先还原预览再执行 `applySelection`，禁止把预览图当作正式 `before`。
+**与接受的关系**：预览成功 ≠ 已接受；接受仍走 §7 的单阶段接受与下方二次确认。若正预览同一包时点接受，先还原预览再执行 `applySelection`，禁止把预览图当作正式 `before`。
 
 **边界**：预览会导致布局重排，取消后随正式图恢复；刷新页面预览态丢失（仅内存）；超大包（≤500 条上限）以可用为准，MVP 不做「只高亮不改布局」。
 
@@ -450,11 +472,8 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 | 合并完成 | 已合并，可以编辑并提交 |
 | 接受后未发布（全部） | N 条已合并，待发布 |
 | 接受后未发布（部分） | N 条已合并，M 条待合并 |
-| 发布后确认未完成 | 已发布到云端，待确认接受 |
 | 发布被闸 | 请先处理完所有提交 |
 | 发布成功 | 已发布到云端 |
-| 确认失败可重试 | 已发布到云端，但部分提交未确认接受，请点击「确认接受」 |
-| 补确认前云端已推进 | 云端已被更新，本次确认已放弃；请刷新后重新处理该提交 |
 | 冲突条目 | 正式版已改动 |
 | 同作者顺序锁定 | 需先合并该协作者更早的提交 |
 | 状态条查询失败 | 状态查询失败，点击重试 |
@@ -496,49 +515,22 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 `list` 的 `nextCursor` 无人消费。editor 状态条固定 `limit: 50`，审合抽屉（owner / editor 共用）固定 `limit: 200`。超出窗口的包在面板里不可见；若更早的开放包落在窗口外，UI 可能把次早包显示成可操作（服务端仍会 `ORDER_LOCKED`）。
 
-### 10.5 未发布 / 待确认清单只在内存
-
-`changeReviewStore` 的 `pendingResolutions` / `rollbackSnapshot` / `publishedAt` 都是 `ref`，**没有持久化**。这笔状态描述的是「本地树已经变了、但云端还没变」，而树本身会由 `saveLocalNow` 落盘 —— 于是**数据持久化了，记账没持久化**，两边必然脱钩。
-
-触发点：刷新页面、关标签、切换激活树（状态条 `clearUnpublished`）。
-
-#### 10.5.1 已发布、待确认接受
-
-`publishedAt` 丢失后「确认接受」入口消失；包在服务端仍为 `pending`，闸门与同作者顺序继续生效。此时需在审合抽屉对仍开放的包再走接受，或直接调 `resolveAll`（`appliedUpdatedAt` = 当前云端 `updated_at`）补记。
-
-#### 10.5.2 已写入本地、尚未发布（更严重）
-
-丢的是「哪些条目已经被写进本地树」这份信息：
-
-1. 刷新后树里已经含该包的应用结果，但面板认为什么都没写入，状态条退回 `N 条待合并`。
-2. `planSelection` 照常放行，`applySelection` 拿**已被改过的当前树**当 `before`，`detectConflicts` 判定整包冲突：
-   - `member_add` → `正式版已有该成员`
-   - `member_delete` → `正式版已没有该成员`
-   - `member_update` / `relation_update` → 当前值已等于 `after`，记 `skipped`，**不报冲突**
-3. 结果：该包既不能再次接受、也不能撤回（快照已丢）、也不能发布（清单已空）。**当前没有任何前端恢复路径。**
-
-数据本身不会坏 —— `detectConflicts` 是保守方向（宁可整包拒绝也不重复应用），服务端 `appliedUpdatedAt` 也是硬校验；坏的是流程：本地已经生效一半却卡死。
-
-**人工绕出**（需开发介入，MVP 未做 UI）：从 `zu_pu_tree_{treeId}` 回滚到接受前的状态（若用户在操作前导出过备份），或直接调 `tree-changes` 的 `resolveAll` 把包结案，再让协作者基于新版重提。
-
-**后续修法**（未实现，见 §11.1）：把提交级状态改成直接存储、条目不带状态，并以「`resolved_at` vs `trees.updated_at`」推导发布进度。
-
 ---
 
-## 11. 待实施设计：提交级状态机
+## 11. 提交级状态机
 
-> 状态：**设计已定，代码未实施**。当前实现仍是 §5 的「条目派生 + 两段式记账」。
-> 本节记录目标模型与它对现有代码的改动面，避免实施时重新推导。
+> 状态：**已实施**（2026-12-18，`20261218000001_submission_level_status.sql`）。
+> §5 的「条目派生 + 两段式记账」已被本节取代；以下既是设计也是当前实现。
 
 ### 11.1 动机
 
-现有模型的三个问题：
+原模型的三个问题：
 
-| 问题 | 现状 |
+| 问题 | 原现状 |
 |---|---|
 | 状态由条目派生 | `deriveSubmissionStatus` 每次结案都回写，提交级与条目级存在两套真相 |
 | 条目带 `conflict` 状态 | 服务端**从不写入** `conflict`，只是 CHECK 约束和前端展示在引用它 |
-| 「已本地写入」无归属 | 只存在于 `changeReviewStore` 内存，刷新即丢，且无法跨设备（§10.5） |
+| 「已本地写入」无归属 | 只存在于 `changeReviewStore` 内存，刷新即丢，且无法跨设备 |
 
 ### 11.2 目标模型
 
@@ -563,56 +555,78 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 这个推导依赖一条**可证明的不变量**：发布时刻 P 若还有 `pending` 包，闸门（§4.5）会以 `GM425` 挡住。因此 P 时刻未结案的包只可能已结案，其 `created_at` 必然晚于上一次发布。于是：
 
-- **owner 可见的待处理记录** = `created_at > trees.updated_at`（且 `status = 'pending'`）
-- `created_at <= trees.updated_at` 的提交，其内容必然已在正式版里，无需再处理
+- **owner 可见的待处理记录**：
+  - `status = 'pending'` **一律可见**（不受时间约束，理由见 §11.4 ②）
+  - 已结案的，只在 `resolved_at > trees.updated_at` 时可见
 
-### 11.3 与现实现的差异
+> 判定用 `resolved_at` 而不是 `created_at`：`accepted` 但尚未发布的包，
+> 其 `created_at` 可能早于 `updated_at`（提交发生在上一次发布之前），
+> 按 `created_at` 过滤会被误隐藏 —— 这正是不加时间约束的可见性规则存在的原因。
 
-| 位置 | 现状 | 目标 |
+### 11.3 与原实现的差异（已全部落地）
+
+| 位置 | 原实现 | 现在 |
 |---|---|---|
-| `tree_change_items.status` | 有 `pending/accepted/rejected/conflict` | 删列 |
-| `deriveSubmissionStatus` | 由条目派生后回写 | 删除 |
+| `tree_change_items.status` | 有 `pending/accepted/rejected/conflict` | **已删列**，另删 `resolve_note` / `resolved_at` |
+| `deriveSubmissionStatus` | 由条目派生后回写 | **已删除** |
 | `resolveAll` 两段式 | push 成功后再记账（`appliedUpdatedAt`） | **接受当场写状态**，push 成功即隐式「已发布」 |
-| `assertPublished` / `hasPublishedPastBase` | 双重校验防假成功 | 不再需要：状态写入即事实，发布由时间推导 |
-| `changeReviewStore.pendingResolutions` | 内存清单 | 删除，改为查询提交状态 |
+| `assertPublished` / `hasPublishedPastBase` | 双重校验防假成功 | **已删除**：状态写入即事实，发布由时间推导 |
+| `changeReviewStore.pendingResolutions` | 内存清单 | **已删除**，改为查询提交状态 |
 | `ChangeReviewDialog` 待发布条 | 由内存清单驱动 | 由 `accepted + resolved_at > updated_at` 驱动 |
+| `changeSubmit.resolveAllChanges` | 必传 `appliedUpdatedAt` | 只传 `submissionId` / `decision` / `note` |
+| 错误码 `NOT_PUBLISHED` | 接受前置校验 | 已移除（前端文案表同步删除） |
 
-**收益**：§10.5 的两个丢失问题同时消失；不再有「确认接受」失败重试；跨设备天然一致。
+**收益**：接受状态不再依赖前端内存，刷新 / 换设备都不丢；不再有「确认接受」失败重试；跨设备天然一致。
 **代价**：发布粒度从「提交级可见」变成「树级事实」，无法回答「这个包是被哪次 push 带上云的」。
 
 ### 11.4 批量接受保留，但必须补三道闸
 
-批量意味着「`accepted` 但还没发布」的窗口必然存在，以下改动**缺一不可**：
+批量意味着「`accepted` 但还没发布」的窗口必然存在，以下改动**缺一不可**（均已实现）：
 
 **① 发布闸门必须把 `accepted` 也算进去**
 
-现在只数 `pending`：
+原实现只数 `pending`：
 
 ```sql
 WHERE s.tree_id = v_tree_id AND s.status = 'pending' AND (...)
 ```
 
-不改的后果：设备 A 接受 S 未发布，设备 B 发布自己的改动时闸门放行，`updated_at` 一推进，S 就被判成「已发布」——云端没有 S 的内容，**内容静默丢失且记录被隐藏**。必须改成 `status IN ('pending', 'accepted')`，并让 `p_resolving` 同时豁免这两类。
+不改的后果：设备 A 接受 S 未发布，设备 B 发布自己的改动时闸门放行，`updated_at` 一推进，S 就被判成「已发布」——云端没有 S 的内容，**内容静默丢失且记录被隐藏**。
+
+现为 `status IN ('pending', 'accepted')`，`p_resolving` 同时豁免这两类。客户端侧对应改动：`publishPending` 把「待发布的 accepted 包 + 全部 pending 包」一起作为 `resolvingSubmissionIds` 传给 `publish`。
 
 **② `pending` 永远不能被可见性过滤掉**
 
-提交插入与闸门查询不在同一事务，存在极窄竞态：包在闸门检查后、push 提交前插入，`created_at < updated_at` 但仍是 `pending`。按 §11.2 的过滤条件它会被隐藏，owner 看不到又发不了布 → 死锁。
-规避：`status = 'pending'` 一律可见，不受 `created_at` 约束。
+提交插入与闸门查询不在同一事务，存在极窄竞态：包在闸门检查后、push 提交前插入，`created_at < updated_at` 但仍是 `pending`。若按时间过滤就会被隐藏，owner 看不到又发不了布 → 死锁。
+
+现为：`status = 'pending'` 一律可见，不受时间约束。实现见 `tree-changes` 的 `handleList`：
+
+```ts
+if (role === "owner" && !cursor) {
+  const publishedAt = tree.updated_at;
+  query = query.or(`status.eq.pending,resolved_at.gt."${publishedAt}"`);
+}
+```
 
 **③ 跨设备物化必须幂等**
 
-其他设备登录后，对可见的 `accepted && resolved_at > updated_at` 包自动写入本地。必须处理：
+其他设备登录后，对可见的 `accepted && resolved_at > updated_at` 包自动写入本地（`src/services/changeMaterialize.js`）。实现要点：
 
-- **重放安全**：`detectConflicts` 与 `applyItems` 对「已应用」必须同口径（现状相反，见 §11.5）
-- **依赖闭包与同作者顺序**：按 `created_at` 正序、逐包 `planClosure` 后应用
-- **与本地未发布调整冲突**：不得静默覆盖。检测到本地已有该包的痕迹时，跳过并提示
-- **内容比对**：`member_add` 目标 id 已存在时要比对 `after` 字段内容，区分「已应用」与「真冲突」
+- **重放安全**：`detectConflicts` 与 `applyItems` 对「已应用」同口径（§11.5）
+- **顺序**：按 `created_at` 正序、逐包 `planClosure` 后应用；后一包可依赖前一包新增的成员
+- **不静默覆盖**：任一条目真冲突 / 依赖缺失 → **整包跳过并提示**，不做局部应用
+- **内容比对**：目标 id 已存在时比对 `after` 字段内容，区分「已应用」与「真冲突」
+- **写回不触发推送**：物化走 `treeStore.programmaticLoad` 标记，只落本地盘。
+  否则自动 push 会绕过发布闸门把未发布内容推上云
+- **只在已对齐云端时物化**：本机有自己的改动时不动正式图，交给用户手动同步。
+  跳过时给一次轻提示（`另有已接受的变更未写入本机，同步后可补齐`），
+  同一棵树同一批包只提示一次，避免每次刷新都弹
 
-> 注意 `resolved_at` 的写入时机是硬约束：必须取**接受动作的时刻**。若沿用现在「push 成功后 `nowIso`」的写法，`resolved_at` 恒大于 `updated_at`，每个刚发布的包都会被永久判成待发布。这正是 §11.3 要求删除两段式记账的原因。
+> 注意 `resolved_at` 的写入时机是硬约束：必须取**接受动作的时刻**。若沿用「push 成功后 `nowIso`」的写法，`resolved_at` 恒大于 `updated_at`，每个刚发布的包都会被永久判成待发布。这正是删除两段式记账的原因。
 
 ### 11.5 前置缺陷：冲突判定与写入行为不一致
 
-与状态机改造无关，可独立修复。同一个「条目已应用过」，两处给相反答案：
+与状态机改造无关，可独立修复。同一个「条目已应用过」，两处曾给出相反答案：
 
 ```js
 // applyItems：宽容
@@ -627,18 +641,31 @@ case 'member_add': {
     problems.push({ itemId: item.id, reason: '正式版已有该成员' })
 ```
 
-`member_delete` / `relation_add` 同样相反。后果：**如果放行到真正应用是安全的（全部 `skipped`），是前置检查把它挡成了整包冲突**——§10.5.2 的卡死直接由此产生。
+`member_delete` / `relation_add` 同样相反。后果：**如果放行到真正应用是安全的（全部 `skipped`），是前置检查把它挡成了整包冲突**——刷新后再次接受同一包会因此卡死。
 
-修法：`detectConflicts` 对已应用条目返回 `skipped` 结论而非冲突；`member_add` 需比对 `after` 内容以区分「已应用」与「id 撞车但内容不同」。
+**已修**：`detectConflicts` 对已应用条目不再报冲突；`member_add` / `relation_add` 比对 `after` 内容以区分「已应用」与「id 撞车但内容不同」。`applyItems` 同步收紧：id 被占但内容不同时返回 `conflict` 而不是 `skipped`，两侧口径完全一致。
 
-### 11.6 实施顺序建议
+### 11.6 实施顺序（已完成）
 
 1. §11.5 口径统一（纯前端逻辑，不改 schema，立刻解开卡死）
 2. 迁移：删 `tree_change_items.status`，`status` / `resolved_at` 改为直接写
 3. Edge Function：`accept` 当场写状态，删 `resolveAll` 的两段式与 `assertPublished`
 4. 闸门补 `accepted`（§11.4 ①）
 5. 前端：删 `pendingResolutions` / `publishedAt`，改为查询驱动
-6. 跨设备物化（§11.4 ③），最后做
+6. 跨设备物化（§11.4 ③）
+
+### 11.7 回归要点
+
+改动落在「状态归属」上，最容易回退的是时间比较方向与豁免清单，测试覆盖：
+
+| 断言 | 位置 |
+|---|---|
+| `resolved_at < updated_at` → 已发布；反向 → 待发布 | `tests/services/changeReviewOrder.test.js` |
+| 接受只调一次 `resolveAll`，push 成功不再写状态 | `tests/composables/useChangeReview.test.js` |
+| 发布必带 `resolvingSubmissionIds`（含 accepted 与 pending） | 同上 |
+| `resolveAll` 失败 → 回滚本地 | 同上 |
+| 已应用条目重放 → skipped，不报冲突 | `tests/services/changeApply.test.js` |
+| 物化幂等 / 顺序 / 真冲突跳过 / 不改传入图 | `tests/services/changeMaterialize.test.js` |
 
 ---
 
@@ -676,20 +703,21 @@ src/services/changeApply.js           # planClosure / detectConflicts / applyIte
 src/services/changeMerge.js           # editor 三方比较 → 合并计划
 src/services/changeSummary.js         # 由 before/after 重建摘要与色彩语义
 src/services/changeSubmit.js          # 调 tree-changes 的唯一入口
-src/services/changeReviewOrder.js     # 同作者时间正序 / 可否合并 / 时间格式化
+src/services/changeReviewOrder.js     # 同作者时间正序 / 可否合并 / isPublished / 进度文案
+src/services/changeMaterialize.js     # 跨设备物化：已接受未发布的包重放到本机图
 src/services/syncService.js           # push_tree / pullTree / 闸门错误映射
 src/services/collabService.js         # 调 invite-tree 的唯一入口
 
 # 前端 · 状态与编排
 src/composables/useChangeSubmit.js    # editor：基线 / 脏标记 / 提交
-src/composables/useChangeReview.js    # owner：整包两段式 + 原子回滚
+src/composables/useChangeReview.js    # owner：接受（写本地 + 落状态）/ 发布 / 物化
 src/composables/useChangePreview.js   # owner：提交包预览（快照 / 应用 / 还原）
 src/services/previewGuard.js          # 预览期写路径隔离（不落盘 / 不推云 / 不吃还原的同步）
 src/composables/useCloudSync.js       # 推送编排 + 发布闸门短路
 src/composables/useDataValidation.js  # 编辑页防抖校验
 src/composables/useTreeValidation.js  # 按 treeId 校验任意树
 src/utils/validators/index.js         # validateFamilyData：唯一规则入口
-src/stores/changeReviewStore.js       # 审合入口 + 闸门状态 + 未发布清单
+src/stores/changeReviewStore.js       # 审合入口 + 闸门状态 + 预览态
 
 # 前端 · UI
 src/components/panels/ChangeStatusBar.vue       # 编辑页顶部状态条
@@ -709,6 +737,7 @@ tests/services/changeMerge.test.js
 tests/services/changeSummary.test.js
 tests/services/changeSubmit.test.js
 tests/services/changeReviewOrder.test.js
+tests/services/changeMaterialize.test.js
 tests/services/checkDependencies.test.js
 tests/stores/changeReviewStore.test.js
 tests/composables/useChangeSubmit.test.js
