@@ -288,6 +288,11 @@ function handleBarClick() {
   }
   // 多项并存时：优先处理云端落后 → 本地待提交 → 其余看「我的提交」
   if (isStale.value) {
+    // 无本地未交改动：直接拉云端，不必走「先合并再提交」三步确认
+    if (pendingCount.value === 0) {
+      silentMergeCloud()
+      return
+    }
     mergeDialogVisible.value = true
     return
   }
@@ -379,10 +384,32 @@ async function handleSubmit() {
   }
 }
 
-function handleMerged() {
+/** 无本地改动时静默合并云端（覆盖本机 + 替换基线） */
+async function silentMergeCloud() {
+  try {
+    await submitState.pullCleanCloud()
+    await refreshAll()
+    emit('reviewed')
+    ElMessage.success('已合并云端更新')
+  } catch (e) {
+    ElMessage.error(e?.message ?? '合并失败')
+  }
+}
+
+function handleMerged(payload) {
   mergeDialogVisible.value = false
+  // 基线换成刚合并的正式版；本机若保留了未交改动，它们仍相对新基线显示为待提交
+  if (payload?.cloudGraph && payload?.cloudUpdatedAt) {
+    submitState.adoptCloudAsBase(
+      payload.cloudGraph,
+      payload.cloudUpdatedAt,
+      payload.contentHash ?? null,
+    )
+  }
+  const kept = pendingCount.value
   refreshAll()
-  ElMessage.success('已合并，可以编辑并提交')
+  emit('reviewed')
+  ElMessage.success(kept > 0 ? `已合并，仍有 ${kept} 处待提交` : '已合并云端更新')
 }
 
 async function handleReviewed() {

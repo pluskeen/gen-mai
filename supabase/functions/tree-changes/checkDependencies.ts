@@ -30,7 +30,6 @@ export interface ChangeItem {
    * 具体字段由下方 toMemberId 按需取值并判空。
    */
   after?:             Record<string, unknown> | null;
-  status?:            string;
 }
 
 interface TouchedRelation {

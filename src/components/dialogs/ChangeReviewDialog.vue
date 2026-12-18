@@ -40,21 +40,24 @@
 
       <div v-if="loading" class="crd-muted">加载中…</div>
 
-      <div v-else-if="!groups.length" class="crd-empty">
+      <div v-else-if="!displaySections.length" class="crd-empty">
         <p>{{ canReview ? '暂无待合并的变更' : '还没有提交过变更' }}</p>
       </div>
 
       <template v-else>
-        <!-- 按协作者分组；组内按提交时间正序。editor 只有自己，不显示组头 -->
-        <section v-for="group in groups" :key="group.authorId ?? 'mine'" class="crd-group">
-          <div v-if="canReview" class="crd-group-head">
-            <span class="crd-author">{{ group.authorName }}</span>
-            <span v-if="group.authorActive === false" class="crd-author-gone">已离开</span>
-            <span class="crd-group-meta">{{ group.submissions.length }} 次提交</span>
+        <!--
+          owner：按协作者分组，组内时间正序。
+          editor（我的提交）：按状态分段 —— 待审 / 已接受 / 已拒绝。
+        -->
+        <section v-for="section in displaySections" :key="section.key" class="crd-group">
+          <div v-if="section.showHead" class="crd-group-head">
+            <span class="crd-author">{{ section.title }}</span>
+            <span v-if="section.authorGone" class="crd-author-gone">已离开</span>
+            <span class="crd-group-meta">{{ section.meta }}</span>
           </div>
 
           <article
-            v-for="sub in group.submissions"
+            v-for="{ sub, group } in section.rows"
             :key="sub.id"
             class="crd-sub"
             :class="{
@@ -79,7 +82,7 @@
                 v-for="item in sub.items"
                 :key="item.id"
                 class="crd-item"
-                :class="[`crd-item--${itemTone(item.kind)}`, { 'is-settled': !isOpen(item) }]"
+                :class="[`crd-item--${itemTone(item.kind)}`, { 'is-settled': !isOpenSub(sub) }]"
               >
                 <div class="crd-item-main">
                   <button
@@ -120,7 +123,7 @@
                 <span class="crd-picked">需先合并该协作者更早的提交</span>
               </template>
               <template v-else>
-                <span class="crd-picked">整包 {{ openItems(sub).length }} 条</span>
+                <span class="crd-picked">共 {{ openItems(sub).length }} 条</span>
                 <el-button
                   size="small"
                   :disabled="busy || !canPreview(sub)"
@@ -202,7 +205,6 @@ import { planClosure } from '../../services/changeApply'
 import {
   canMergeSubmission,
   formatSubmissionTime,
-  isOpenItem,
   isOpenSubmission,
   isPublished,
 } from '../../services/changeReviewOrder'
@@ -238,6 +240,45 @@ const groups = computed(() => review.groups.value)
 const canReview = computed(() => review.canReview.value)
 const loading = computed(() => review.loading.value)
 const busy = ref(false)
+
+/**
+ * 列表分段：
+ *   owner → 按协作者分组（原逻辑）
+ *   editor → 按状态分段：待审 / 已接受 / 已拒绝（空段不渲染）
+ */
+const displaySections = computed(() => {
+  if (canReview.value) {
+    return groups.value.map((g) => ({
+      key: g.authorId ?? 'mine',
+      title: g.authorName,
+      meta: `${(g.submissions ?? []).length} 次提交`,
+      authorGone: g.authorActive === false,
+      showHead: true,
+      rows: (g.submissions ?? []).map((sub) => ({ sub, group: g })),
+    })).filter((s) => s.rows.length)
+  }
+  const all = groups.value.flatMap((g) =>
+    (g.submissions ?? []).map((sub) => ({ sub, group: g })),
+  )
+  return [
+    { key: 'pending', title: '待审', match: (s) => s.status === 'pending' },
+    { key: 'accepted', title: '已接受', match: (s) => s.status === 'accepted' },
+    { key: 'rejected', title: '已拒绝', match: (s) => s.status === 'rejected' },
+  ]
+    .map((bucket) => {
+      const rows = all.filter(({ sub }) => bucket.match(sub))
+      if (!rows.length) return null
+      return {
+        key: bucket.key,
+        title: bucket.title,
+        meta: `${rows.length} 次`,
+        authorGone: false,
+        showHead: true,
+        rows,
+      }
+    })
+    .filter(Boolean)
+})
 
 /** item.id -> 是否展开明细 */
 const expanded = reactive({})
@@ -278,11 +319,6 @@ function describe(item) {
 
 function canExpand(item) {
   return canExpandItem(item)
-}
-
-function isOpen(item) {
-  // 条目本身不再带状态（§11），是否已处理由所属包的状态决定
-  return isOpenItem(item)
 }
 
 function isOpenSub(sub) {
@@ -356,7 +392,6 @@ function statusTone(sub) {
   if (sub.status === 'pending') return 'pending'
   if (sub.status === 'accepted') return 'ok'
   if (sub.status === 'rejected') return 'muted'
-  if (sub.status === 'withdrawn') return 'muted'
   return 'muted'
 }
 
@@ -367,7 +402,6 @@ function statusText(sub) {
     return isPublished(sub, review.updatedAt.value) ? '已接受' : '已接受 · 待发布'
   }
   if (sub.status === 'rejected') return '已拒绝'
-  if (sub.status === 'withdrawn') return '已撤回'
   return sub.status
 }
 
@@ -572,7 +606,7 @@ function formatTime(ts) {
   color: var(--gm-text-primary);
   margin-right: auto;
 }
-/* 接受后不必再找「撤回」：直接在画布改，随这次发布一起上云 */
+/* 接受后可直接在画布改，随这次发布一起上云 */
 .crd-publish-tip {
   display: block;
   font-size: 11px;

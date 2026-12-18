@@ -6,19 +6,7 @@
 /** 与 UI / publishPending 同一句 */
 export const PUBLISH_QUEUE_REASON = '请先处理完所有提交'
 
-/**
- * 条目在服务端已不带状态（§11）：没有 status 视为「随包一起待处理」。
- * 保留对旧数据的兼容：显式 pending / conflict 仍算开放。
- */
-export function isOpenItem(item) {
-  if (!item || item.status === undefined || item.status === null) return true
-  return item.status === 'pending' || item.status === 'conflict'
-}
-
-/**
- * 包是否仍待处理。
- * 只看提交级状态（§11）：条目不再携带状态，审合粒度就是整包。
- */
+/** 包是否仍待处理（仅看提交级 status） */
 export function isOpenSubmission(sub) {
   return sub?.status === 'pending'
 }

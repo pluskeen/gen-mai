@@ -187,6 +187,12 @@ async function load() {
       },
       local: localGraph(),
     })
+    // 无本地未交改动：无需三步确认，直接采用云端
+    if (plan.value.myItems.length === 0) {
+      loading.value = false
+      await finish()
+      return
+    }
   } catch (e) {
     ElMessage.error('读取云端版本失败：' + (e?.message ?? ''))
   } finally {
@@ -218,13 +224,26 @@ async function finish() {
       keep,
     )
 
+    // 程序性装载：合并结果写入本机，不等于画布编辑
+    treeStore.programmaticLoad = true
     treeStore.members = merged.members
     treeStore.relationships = merged.relationships
     treeStore.titleAliases = { ...merged.titleAliases }
     treeStore.saveTree(props.treeId)
     setLocalCloudTs(props.treeId, cloudGraph.value.updatedAt)
 
-    emit('merged', { cloudUpdatedAt: cloudGraph.value.updatedAt })
+    // 基线必须换成「刚合并的正式版」：否则 diff(旧基线, 新本机) 会把
+    // 云端合进来的内容误判成「待提交」（实测：合并后药丸变成「N 处待提交」）。
+    const cloudSnapshot = {
+      members:       cloudGraph.value.members,
+      relationships: cloudGraph.value.relationships,
+      titleAliases:  cloudGraph.value.titleAliases,
+    }
+    emit('merged', {
+      cloudUpdatedAt: cloudGraph.value.updatedAt,
+      contentHash:    cloudGraph.value.contentHash ?? null,
+      cloudGraph:     cloudSnapshot,
+    })
     emit('update:modelValue', false)
   } catch (e) {
     ElMessage.error('合并失败：' + (e?.message ?? ''))

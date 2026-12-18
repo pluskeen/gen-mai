@@ -43,21 +43,6 @@ describe('planClosure · 依赖闭包', () => {
     expect(implied).toEqual([])
   })
 
-  it('依赖的关系删除已被拒绝时，阻止接受该成员删除', () => {
-    const items = [
-      { id: 'i1', kind: 'member_delete', targetMemberId: 1, before: { name: '甲' }, after: {}, status: 'pending' },
-      { id: 'i2', kind: 'relation_delete', targetRelationId: 10, before: {}, after: {}, status: 'rejected' },
-    ]
-    const { blocked } = planClosure({
-      items,
-      selectedIds: ['i1'],
-      graph: graph([m(1, '甲'), m(2, '乙')], [r(10, 1, 2)]),
-    })
-    expect(blocked).toHaveLength(1)
-    expect(blocked[0].itemId).toBe(1)
-    expect(blocked[0].reason).toContain('依赖')
-  })
-
   it('接受新增关系时，连带纳入同包的新增成员', () => {
     const items = [
       { id: 'i1', kind: 'member_add', targetMemberId: 9, before: {}, after: { id: 9, name: '新' }, status: 'pending' },
@@ -93,22 +78,6 @@ describe('planClosure · 依赖闭包', () => {
     const { blocked } = planClosure({ items, selectedIds: ['i2'], graph: graph([m(1, '甲')]) })
     expect(blocked).toHaveLength(1)
     expect(blocked[0].reason).toContain('不在正式树')
-  })
-
-  it('依赖的新增成员已被拒绝 → 阻止', () => {
-    const items = [
-      { id: 'i1', kind: 'member_add', targetMemberId: 9, before: {}, after: { id: 9 }, status: 'rejected' },
-      {
-        id: 'i2',
-        kind: 'relation_add',
-        targetRelationId: 30,
-        before: {},
-        after: { memberId: 1, relatedId: 9, relationType: 'child' },
-        status: 'pending',
-      },
-    ]
-    const { blocked } = planClosure({ items, selectedIds: ['i2'], graph: graph([m(1, '甲')]) })
-    expect(blocked).toHaveLength(1)
   })
 
   it('忽略不存在的条目 id', () => {

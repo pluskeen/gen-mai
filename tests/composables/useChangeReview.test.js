@@ -145,7 +145,7 @@ describe('useChangeReview · 接受 = 写本地 + 落状态（单阶段）', () 
 
     expect(result.ok).toBe(true)
     expect(tree.members.map(m => m.id)).toEqual([1, 9])
-    // 状态当场落库：没有 appliedUpdatedAt（两段式记账已删除）
+    // resolveAll 当场写状态，不传 appliedUpdatedAt
     expect(api.resolveAllChanges).toHaveBeenCalledWith({
       submissionId: 's1',
       decision: 'accept',

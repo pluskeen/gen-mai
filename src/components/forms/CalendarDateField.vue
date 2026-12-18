@@ -1,78 +1,81 @@
 <template>
   <div class="cal-date-field" :class="{ 'is-disabled': disabled }">
-    <div class="cal-date-toolbar">
+    <div class="cal-date-row">
       <el-radio-group
         v-model="calendar"
         size="small"
+        class="cal-date-switch"
         :disabled="disabled"
         @change="onCalendarChange"
       >
         <el-radio-button value="solar">公历</el-radio-button>
         <el-radio-button value="lunar">农历</el-radio-button>
       </el-radio-group>
+
+      <el-date-picker
+        v-if="calendar === 'solar'"
+        class="cal-date-picker"
+        :model-value="modelValue || null"
+        type="date"
+        value-format="YYYY-MM-DD"
+        :placeholder="placeholder"
+        :disabled="disabled"
+        :clearable="false"
+        @update:model-value="onSolarPick"
+      />
+
+      <div v-else class="cal-lunar-row">
+        <el-input-number
+          :model-value="lunarYear"
+          :min="LUNAR_YEAR_MIN"
+          :max="LUNAR_YEAR_MAX"
+          :step="1"
+          :controls="false"
+          placeholder="年"
+          :disabled="disabled"
+          class="cal-lunar-year"
+          @update:model-value="onLunarYear"
+        />
+        <el-select
+          :model-value="lunarMonth"
+          placeholder="月"
+          :disabled="disabled || !lunarYear"
+          class="cal-lunar-month"
+          @update:model-value="onLunarMonth"
+        >
+          <el-option
+            v-for="m in monthOptions"
+            :key="m.value"
+            :label="m.label"
+            :value="m.value"
+          />
+        </el-select>
+        <el-select
+          :model-value="lunarDay"
+          placeholder="日"
+          :disabled="disabled || !lunarYear || lunarMonth == null"
+          class="cal-lunar-day"
+          @update:model-value="onLunarDay"
+        >
+          <el-option
+            v-for="d in dayOptions"
+            :key="d.value"
+            :label="d.label"
+            :value="d.value"
+          />
+        </el-select>
+      </div>
+
       <el-button
         v-if="clearable && (modelValue || lunarText) && !disabled"
         link
         type="info"
         size="small"
+        class="cal-date-clear"
         @click="clear"
       >
         清除
       </el-button>
-    </div>
-
-    <el-date-picker
-      v-if="calendar === 'solar'"
-      :model-value="modelValue || null"
-      type="date"
-      value-format="YYYY-MM-DD"
-      :placeholder="placeholder"
-      :disabled="disabled"
-      :clearable="false"
-      style="width: 100%"
-      @update:model-value="onSolarPick"
-    />
-
-    <div v-else class="cal-lunar-row">
-      <el-input-number
-        :model-value="lunarYear"
-        :min="LUNAR_YEAR_MIN"
-        :max="LUNAR_YEAR_MAX"
-        :step="1"
-        :controls="false"
-        placeholder="年"
-        :disabled="disabled"
-        style="flex: 1.05; width: auto"
-        @update:model-value="onLunarYear"
-      />
-      <el-select
-        :model-value="lunarMonth"
-        placeholder="月"
-        :disabled="disabled || !lunarYear"
-        style="flex: 1"
-        @update:model-value="onLunarMonth"
-      >
-        <el-option
-          v-for="m in monthOptions"
-          :key="m.value"
-          :label="m.label"
-          :value="m.value"
-        />
-      </el-select>
-      <el-select
-        :model-value="lunarDay"
-        placeholder="日"
-        :disabled="disabled || !lunarYear || lunarMonth == null"
-        style="flex: 1"
-        @update:model-value="onLunarDay"
-      >
-        <el-option
-          v-for="d in dayOptions"
-          :key="d.value"
-          :label="d.label"
-          :value="d.value"
-        />
-      </el-select>
     </div>
 
     <p v-if="hintText" class="cal-hint">{{ hintText }}</p>
@@ -235,19 +238,43 @@ function clear() {
 .cal-date-field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   width: 100%;
 }
-.cal-date-toolbar {
+.cal-date-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.cal-date-switch {
+  flex: 0 0 auto;
+}
+.cal-date-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto !important;
 }
 .cal-lunar-row {
   display: flex;
   gap: 6px;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cal-lunar-year {
+  flex: 1.05 1 0;
+  width: auto !important;
+  min-width: 0;
+}
+.cal-lunar-month,
+.cal-lunar-day {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.cal-date-clear {
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 .cal-hint {
   margin: 0;

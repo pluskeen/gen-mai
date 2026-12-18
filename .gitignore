@@ -41,6 +41,5 @@ supabase/.temp/
 # Local drafts
 scripts
 deploy.md
-docs/
 
 .claude/

@@ -108,13 +108,6 @@ export function planClosure({ items = [], selectedIds = [], graph }) {
           changed = true
           continue
         }
-        if (relItem.status === 'rejected') {
-          blocked.push({
-            itemId: memberId,
-            reason: '该成员的关系已被拒绝，请先处理依赖条目',
-          })
-          continue
-        }
         if (!planIds.has(relItem.id)) {
           planIds.add(relItem.id)
           changed = true
@@ -138,13 +131,6 @@ export function planClosure({ items = [], selectedIds = [], graph }) {
           blocked.push({
             itemId: item.id,
             reason: '关系指向的成员不在正式树中',
-          })
-          continue
-        }
-        if (addItem.status === 'rejected') {
-          blocked.push({
-            itemId: item.id,
-            reason: '关系指向的成员已被拒绝，请先处理依赖条目',
           })
           continue
         }

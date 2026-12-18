@@ -10,7 +10,6 @@ import {
   unresolvedOpenSubmissionIds,
 } from '../../src/services/changeReviewOrder.js'
 
-/** 状态只存在提交上（§11），条目不再带 status */
 const pending = (id, createdAt, total = 1) => ({ id, createdAt, status: 'pending', total })
 const accepted = (id, createdAt, resolvedAt, total = 1) => ({
   id,
@@ -59,7 +58,7 @@ describe('changeReviewOrder', () => {
     expect(formatSubmissionTime('')).toBe('')
   })
 
-  it('开放包只看提交级状态，条目不再参与判定', () => {
+  it('开放包 id 列表只含 pending', () => {
     const groups = [{
       submissions: [
         pending('s1', '2026-12-16T10:00:00Z'),

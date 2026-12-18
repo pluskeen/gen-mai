@@ -12,22 +12,11 @@ import { ref } from 'vue'
  * treeId 是「面板正在看的那棵树」，不一定等于 activeTreeId：
  * 从树列表直接打开另一棵树时不会切换激活树。
  *
- * ── 状态归属（§11）──────────────────────────────────────────
- * 「哪些包已被接受」不再由前端内存清单维护：
- *   · 提交状态直接存在服务端（pending / accepted / rejected / withdrawn）
- *   · 是否已发布由 `accepted && resolved_at < trees.updated_at` 推导
- * 所以这里不再有 pendingResolutions / rollbackSnapshot / publishedAt。
- * 刷新页面、换设备都只是重新查一次，不会丢状态。
+ * 提交状态在服务端（pending / accepted / rejected）；
+ * 「已发布」由 accepted && resolved_at < trees.updated_at 推导。
  *
- * ── 闸门语义 ────────────────────────────────────────────────
- * 这里只记录「前端已经确认过」的结论，用于两件事：
- *   1. 已确认 blocked → 别再发注定被拒的推送
- *   2. 协作者只读等展示
- *
- * 权威判定在服务端 push_tree（GM425），所以本 store 默认 'unknown' 不需要
- * 当成「拦截」：状态条没挂载 / 查询失败时，推送照常发，服务端会拒。
- * 只有当状态条明确查到有开放包（blocked）时，前端才会主动短路。
- * 有效期只是为了避免长期沿用过期结论（例如别处已把提交处理掉）。
+ * 闸门：只缓存「前端已确认」的结论——已确认 blocked 时别再发注定被拒的推送。
+ * 权威判定在服务端 push_tree（GM425）；默认 unknown 不拦截。
  */
 
 /** 确认结果的有效期：过期后不再据此短路（服务端仍会兜底） */

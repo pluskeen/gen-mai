@@ -329,6 +329,11 @@ export function useCloudSync({ onTreeChanged } = {}) {
     if (!isOwner(treeId)) return
     // §1.1 A：已确认有未处理提交时直接跳过，不发明知会被拒的请求
     if (changeReviewStore.isGateBlocked(treeId)) return
+    // 状态条确认仍有待处理提交时也跳过（无 TTL；接受写入后的自动同步同理）
+    if (
+      changeReviewStore.gateTreeId === treeId &&
+      changeReviewStore.reviewPublishBlocked
+    ) return
     const localTs = getLocalCloudTs(treeId)
     const expectedTs = force ? null : localTs
     try {

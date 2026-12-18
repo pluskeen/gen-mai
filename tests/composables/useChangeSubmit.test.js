@@ -17,12 +17,12 @@ const svc = vi.hoisted(() => ({
   getLocalCloudHash: vi.fn(),
   setLocalCloudHash: vi.fn(),
   setLocalCloudTs: vi.fn(),
+  pullTree: vi.fn(),
 }))
 
 const api = vi.hoisted(() => ({
   submitChanges: vi.fn(),
   listChanges: vi.fn(),
-  withdrawChange: vi.fn(),
 }))
 
 vi.mock('../../src/services/syncService.js', () => svc)
@@ -230,7 +230,7 @@ describe('useChangeSubmit · 状态机', () => {
     expect(submit.status.value).toBe(CHANGE_STATUS.SUBMITTED)
   })
 
-  it('refresh 从 editor 的 submissions 汇总待审合条数（pending + conflict）', async () => {
+  it('refresh 从 editor 的 submissions 汇总待审合条数（仅 pending 包）', async () => {
     seedTree()
     const { tree, submit } = setup()
     tree.loadTree(TREE_ID)
@@ -238,10 +238,10 @@ describe('useChangeSubmit · 状态机', () => {
 
     api.listChanges.mockResolvedValue({
       submissions: [
-        { id: 's1', status: 'pending', counts: { pending: 3, conflict: 0, accepted: 0, rejected: 0 } },
-        { id: 's2', status: 'pending', counts: { pending: 1, conflict: 2, accepted: 0, rejected: 0 } },
-        // 已撤回的包不该算进「等审合」
-        { id: 's3', status: 'withdrawn', counts: { pending: 9, conflict: 0, accepted: 0, rejected: 0 } },
+        { id: 's1', status: 'pending', total: 3 },
+        { id: 's2', status: 'pending', total: 3 },
+        // 已结案包不该算进「等审合」
+        { id: 's3', status: 'accepted', total: 9 },
       ],
     })
 
@@ -440,6 +440,47 @@ describe('useChangeSubmit · 基线替换', () => {
     }
     submit.adoptCloudAsBase(cloudGraph, '2027-01-01T00:00:00.000000+00:00')
     expect(submit.pendingCount.value).toBe(0)
+  })
+
+  it('无本地改动时 pullCleanCloud：覆盖本机、替换基线，不再 stale / 待提交', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    // 模拟云端已前进（owner 发布了别人的合并），本机仍是旧内容
+    const NEW_TS = '2027-01-01T00:00:00.000000+00:00'
+    const NEW_HASH = 'h-after-publish'
+    svc.pullTree.mockResolvedValue({
+      members: [
+        { id: 1, name: '甲' },
+        { id: 2, name: '乙（他人提交）' },
+      ],
+      relationships: [],
+      titleAliases: {},
+      updatedAt: NEW_TS,
+      contentHash: NEW_HASH,
+    })
+
+    expect(submit.pendingCount.value).toBe(0)
+    await submit.pullCleanCloud()
+
+    expect(tree.members.map(m => m.id)).toEqual([1, 2])
+    expect(submit.pendingCount.value).toBe(0)
+    expect(submit.isStale.value).toBe(false)
+    expect(submit.base.value.cloudUpdatedAt).toBe(NEW_TS)
+    expect(submit.base.value.cloudHash).toBe(NEW_HASH)
+    expect(svc.setLocalCloudTs).toHaveBeenCalledWith(TREE_ID, NEW_TS)
+  })
+
+  it('有未交改动时禁止 pullCleanCloud，应走三方合并', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members.push({ id: 9, name: '我的改动' })
+
+    await expect(submit.pullCleanCloud()).rejects.toMatchObject({ code: 'INVALID_PARAMS' })
+    expect(svc.pullTree).not.toHaveBeenCalled()
   })
 
   it('离开协作时清掉基线', () => {

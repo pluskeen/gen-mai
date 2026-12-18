@@ -44,7 +44,7 @@ migrations/20261204000001_init_schema.sql
 |----------|------|
 | `share-tree` | 只读分享读路径 |
 | `invite-tree` | 协作邀请（创建 / 预览含邀请人 / 接受 / 撤销 / 离开 / 查创建者 / 列表） |
-| `tree-changes` | 协作变更审合（提交 / 列表按作者分组 / 详情 / 撤回 / 整包接受拒绝） |
+| `tree-changes` | 协作变更审合（提交 / 列表按作者分组 / 详情 / 整包接受拒绝） |
 | `delete-account` | 注销账号（清树 + 删 Auth 用户） |
 | `verify-turnstile` | 登录/注册人机校验 |
 

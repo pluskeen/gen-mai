@@ -207,15 +207,15 @@ describe('summarizeItems', () => {
   it('一次给出数量、单行文案与逐条明细', () => {
     const result = summarizeItems(
       [
-        { id: 'i1', kind: 'member_add', after: { name: '张三' }, status: 'pending' },
-        { id: 'i2', kind: 'member_delete', before: { name: '李四' }, status: 'conflict' },
+        { id: 'i1', kind: 'member_add', after: { name: '张三' } },
+        { id: 'i2', kind: 'member_delete', before: { name: '李四' } },
       ],
       { memberMap },
     )
     expect(result.text).toBe('新增 1 人 · 删除 1 人')
     expect(result.lines).toEqual([
-      { id: 'i1', kind: 'member_add', tone: 'add', text: '新增成员【张三】', status: 'pending' },
-      { id: 'i2', kind: 'member_delete', tone: 'danger', text: '删除成员【李四】', status: 'conflict' },
+      { id: 'i1', kind: 'member_add', tone: 'add', text: '新增成员【张三】' },
+      { id: 'i2', kind: 'member_delete', tone: 'danger', text: '删除成员【李四】' },
     ])
   })
 

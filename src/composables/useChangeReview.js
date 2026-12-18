@@ -2,38 +2,21 @@
  * useChangeReview.js
  * owner 侧：拉取待审合变更包 → 整包写入本地 → 发布到云端。
  *
- * 状态模型（§11）：状态直接存在提交上，前端不再维护内存清单。
- *   pending    待合并（作者已提交）
- *   accepted   已接受 —— 内容已写入 owner 本地
- *   rejected   已拒绝
- *   withdrawn  作者撤回
+ *   pending     待合并
+ *   accepted    已接受（内容已写入 owner 本地）
+ *   rejected    已拒绝
+ *   已发布      accepted && resolved_at < trees.updated_at（时间推导，不单独存）
+ *   待发布      accepted && resolved_at > trees.updated_at
  *
- * 「是否已发布」由时间推导，不单独存：
- *   accepted && resolved_at < trees.updated_at  →  已发布
- *   accepted && resolved_at > trees.updated_at  →  待发布
- *
- * 因此流程变成：
- *   接受 = applySelection（写本地）+ resolveAll(accept)（当场写状态）
- *   发布 = publish（push_tree，服务端按 p_resolving 豁免闸门）
- *
- * 不再有「push 成功后再记账」的第二阶段：
- *   - 状态在接受到那一刻就是事实，不需要等待 push 才能确认
- *   - `resolved_at` 取接受时刻，`updated_at` 在 push 后才推进，于是
- *     「待发布」可以被准确推导出来
- *
- * 回滚：接受前拍快照，accept 调用失败时整批还原。push 失败不回滚 ——
- * 内容已经在本地，状态已是 accepted，与「待发布」语义一致，重试发布即可。
- *
- * 发布闸门必须把 accepted 也算进去（§11.4 ①）：
- * 接受只写本地时云端还没有这批内容，若放行别的设备 push，updated_at 一推进
- * 就会把这些包误判成「已发布」，内容静默丢失。
+ * 接受 = applySelection（写本地）+ resolveAll(accept)
+ * 发布 = publish（push_tree；resolvingSubmissionIds 豁免闸门）
+ * resolveAll 失败 → 回滚本地；push 失败不回滚（仍是待发布，可重试）。
  */
 import { computed, ref, watch } from 'vue'
 import { applyItems, detectConflicts, planClosure } from '../services/changeApply'
 import { materializeGraph } from '../services/changeMaterialize'
 import {
   canMergeSubmission,
-  isOpenItem,
   isPublished,
   sortSubmissionsAsc,
   unresolvedOpenSubmissionIds,
@@ -101,6 +84,8 @@ export function useChangeReview(treeIdRef) {
   }
 
   function restoreLocal(snapshot) {
+    // 回滚同样不是用户编辑：只落盘，不触发自动 push
+    treeStore.programmaticLoad = true
     treeStore.members = JSON.parse(JSON.stringify(snapshot.members))
     treeStore.relationships = JSON.parse(JSON.stringify(snapshot.relationships))
     treeStore.titleAliases = { ...snapshot.titleAliases }
@@ -254,7 +239,7 @@ export function useChangeReview(treeIdRef) {
 
     const ids = selectedIds?.length
       ? selectedIds
-      : (items ?? []).filter(isOpenItem).map(it => it.id)
+      : (items ?? []).map(it => it.id)
     if (!ids.length) return { ok: false, reason: '没有可应用的条目' }
 
     // 依赖闭包 + 冲突预判（都在写入前完成）；整包要求所选条目全部可写
@@ -355,7 +340,10 @@ export function useChangeReview(treeIdRef) {
       }
     }
 
-    // 写入本地
+    // 写入本地。接受不是画布编辑：只落盘，不走防抖自动 push。
+    // 否则会立刻撞上发布闸门（仍有 pending / 已接受待发布），弹出
+    // 「请先处理完所有提交」；内容应等「立即发布」才上云。
+    treeStore.programmaticLoad = true
     treeStore.members = result.graph.members
     treeStore.relationships = result.graph.relationships
     treeStore.titleAliases = { ...result.graph.titleAliases }
@@ -370,6 +358,11 @@ export function useChangeReview(treeIdRef) {
     }
 
     await refresh()
+    // 队列未清空前常规 push 必被拒：记闸门，避免后续画布编辑再去撞墙
+    reviewStore.markGateVerified(id, {
+      blocked: hasUnresolvedOpen.value || hasUnpublished.value,
+      openCount: unresolvedOpenIds.value.length,
+    })
     return {
       ok: true,
       appliedIds: result.applied.map(it => it.id),

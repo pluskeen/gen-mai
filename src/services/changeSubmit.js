@@ -23,7 +23,7 @@ const MESSAGES = {
   NOT_TREE_OWNER:          '只有族谱所有者可以合并变更',
   BASE_STALE:              '云端已更新，请先合并再提交',
   SUBMISSION_NOT_FOUND:    '变更包不存在',
-  SUBMISSION_NOT_PENDING:  '该提交已被处理，无法撤回',
+  SUBMISSION_NOT_PENDING:  '该提交已被处理',
   ITEM_NOT_PENDING:        '该提交已处理完成',
   ORDER_LOCKED:            '需先合并该协作者更早的提交',
   VALIDATION_FAILED:       '数据校验未通过，请先修正后再提交',
@@ -110,11 +110,6 @@ export function listChanges({ treeId, status, limit, cursor } = {}) {
 /** 单个变更包详情（包头 + items） */
 export function getChange(submissionId) {
   return invoke({ action: 'get', submissionId })
-}
-
-/** 撤回（仅 pending 整包） */
-export function withdrawChange(submissionId) {
-  return invoke({ action: 'withdraw', submissionId })
 }
 
 /**

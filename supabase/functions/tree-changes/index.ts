@@ -9,16 +9,12 @@
  *   submit      editor  提交变更包（校验协作身份 + 基线 + 依赖完整性）
  *   list        owner / editor  列表（owner 按作者分组；editor 仅自己的包）
  *   get         owner / 作者    包头 + 全部条目
- *   withdraw    author  仅 pending 可整包撤回
  *   resolveAll  owner   整包接受 / 拒绝，当场写状态（§11）
  *
- * 状态模型（§11）：状态只存在提交上，条目不带状态。
- *   pending → accepted（内容已写入 owner 本地）/ rejected / withdrawn
+ * 状态只存在提交上，条目不带状态：
+ *   pending → accepted（内容已写入 owner 本地）/ rejected
  * 「已发布」不单独存：accepted 且 resolved_at < trees.updated_at 即为已发布。
- *
- * 因此 resolveAll 不再需要 appliedUpdatedAt，也不再校验「是否已发布」：
- * accepted 表示「已写进 owner 本地」，发布与否由时间推导，写状态即事实。
- * 对应地，发布闸门必须把 accepted 也算进去（见 init_schema 的 push_tree）。
+ * resolveAll 当场写状态；发布闸门把 pending 与 accepted 都算未结案（见 push_tree）。
  *
  * 错误码（前端按码给文案，不要匹配 message）：
  *   INVALID_PARAMS / UNAUTHORIZED / TREE_NOT_FOUND / NOT_COLLABORATOR
@@ -55,7 +51,6 @@ const SUBMISSION_STATUSES = new Set([
   "pending",
   "accepted",
   "rejected",
-  "withdrawn",
 ]);
 
 function requireDefaultKey(envName: string): string {
@@ -213,7 +208,6 @@ function shapeSubmission(row: any, items: any[]) {
     basedOnUpdatedAt: row.based_on_updated_at,
     // 内容指纹：判定「是否陈旧」的正确依据（时间戳会被无变化的推送推进）
     basedOnHash: row.based_on_hash ?? null,
-    // 状态直接存库，不再由条目派生（§11）
     status: row.status,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at ?? null,
@@ -270,7 +264,6 @@ function normalizeItem(raw: any, index: number): NormalizedItem {
       target_relation_id: relationId,
       before,
       after: raw.after,
-      status: "pending",
     },
   };
 }
@@ -312,10 +305,7 @@ async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number)
     return errorResponse(403, "NOT_COLLABORATOR", "仅该族谱的协作者可提交变更");
   }
 
-  // 基线必须是当前正式版。
-  // 优先用内容指纹判定：时间戳会被「无变化的推送」推进（已修复为幂等，
-  // 但历史数据与新老客户端混跑时仍可能偏移），指纹只随内容变化。
-  // basedOnHash 缺省时回退到时间戳比较，兼容尚未升级的客户端。
+  // 基线必须是当前正式版：优先比 content_hash，缺指纹时回退时间戳
   const staleByHash = basedOnHash && tree.content_hash
     ? basedOnHash !== tree.content_hash
     : basedOn !== tree.updated_at;
@@ -519,34 +509,6 @@ async function handleGet(admin: any, user: any, body: any) {
   });
 }
 
-// ── withdraw ──────────────────────────────────────────────────
-
-async function handleWithdraw(admin: any, user: any, body: any) {
-  const submissionId = trimmed(body?.submissionId);
-  if (!submissionId) return errorResponse(400, "INVALID_PARAMS", "缺少 submissionId");
-
-  const submission = await loadSubmission(admin, submissionId);
-  if (!submission) {
-    return errorResponse(404, "SUBMISSION_NOT_FOUND", "变更包不存在");
-  }
-  if (submission.author_id !== user.id) {
-    return errorResponse(403, "NOT_COLLABORATOR", "只能撤回自己的提交");
-  }
-  // 仅 pending 可撤：已结案包不能抹掉审合记录
-  if (submission.status !== "pending") {
-    return errorResponse(409, "SUBMISSION_NOT_PENDING", "该提交已被处理，无法撤回");
-  }
-
-  const { error } = await admin
-    .from("tree_change_submissions")
-    .update({ status: "withdrawn", resolved_at: new Date().toISOString() })
-    .eq("id", submissionId)
-    .eq("status", "pending");
-  if (error) throw error;
-
-  return jsonResponse({ success: true, status: "withdrawn" });
-}
-
 // ── resolve（owner 接受 / 拒绝；状态当场写，§11）───────────────
 
 /**
@@ -618,8 +580,8 @@ async function handleResolveAll(admin: any, user: any, body: any) {
   if (role !== "owner") {
     return errorResponse(403, "NOT_TREE_OWNER", "仅族谱所有者可合并");
   }
-  if (submission.status === "withdrawn") {
-    return errorResponse(409, "SUBMISSION_NOT_PENDING", "该提交已撤回");
+  if (submission.status !== "pending") {
+    return errorResponse(409, "SUBMISSION_NOT_PENDING", "该提交已处理");
   }
 
   const { error: orderError } = await assertAuthorMergeOrder(admin, submission);
@@ -631,7 +593,7 @@ async function handleResolveAll(admin: any, user: any, body: any) {
   }
 
   const note = typeof body?.note === "string" ? body.note.trim() : null;
-  // 状态当场写：resolved_at = 本次接受 / 拒绝的时刻（§11.2）
+  // resolved_at = 本次接受 / 拒绝的时刻
   const result = await markResolved(admin, submissionId, decision, note);
 
   return jsonResponse({
@@ -680,8 +642,6 @@ Deno.serve(async (req) => {
         return await handleList(admin, user, body);
       case "get":
         return await handleGet(admin, user, body);
-      case "withdraw":
-        return await handleWithdraw(admin, user, body);
       case "resolveAll":
         return await handleResolveAll(admin, user, body);
       default:

@@ -19,9 +19,15 @@ import {
   getChange,
   listChanges,
   submitChanges,
-  withdrawChange,
 } from '../services/changeSubmit'
-import { getCloudUpdatedAt, getLocalCloudHash, getLocalCloudTs, setLocalCloudHash } from '../services/syncService'
+import {
+  getCloudUpdatedAt,
+  getLocalCloudHash,
+  getLocalCloudTs,
+  pullTree,
+  setLocalCloudHash,
+  setLocalCloudTs,
+} from '../services/syncService'
 import { validateFamilyData } from '../utils/dataValidator.js'
 import { useTreeStore } from '../stores/treeStore'
 import { useTreeListStore } from '../stores/treeListStore'
@@ -187,15 +193,12 @@ export function useChangeSubmit(treeId) {
     return ''
   })
 
-  /**
-   * 已提交、尚未被审合的条目数（跨包累加）。
-   * tree_change_items 的 pending / conflict 都还没生效，都要算。
-   */
+  /** 已提交、尚未被审合的条目数（只计 status=pending 的包） */
   function countAwaiting(submissions) {
     let sum = 0
     for (const sub of submissions ?? []) {
-      if (sub?.status === 'withdrawn') continue
-      sum += (sub?.counts?.pending ?? 0) + (sub?.counts?.conflict ?? 0)
+      if (sub?.status !== 'pending') continue
+      sum += sub?.total ?? sub?.items?.length ?? 0
     }
     return sum
   }
@@ -302,13 +305,6 @@ export function useChangeSubmit(treeId) {
     }
   }
 
-  /** 撤回（仅 pending 整包） */
-  async function withdraw(submissionId) {
-    const result = await withdrawChange(submissionId)
-    await refresh()
-    return result
-  }
-
   /** 拉取正式版成功后调用：基线整体替换为云端快照 */
   function adoptCloudAsBase(cloudGraph, cloudTs, cloudContentHash = null) {
     const id = currentTreeId()
@@ -327,6 +323,38 @@ export function useChangeSubmit(treeId) {
       cloudHash.value = cloudContentHash
       setLocalCloudHash(id, cloudContentHash)
     }
+  }
+
+  /**
+   * 无本地未交改动时：直接拉云端覆盖本机并替换基线。
+   * 有未交改动时不要走这里，应走 ChangeMergeDialog 三方合并。
+   *
+   * @returns {Promise<{ updatedAt: string, contentHash: string|null } | null>}
+   */
+  async function pullCleanCloud() {
+    const id = currentTreeId()
+    if (!id) return null
+    if (pendingCount.value > 0) {
+      throw new ChangeSubmitError('INVALID_PARAMS', '有未交改动，请先处理合并冲突')
+    }
+    const cloud = await pullTree(id)
+    // 程序性装载：覆盖本机不等于用户编辑，不记历史、不触发自动同步
+    treeStore.programmaticLoad = true
+    treeStore.members = cloud.members ?? []
+    treeStore.relationships = cloud.relationships ?? []
+    treeStore.titleAliases = { ...(cloud.titleAliases ?? {}) }
+    treeStore.saveTree(id)
+    setLocalCloudTs(id, cloud.updatedAt)
+    adoptCloudAsBase(
+      {
+        members:       cloud.members,
+        relationships: cloud.relationships,
+        titleAliases:  cloud.titleAliases,
+      },
+      cloud.updatedAt,
+      cloud.contentHash ?? null,
+    )
+    return { updatedAt: cloud.updatedAt, contentHash: cloud.contentHash ?? null }
   }
 
   /** 清掉本地基线（离开协作 / 被移除时） */
@@ -355,8 +383,8 @@ export function useChangeSubmit(treeId) {
     validationIssues,
     refresh,
     submit,
-    withdraw,
     adoptCloudAsBase,
+    pullCleanCloud,
     resetBase,
     ensureBase,
     syncToCurrentTree,

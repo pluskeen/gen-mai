@@ -310,7 +310,6 @@ export function summarizeItems(items = [], options = {}) {
       kind:   item.kind,
       tone:   itemTone(item.kind),
       text:   describeItem(item, memberMap),
-      status: item.status ?? 'pending',
     })),
   }
 }
