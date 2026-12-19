@@ -9,7 +9,7 @@
   >
     <!-- 锚点成员信息条 -->
     <div class="qa-anchor-bar" v-if="anchorMember">
-      <el-avatar :size="30" :src="anchorMember.avatar || ''">
+      <el-avatar :size="30" :src="previewAvatarSrc(anchorMember.avatar || '')">
         {{ anchorMember.name?.charAt(0) }}
       </el-avatar>
       <span class="qa-anchor-name">{{ anchorMember.name }}</span>
@@ -209,6 +209,7 @@ import CalendarDateField from '../forms/CalendarDateField.vue'
 import { formatDateWithLunar } from '../../utils/lunarDate'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { AddRole, NEW_PARENT, useQuickAddDialog } from '../../composables/useQuickAddDialog'
+import { previewAvatarSrc } from '../../domain/avatarPresets'
 
 const props = defineProps({
   modelValue:  { type: Boolean, default: false },

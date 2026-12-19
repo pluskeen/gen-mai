@@ -21,6 +21,15 @@ export const AVATAR_AGES = Object.freeze([
 /** @type {ReadonlyArray<{id:string,style:string,gender:'m'|'f',age:string,src:string,w:number,h:number}>} */
 export const AVATAR_PRESETS = Object.freeze(manifest.map((item) => Object.freeze({ ...item })))
 
+/** 预览期若已存写实套路径，回收到正式 presets 目录 */
+export function previewAvatarSrc(src) {
+  if (!src || typeof src !== 'string') return src || ''
+  if (src.startsWith('/avatars/presets-realistic/')) {
+    return src.replace('/avatars/presets-realistic/', '/avatars/presets/')
+  }
+  return src
+}
+
 export function genderToPresetCode(gender) {
   if (gender === Gender.MALE || gender === 'm') return 'm'
   if (gender === Gender.FEMALE || gender === 'f') return 'f'

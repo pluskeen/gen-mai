@@ -8,22 +8,15 @@ export const Density = Object.freeze({
   AIRY: "airy",
 });
 
-export const EdgeTheme = Object.freeze({
-  INK: "ink",
-  RELATION: "relation",
-});
-
 export const ChromeMode = Object.freeze({
   FULL: "full",
   MINIMAL: "minimal",
 });
 
-/** 卡片视觉：竖卡 / 横名条 / 印章风 / 丹青笺 */
+/** 卡片视觉：竖卡 / 横名条 */
 export const CardStyle = Object.freeze({
   PORTRAIT: "portrait",
   NAMEPLATE: "nameplate",
-  SEAL: "seal",
-  DANQING: "danqing",
 });
 
 /** 疏密对应的布局度量（FamilyTree 默认值的变体） */
@@ -90,7 +83,6 @@ export const VIEW_SCHEMES = Object.freeze([
     layoutMode: LayoutMode.VERTICAL,
     edgeStyle: EdgeStyle.CURVE,
     density: Density.DEFAULT,
-    edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
     cardStyle: CardStyle.PORTRAIT,
   }),
@@ -100,7 +92,6 @@ export const VIEW_SCHEMES = Object.freeze([
     layoutMode: LayoutMode.VERTICAL,
     edgeStyle: EdgeStyle.POLYLINE,
     density: Density.DEFAULT,
-    edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
     cardStyle: CardStyle.PORTRAIT,
   }),
@@ -110,29 +101,8 @@ export const VIEW_SCHEMES = Object.freeze([
     layoutMode: LayoutMode.VERTICAL,
     edgeStyle: EdgeStyle.ELBOW,
     density: Density.DEFAULT,
-    edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
     cardStyle: CardStyle.PORTRAIT,
-  }),
-  Object.freeze({
-    id: "relation-color",
-    label: "关系着色",
-    layoutMode: LayoutMode.VERTICAL,
-    edgeStyle: EdgeStyle.ELBOW,
-    density: Density.DEFAULT,
-    edgeTheme: EdgeTheme.RELATION,
-    chrome: ChromeMode.FULL,
-    cardStyle: CardStyle.PORTRAIT,
-  }),
-  Object.freeze({
-    id: "seal-roster",
-    label: "印章名册",
-    layoutMode: LayoutMode.VERTICAL,
-    edgeStyle: EdgeStyle.ELBOW,
-    density: Density.DEFAULT,
-    edgeTheme: EdgeTheme.INK,
-    chrome: ChromeMode.FULL,
-    cardStyle: CardStyle.SEAL,
   }),
   Object.freeze({
     id: "airy-scroll",
@@ -140,19 +110,8 @@ export const VIEW_SCHEMES = Object.freeze([
     layoutMode: LayoutMode.VERTICAL,
     edgeStyle: EdgeStyle.ELBOW,
     density: Density.AIRY,
-    edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
     cardStyle: CardStyle.PORTRAIT,
-  }),
-  Object.freeze({
-    id: "danqing-card",
-    label: "丹青笺",
-    layoutMode: LayoutMode.VERTICAL,
-    edgeStyle: EdgeStyle.CURVE,
-    density: Density.DEFAULT,
-    edgeTheme: EdgeTheme.INK,
-    chrome: ChromeMode.FULL,
-    cardStyle: CardStyle.DANQING,
   }),
   Object.freeze({
     id: "horizontal-elbow",
@@ -160,7 +119,6 @@ export const VIEW_SCHEMES = Object.freeze([
     layoutMode: LayoutMode.HORIZONTAL,
     edgeStyle: EdgeStyle.ELBOW,
     density: Density.DEFAULT,
-    edgeTheme: EdgeTheme.INK,
     chrome: ChromeMode.FULL,
     cardStyle: CardStyle.NAMEPLATE,
   }),

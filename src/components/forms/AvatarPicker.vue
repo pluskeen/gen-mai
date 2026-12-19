@@ -1,7 +1,7 @@
 <template>
   <div class="avatar-picker">
     <div class="avatar-picker-row">
-      <el-avatar :size="46" :src="modelValue || ''">
+      <el-avatar :size="46" :src="previewSrc">
         {{ nameHint?.charAt(0) || '?' }}
       </el-avatar>
       <div class="avatar-picker-actions">
@@ -69,7 +69,7 @@
           :key="item.id"
           type="button"
           class="avatar-picker-cell"
-          :class="{ 'is-selected': modelValue === item.src }"
+          :class="{ 'is-selected': previewSrc === item.src }"
           :title="item.id"
           @click="select(item.src)"
         >
@@ -93,6 +93,7 @@ import {
   AVATAR_STYLES,
   ageBandFromBirthDate,
   listAvatarPresets,
+  previewAvatarSrc,
 } from '../../domain/avatarPresets'
 
 const props = defineProps({
@@ -109,6 +110,8 @@ const styleId = ref(AVATAR_STYLES[0].id)
 const genderFilter = ref('all')
 const ageFilter = ref('all')
 
+const previewSrc = computed(() => previewAvatarSrc(props.modelValue))
+
 const filtered = computed(() =>
   listAvatarPresets({
     style: styleId.value,
@@ -123,7 +126,7 @@ function onOpen() {
     ? ageBandFromBirthDate(props.birthDate)
     : 'all'
   // 若当前已选某风格预设，打开时切到该风格
-  const current = listAvatarPresets({}).find((p) => p.src === props.modelValue)
+  const current = listAvatarPresets({}).find((p) => p.src === previewAvatarSrc(props.modelValue))
   if (current) styleId.value = current.style
 }
 

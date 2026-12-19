@@ -68,7 +68,6 @@
         :layout-mode="viewSchemeStore.currentScheme.layoutMode"
         :edge-style="viewSchemeStore.currentScheme.edgeStyle"
         :density="viewSchemeStore.currentScheme.density"
-        :edge-theme="viewSchemeStore.currentScheme.edgeTheme"
         :chrome="viewSchemeStore.currentScheme.chrome"
         :card-style="viewSchemeStore.currentScheme.cardStyle"
         :title-aliases="treeStore.titleAliases"

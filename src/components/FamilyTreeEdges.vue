@@ -5,12 +5,6 @@
       <marker id="arr" markerWidth="10" markerHeight="8" refX="4" refY="4" markerUnits="userSpaceOnUse" orient="auto">
         <circle cx="4" cy="4" r="2.75" fill="var(--gm-ink-line, #8a939c)" />
       </marker>
-      <marker id="arr-blood" markerWidth="10" markerHeight="8" refX="4" refY="4" markerUnits="userSpaceOnUse" orient="auto">
-        <circle cx="4" cy="4" r="2.75" fill="var(--gm-path, #9a6b3f)" />
-      </marker>
-      <marker id="arr-adopted" markerWidth="10" markerHeight="8" refX="4" refY="4" markerUnits="userSpaceOnUse" orient="auto">
-        <circle cx="4" cy="4" r="2.75" fill="var(--gm-relation, #5f7d72)" />
-      </marker>
       <marker id="arr-hl" markerWidth="10" markerHeight="8" refX="4" refY="4" markerUnits="userSpaceOnUse" orient="auto">
         <circle cx="4" cy="4" r="2.75" fill="var(--gm-path, #9a6b3f)" />
       </marker>

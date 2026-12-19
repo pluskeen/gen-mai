@@ -8,7 +8,7 @@
     @closed="onClosed"
   >
     <div class="ac-anchor-bar" v-if="anchorMember">
-      <el-avatar :size="30" :src="anchorMember.avatar || ''">
+      <el-avatar :size="30" :src="previewAvatarSrc(anchorMember.avatar || '')">
         {{ anchorMember.name?.charAt(0) }}
       </el-avatar>
       <span class="ac-anchor-name">{{ anchorMember.name }}</span>
@@ -89,6 +89,7 @@ import CalendarDateField from '../forms/CalendarDateField.vue'
 import { formatDateWithLunar } from '../../utils/lunarDate'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useAddChild } from '../../composables/useAddChild'
+import { previewAvatarSrc } from '../../domain/avatarPresets'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

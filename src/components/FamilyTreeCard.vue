@@ -116,8 +116,8 @@ const tiltTransform = ref("perspective(1100px) rotateX(0deg) rotateY(0deg)");
 
 /**
  * Yuemiu 鼠标跟随倾斜：https://yuemiu.net/components/3d-card-tilt/
- * 画布 .ft-viewport 使用 CSS zoom 时，getBoundingClientRect 常返回「未缩放」盒，
- * 而 clientX/Y 是屏幕坐标；需绕 wrap 原点按 zoom 映射到视觉命中盒。
+ * 画布 .ft-viewport 使用 CSS zoom。Chrome 128+ 的 getBoundingClientRect 已含 CSS zoom
+ *（与 clientX/Y 同属视觉坐标）；旧内核仍可能返回未缩放盒，需按 zoom 映射。
  * 倾斜做在内层 face，外层命中盒不变形。
  */
 const TILT_STRENGTH = 16;
@@ -156,6 +156,15 @@ function cardHitBox(el) {
   const r = el.getBoundingClientRect();
   if (zoom === 1) {
     return { left: r.left, top: r.top, width: r.width, height: r.height, zoom };
+  }
+  // offsetWidth 一般是布局宽（不含 CSS zoom）；GBR 在现代浏览器已是视觉宽。
+  // ratio ≈ zoom → 直接用；ratio ≈ 1 → 旧内核未缩放，再按 wrap 原点映射。
+  const layoutW = el.offsetWidth;
+  if (layoutW > 0) {
+    const ratio = r.width / layoutW;
+    if (Math.abs(ratio - zoom) <= Math.abs(ratio - 1)) {
+      return { left: r.left, top: r.top, width: r.width, height: r.height, zoom };
+    }
   }
   const wrap = el.closest(".ft-wrap");
   const wr = wrap?.getBoundingClientRect() ?? { left: 0, top: 0 };
@@ -313,7 +322,6 @@ onBeforeUnmount(() => {
   --ft-card-dur: 0.36s;
   cursor: pointer;
   overflow: visible;
-  perspective: 1100px;
 }
 .ft-card.is-tilting {
   z-index: 6;
@@ -336,6 +344,8 @@ onBeforeUnmount(() => {
     calc((var(--card-h, 120px) - 2px - var(--ft-body-h)) / 2)
   );
   box-shadow: var(--gm-shadow-sm, 0 1px 6px rgba(50, 42, 30, 0.07));
+  /* 透视只放在 transform 里，避免与父级 perspective 叠加重心发飘 */
+  transform-origin: 50% 50%;
   transform-style: preserve-3d;
   will-change: transform;
   transition:
@@ -597,6 +607,7 @@ onBeforeUnmount(() => {
 
 /* ── 头像 ── */
 .ft-avatar {
+  position: relative;
   width: var(--ft-avatar-size);
   height: var(--ft-avatar-size);
   border-radius: 50%;
@@ -604,17 +615,44 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  overflow: visible;
+  isolation: isolate; /* 避免 ::before 落到卡片底色之下 */
   flex-shrink: 0;
   border: 1px solid rgba(90, 80, 60, 0.12);
   transition:
     width var(--ft-card-dur) var(--ft-card-ease),
     height var(--ft-card-dur) var(--ft-card-ease);
 }
+/* 头像外围径向柔光（性别色）；本人改朱砂 */
+.ft-avatar::before {
+  content: "";
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(
+      in srgb,
+      var(--card-accent, var(--gm-male-accent, #4a6a7c)) 36%,
+      transparent
+    ) 0%,
+    transparent 100%
+  );
+}
+.ft-card.is-current .ft-avatar::before {
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--gm-cinnabar, #a63d32) 34%, transparent) 0%,
+    transparent 100%
+  );
+}
 .ft-avatar-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  border-radius: 50%;
 }
 .ft-avatar-text {
   font-family: "Noto Serif SC", "Songti SC", serif;
@@ -794,107 +832,6 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 
-
-/* ── 印章风卡片 ── */
-.ft-card.card-style-seal .ft-card-face {
-  border-radius: 4px;
-  border-width: 1.5px;
-  border-left-width: 4px;
-  box-shadow:
-    0 1px 0 rgba(50, 42, 30, 0.04),
-    0 2px 10px rgba(50, 42, 30, 0.1);
-}
-.ft-card.card-style-seal:hover .ft-card-face {
-  box-shadow:
-    0 2px 0 rgba(50, 42, 30, 0.05),
-    0 6px 18px rgba(50, 42, 30, 0.14);
-}
-.ft-card.card-style-seal {
-  --ft-seal-size: calc(18px * var(--ft-s));
-  --ft-seal-font: calc(11px * var(--ft-s));
-}
-.ft-card.card-style-seal .ft-seal {
-  border-width: 1.5px;
-  border-radius: 1px;
-  background: rgba(166, 61, 50, 0.14);
-}
-.ft-card.card-style-seal .ft-badge-deceased {
-  border-width: 1.5px;
-  border-radius: 1px;
-  font-weight: 700;
-}
-.ft-card.card-style-seal.is-current .ft-card-face::before {
-  border-radius: 7px;
-}
-.ft-card.card-style-seal .ft-avatar {
-  border-radius: 6px;
-  border-color: rgba(90, 80, 60, 0.2);
-}
-.ft-card.card-style-seal .ft-avatar-text {
-  /* 印章名册：首字用隶书，略放大 */
-  font-family: "Libian SC", "STLibian", "LiSu", "STLiti", "Noto Serif SC", serif;
-  font-weight: 600;
-  font-size: calc(var(--ft-avatar-glyph) * 1.55);
-}
-.ft-card.card-style-seal .ft-card-name {
-  letter-spacing: 0.06em;
-}
-
-/* ── 丹青笺：性别色块更明确 ── */
-.ft-card.card-style-danqing .ft-card-face {
-  border-radius: 6px;
-  border-left-width: 5px;
-  box-shadow:
-    0 1px 0 rgba(50, 42, 30, 0.04),
-    0 2px 8px rgba(50, 42, 30, 0.08);
-}
-.ft-card.card-style-danqing.male .ft-card-face {
-  background: #e6ece9;
-  border-color: #a8b4b0;
-}
-.ft-card.card-style-danqing.female .ft-card-face {
-  background: #f0e6e2;
-  border-color: #c4b0ac;
-}
-.ft-card.card-style-danqing:hover .ft-card-face {
-  box-shadow: 0 4px 14px rgba(50, 42, 30, 0.12);
-}
-.ft-card.card-style-danqing .ft-avatar {
-  border-radius: 8px;
-}
-.ft-card.card-style-danqing.male .ft-avatar {
-  background: #c5d2ce;
-}
-.ft-card.card-style-danqing.female .ft-avatar {
-  background: #dbc8c4;
-}
-.ft-card.card-style-danqing .ft-avatar-text {
-  font-family: "Noto Serif SC", "Songti SC", serif;
-  font-weight: 700;
-}
-.ft-card.card-style-danqing .ft-card-name {
-  letter-spacing: 0.08em;
-  font-weight: 700;
-}
-/* 本人：去掉跑马光晕，改朱砂描边，保留性别底色 */
-.ft-card.card-style-danqing.is-current .ft-card-face {
-  border-color: var(--gm-cinnabar, #a63d32);
-  border-left-color: var(--gm-cinnabar, #a63d32);
-  border-left-width: 5px;
-  box-shadow:
-    0 0 0 1.5px rgba(166, 61, 50, 0.55),
-    0 2px 10px rgba(166, 61, 50, 0.14);
-  animation: none;
-}
-.ft-card.card-style-danqing.is-current .ft-card-face::before {
-  display: none;
-}
-.ft-card.card-style-danqing.male.is-current .ft-card-face {
-  background: #e6ece9;
-}
-.ft-card.card-style-danqing.female.is-current .ft-card-face {
-  background: #f0e6e2;
-}
 
 /* ── 路径节点高亮（赭石） ── */
 .ft-card.is-path-node .ft-card-face {

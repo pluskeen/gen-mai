@@ -11,7 +11,7 @@
   >
     <div v-if="member" class="mm-body">
       <div class="mm-anchor">
-        <el-avatar :size="30" :src="member.avatar || ''">{{ member.name?.charAt(0) }}</el-avatar>
+        <el-avatar :size="30" :src="previewAvatarSrc(member.avatar || '')">{{ member.name?.charAt(0) }}</el-avatar>
         <span class="mm-anchor-name">{{ member.name }}</span>
         <span class="mm-anchor-gender">（{{ member.gender === Gender.MALE ? '男' : '女' }}）</span>
         <el-button v-if="!member.isSpouseMember" type="primary" size="small" class="mm-add" @click="openAdd">新增婚姻 / 伴侣</el-button>
@@ -108,6 +108,7 @@ import { UNKNOWN_PARENT } from '../../composables/useQuickAddDialog'
 import { useMarriageManager } from '../../composables/useMarriageManager'
 import { groupChildrenByUnion, planOtherParentAssignment } from '../../domain/familyGroups'
 import { useTreeStore } from '../../stores/treeStore'
+import { previewAvatarSrc } from '../../domain/avatarPresets'
 import MarriageFormDialog from './MarriageFormDialog.vue'
 
 const props = defineProps({

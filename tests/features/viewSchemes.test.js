@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { EdgeStyle } from "../../src/config/edgeStyles";
 import {
   Density,
-  EdgeTheme,
   findSchemeIndexById,
   getDensityMetrics,
   getOrientedCardMetrics,
@@ -12,34 +11,22 @@ import {
 
 describe("viewSchemes", () => {
   it("具名方案数量与顺序稳定", () => {
-    expect(VIEW_SCHEMES).toHaveLength(8);
+    expect(VIEW_SCHEMES).toHaveLength(5);
     expect(VIEW_SCHEMES.map((s) => s.id)).toEqual([
       "classic-curve",
       "neat-polyline",
       "genealogy-elbow",
-      "relation-color",
-      "seal-roster",
       "airy-scroll",
-      "danqing-card",
       "horizontal-elbow",
     ]);
   });
 
-  it("印章 / 留白 / 丹青 / 关系色参数正确", () => {
-    expect(getViewScheme("seal-roster")).toMatchObject({
-      cardStyle: "seal",
-      edgeStyle: EdgeStyle.ELBOW,
-    });
+  it("留白方案参数正确", () => {
     expect(getViewScheme("airy-scroll")).toMatchObject({
       density: Density.AIRY,
       edgeStyle: EdgeStyle.ELBOW,
       cardStyle: "portrait",
     });
-    expect(getViewScheme("danqing-card")).toMatchObject({
-      cardStyle: "danqing",
-      edgeStyle: EdgeStyle.CURVE,
-    });
-    expect(getViewScheme("relation-color").edgeTheme).toBe(EdgeTheme.RELATION);
   });
 
   it("已移除的方案回退到默认", () => {
@@ -48,6 +35,9 @@ describe("viewSchemes", () => {
     expect(getViewScheme("compact-read").id).toBe("classic-curve");
     expect(getViewScheme("poster-genealogy").id).toBe("classic-curve");
     expect(getViewScheme("modern-soft").id).toBe("classic-curve");
+    expect(getViewScheme("seal-roster").id).toBe("classic-curve");
+    expect(getViewScheme("danqing-card").id).toBe("classic-curve");
+    expect(getViewScheme("relation-color").id).toBe("classic-curve");
   });
 
   it("疏密度量：海报更大、留白更疏、精简更紧，内容倍率同步", () => {

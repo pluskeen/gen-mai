@@ -1,5 +1,4 @@
 import { EdgeStyle } from "../../config/edgeStyles";
-import { EdgeTheme } from "../../config/viewSchemes";
 import { collectUnitLinks } from "./unitAdjacency";
 import { routeCurve } from "./routers/curve";
 import { computeBusCoord, routeElbow } from "./routers/elbow";
@@ -44,17 +43,8 @@ function buildBusCoordsBySource(links, unitMap, layoutMode, edgeStyle) {
   return busBySource;
 }
 
-/** 亲子边统一实线；收养不再单独虚线 / 换色 */
-function paintEdge(edgeTheme) {
-  if (edgeTheme === EdgeTheme.RELATION) {
-    return {
-      stroke: "var(--gm-path, #9a6b3f)",
-      softStroke: "var(--gm-path-soft, rgba(154, 107, 63, 0.2))",
-      markerId: "arr-blood",
-      dash: undefined,
-    };
-  }
-
+/** 亲子边统一水墨实线 */
+function paintEdge() {
   return {
     stroke: "var(--gm-ink-line, #8a939c)",
     softStroke: "var(--gm-ink-line-soft, #a8b0b8)",
@@ -68,7 +58,6 @@ export function buildFamilyEdges({
   relationships,
   layoutMode,
   edgeStyle = EdgeStyle.AUTO,
-  edgeTheme = EdgeTheme.INK,
   edgeWidth = 1.2,
   softWidth = 3.2,
   highlightedEdgeKeys = null,
@@ -93,7 +82,7 @@ export function buildFamilyEdges({
 
       const isHighlighted = highlightedEdgeKeys ? highlightedEdgeKeys.has(link.key) : false;
       const busCoord = busBySource.get(link.sourceId) ?? null;
-      const paint = paintEdge(edgeTheme);
+      const paint = paintEdge();
 
       // 预览标记按关系 id 判定（link.id 取自关系 id）
       let previewState = null;

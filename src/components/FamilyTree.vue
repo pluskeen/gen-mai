@@ -5,7 +5,6 @@
     :class="[
       `layout-${props.layoutMode}`,
       `density-${props.density}`,
-      `theme-${props.edgeTheme}`,
       `chrome-${props.chrome}`,
       `card-style-${props.cardStyle}`,
     ]"
@@ -144,7 +143,6 @@ import {
   CardStyle,
   ChromeMode,
   Density,
-  EdgeTheme,
   getOrientedCardMetrics,
 } from "../config/viewSchemes";
 import {
@@ -175,7 +173,6 @@ const props = defineProps({
   layoutMode: { type: String, default: DEFAULT_LAYOUT_MODE },
   edgeStyle: { type: String, default: DEFAULT_EDGE_STYLE },
   density: { type: String, default: Density.DEFAULT },
-  edgeTheme: { type: String, default: EdgeTheme.INK },
   chrome: { type: String, default: ChromeMode.FULL },
   cardStyle: { type: String, default: CardStyle.PORTRAIT },
   /** 展示非婚生等敏感标签（编辑页开启；分享页默认关闭） */
@@ -455,7 +452,6 @@ const svgEdges = computed(() => {
     relationships: props.relationships,
     layoutMode: layoutDirectionOf(props.layoutMode),
     edgeStyle: props.edgeStyle,
-    edgeTheme: props.edgeTheme,
     edgeWidth: m.edgeWidth,
     softWidth: m.softWidth,
     highlightedEdgeKeys: hoveredPathInfo.value?.edgeKeys ?? null,
@@ -654,12 +650,6 @@ defineExpose({
   align-self: center;
 }
 
-.ft-wrap.theme-relation .ft-marriage-link {
-  height: 3px;
-  opacity: 1;
-  background: #3d6a78;
-  box-shadow: 0 0 0 1px rgba(61, 106, 120, 0.25);
-}
 .ft-wrap.chrome-minimal .ft-marriage-link {
   opacity: 0.45;
   height: 1.5px;

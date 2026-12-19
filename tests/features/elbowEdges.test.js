@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { EdgeStyle } from "../../src/config/edgeStyles";
 import { LayoutMode } from "../../src/config/layoutModes";
 import { RelationType } from "../../src/config/relationTypes";
-import { EdgeTheme } from "../../src/config/viewSchemes";
 import { buildFamilyEdges } from "../../src/diagram/edges/buildFamilyEdges";
 import {
   computeBusCoord,
@@ -37,7 +36,7 @@ describe("elbow router", () => {
   });
 });
 
-describe("buildFamilyEdges elbow + relation theme", () => {
+describe("buildFamilyEdges elbow", () => {
   const layoutUnits = [
     { id: "u1", x: 100, y: 0, w: 100, h: 120, coupleCX: 50, cards: [{ id: "dad" }] },
     { id: "u2", x: 0, y: 200, w: 100, h: 120, coupleCX: 50, cards: [{ id: "son" }] },
@@ -62,21 +61,5 @@ describe("buildFamilyEdges elbow + relation theme", () => {
     });
     expect(edges).toHaveLength(2);
     expect(edges.every((e) => e.d.includes("Q"))).toBe(true);
-  });
-
-  it("关系着色：血亲与收养同 path 色、同实线", () => {
-    const edges = buildFamilyEdges({
-      layoutUnits,
-      relationships,
-      layoutMode: LayoutMode.VERTICAL,
-      edgeStyle: EdgeStyle.ELBOW,
-      edgeTheme: EdgeTheme.RELATION,
-    });
-    const blood = edges.find((e) => e.key.includes("u2"));
-    const adopted = edges.find((e) => e.key.includes("u3"));
-    expect(blood.stroke).toContain("--gm-path");
-    expect(adopted.stroke).toContain("--gm-path");
-    expect(adopted.dash).toBeUndefined();
-    expect(adopted.markerId).toBe(blood.markerId);
   });
 });

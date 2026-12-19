@@ -24,7 +24,7 @@ export function collectUnitLinks(layoutUnits, relationships) {
 
     const key = `${sourceId}->${targetId}`;
     if (dedup.has(key)) {
-      // 同单元对若另有收养关系，升级为收养（供关系着色）
+      // 同单元对若另有收养关系，升级为收养
       const existing = links.find((l) => l.key === key);
       if (existing && ADOPTED_TYPES.has(r.relationType)) {
         existing.relationType = r.relationType;

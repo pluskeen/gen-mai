@@ -4,6 +4,7 @@ import {
   UNION_TYPES,
 } from "../../config/relationTypes";
 import { attrsOf, marriageOrdinalText, parentChildOf } from "../../domain/unionAttrs";
+import { previewAvatarSrc } from "../../domain/avatarPresets";
 
 /** 水墨色板：浅纸底 + 性别强调色（侧边条 / 头像） */
 const COLOR = {
@@ -20,13 +21,6 @@ const COLOR = {
     accent: "#9a5a62",
     avatar: "#d8c6c4",
     name: "#4a3034",
-  },
-  ex: {
-    fill: "#f0ece4",
-    stroke: "#b0aaa0",
-    accent: "#5f7d72",
-    avatar: "#c2d0cb",
-    name: "#3a524c",
   },
 };
 
@@ -52,18 +46,14 @@ function makeCard(member, cardIndex, currentMemberId, entry, marriageNum, totalM
   const isCurrent = member.id === currentMemberId;
   const isEx = relType === RelationType.DIVORCED;
   const isPartner = relType === RelationType.PARTNER;
-  // 已故仅多「故」角标，卡片色与在世相同
-  const scheme = isEx
-    ? COLOR.ex
-    : member.gender === Gender.MALE
-      ? COLOR.male
-      : COLOR.female;
+  // 已故仅多「故」角标；离婚仍按性别配色
+  const scheme = member.gender === Gender.MALE ? COLOR.male : COLOR.female;
 
   return {
     id: member.id,
     gender: member.gender || Gender.MALE,
     name: member.name,
-    avatar: member.avatar || "",
+    avatar: previewAvatarSrc(member.avatar || ""),
     isCurrent,
     isDeceased,
     isDivorced: isEx,
