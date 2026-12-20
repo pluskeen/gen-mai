@@ -76,6 +76,7 @@
             </header>
 
             <p class="crd-counts">{{ countsLine(sub) }}</p>
+            <p v-if="rejectNoteOf(sub)" class="crd-note">拒绝原因：{{ rejectNoteOf(sub) }}</p>
 
             <ul class="crd-items">
               <li
@@ -323,6 +324,13 @@ function canExpand(item) {
 
 function isOpenSub(sub) {
   return isOpenSubmission(sub)
+}
+
+/** 已拒绝包上的原因；空串视为未填 */
+function rejectNoteOf(sub) {
+  if (sub?.status !== 'rejected') return ''
+  const note = typeof sub.resolveNote === 'string' ? sub.resolveNote.trim() : ''
+  return note
 }
 
 /** 整包里待处理的条目。条目不带状态，所以包是 pending 时就视为全部待处理 */

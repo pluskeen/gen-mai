@@ -53,6 +53,12 @@ const SUBMISSION_STATUSES = new Set([
   "rejected",
 ]);
 
+/** 拒绝原因上限，与审合抽屉 maxlength 一致 */
+const MAX_RESOLVE_NOTE = 100;
+
+const SUBMISSION_COLUMNS =
+  "id, tree_id, author_id, based_on_updated_at, based_on_hash, status, created_at, resolved_at, resolve_note";
+
 function requireDefaultKey(envName: string): string {
   const raw = Deno.env.get(envName);
   if (!raw) throw new Error(`Missing ${envName}`);
@@ -147,7 +153,7 @@ async function resolveAccess(admin: any, treeId: string, userId: string) {
 async function loadSubmission(admin: any, submissionId: string) {
   const { data, error } = await admin
     .from("tree_change_submissions")
-    .select("id, tree_id, author_id, based_on_updated_at, based_on_hash, status, created_at, resolved_at")
+    .select(SUBMISSION_COLUMNS)
     .eq("id", submissionId)
     .maybeSingle();
   if (error) throw error;
@@ -211,6 +217,7 @@ function shapeSubmission(row: any, items: any[]) {
     status: row.status,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at ?? null,
+    resolveNote: row.resolve_note ?? null,
     total: items.length,
     items: items.map(shapeItem),
   };
@@ -383,7 +390,7 @@ async function handleList(admin: any, user: any, body: any) {
 
   let query = admin
     .from("tree_change_submissions")
-    .select("id, tree_id, author_id, based_on_updated_at, based_on_hash, status, created_at, resolved_at")
+    .select(SUBMISSION_COLUMNS)
     .eq("tree_id", treeId)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -518,13 +525,14 @@ async function handleGet(admin: any, user: any, body: any) {
  * 不能取 push 成功之后——否则 resolved_at 恒大于 trees.updated_at，
  * 每个刚发布的包都会被「已发布」的推导永久判成待发布。
  */
-async function markResolved(admin: any, submissionId: string, decision: string, note: any) {
+async function markResolved(admin: any, submissionId: string, decision: string, note: string | null) {
   const nowIso = new Date().toISOString();
   const patch: any = {
     status: decision === "accept" ? "accepted" : "rejected",
     resolved_at: nowIso,
   };
-  if (note !== undefined && note !== null) patch.resolve_note = note;
+  // 原因只属于拒绝；接受即使误传 note 也不落库
+  if (decision === "reject") patch.resolve_note = note;
 
   const { error } = await admin
     .from("tree_change_submissions")
@@ -592,13 +600,21 @@ async function handleResolveAll(admin: any, user: any, body: any) {
     return errorResponse(409, "ITEM_NOT_PENDING", "没有待处理的条目");
   }
 
-  const note = typeof body?.note === "string" ? body.note.trim() : null;
+  let note: string | null = null;
+  if (decision === "reject" && typeof body?.note === "string") {
+    const trimmedNote = body.note.trim();
+    if (trimmedNote.length > MAX_RESOLVE_NOTE) {
+      return errorResponse(400, "INVALID_PARAMS", "拒绝原因不能超过 100 字");
+    }
+    note = trimmedNote || null;
+  }
   // resolved_at = 本次接受 / 拒绝的时刻
   const result = await markResolved(admin, submissionId, decision, note);
 
   return jsonResponse({
     status: result.status,
     resolvedAt: result.resolved_at ?? null,
+    resolveNote: result.resolve_note ?? null,
     total: items.length,
     items: items.map(shapeItem),
   });

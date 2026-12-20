@@ -191,6 +191,120 @@ describe('useChangePreview · 门槛与互斥', () => {
     expect(preview.active.value).toBe(false)
   })
 
+  it('同作者更晚的锁定包不允许预览', async () => {
+    const itemsEarly = [
+      {
+        id: 'i-early',
+        kind: 'member_add',
+        targetMemberId: 8,
+        before: {},
+        after: { name: '早包', gender: 'male', phones: [], attrs: {} },
+        status: 'pending',
+      },
+    ]
+    const itemsLate = [
+      {
+        id: 'i-late',
+        kind: 'member_add',
+        targetMemberId: 9,
+        before: {},
+        after: { name: '晚包', gender: 'female', phones: [], attrs: {} },
+        status: 'pending',
+      },
+    ]
+    const { tree, review, preview } = setup({ members: [member(1, '甲')] })
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      groups: [
+        {
+          authorId: 'u1',
+          authorName: 'alice@example.com',
+          submissions: [
+            {
+              id: 'sub-early',
+              createdAt: '2026-12-17T05:00:00+00:00',
+              status: 'pending',
+              counts: { total: 1, pending: 1, conflict: 0 },
+              items: itemsEarly,
+            },
+            {
+              id: 'sub-late',
+              createdAt: '2026-12-17T06:00:00+00:00',
+              status: 'pending',
+              counts: { total: 1, pending: 1, conflict: 0 },
+              items: itemsLate,
+            },
+          ],
+        },
+      ],
+      updatedAt: CLOUD_TS,
+    })
+    await review.refresh()
+
+    const result = await preview.start({ submissionId: 'sub-late', items: itemsLate })
+    expect(result.ok).toBe(false)
+    expect(result.reason).toBe('需先合并该协作者更早的提交')
+    expect(preview.active.value).toBe(false)
+    expect(tree.members.some(m => m.id === 9)).toBe(false)
+  })
+
+  it('已有已接受待发布时不允许预览其它包', async () => {
+    const pendingItems = [
+      {
+        id: 'i-pending',
+        kind: 'member_add',
+        targetMemberId: 9,
+        before: {},
+        after: { name: '新人', gender: 'female', phones: [], attrs: {} },
+        status: 'pending',
+      },
+    ]
+    const { tree, review, preview } = setup({ members: [member(1, '甲')] })
+    api.listChanges.mockResolvedValue({
+      role: 'owner',
+      groups: [
+        {
+          authorId: 'u1',
+          authorName: 'alice@example.com',
+          submissions: [
+            {
+              id: 'sub-accepted',
+              createdAt: '2026-12-17T04:00:00+00:00',
+              status: 'accepted',
+              resolvedAt: '2026-12-17T07:00:00.000000+00:00',
+              counts: { total: 1, pending: 0, conflict: 0 },
+              items: [
+                {
+                  id: 'i-accepted',
+                  kind: 'member_add',
+                  targetMemberId: 8,
+                  before: {},
+                  after: { name: '已接受', gender: 'male', phones: [], attrs: {} },
+                },
+              ],
+            },
+            {
+              id: 'sub-pending',
+              createdAt: '2026-12-17T05:00:00+00:00',
+              status: 'pending',
+              counts: { total: 1, pending: 1, conflict: 0 },
+              items: pendingItems,
+            },
+          ],
+        },
+      ],
+      updatedAt: CLOUD_TS,
+    })
+    await review.refresh()
+    expect(review.hasUnpublished.value).toBe(true)
+
+    const result = await preview.start({ submissionId: 'sub-pending', items: pendingItems })
+    expect(result.ok).toBe(false)
+    expect(result.reason).toBe('需先发布已接受的变更，再预览其它提交')
+    expect(preview.active.value).toBe(false)
+    expect(tree.members.some(m => m.id === 9)).toBe(false)
+  })
+
   it('存在冲突条目时不允许预览', async () => {
     const items = [
       {

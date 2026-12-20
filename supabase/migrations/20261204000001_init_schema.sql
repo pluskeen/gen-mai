@@ -212,10 +212,15 @@ CREATE TABLE public.tree_change_submissions (
                       CHECK (status IN ('pending', 'accepted', 'rejected')),
   created_at          timestamptz NOT NULL DEFAULT now(),
   resolved_at         timestamptz,
+  resolve_note        text,
   -- pending：无结案时间；accepted / rejected：resolved_at = 结案时刻
   CONSTRAINT tree_change_submissions_resolved_at_ck CHECK (
     (status = 'pending' AND resolved_at IS NULL)
     OR (status IN ('accepted', 'rejected') AND resolved_at IS NOT NULL)
+  ),
+  CONSTRAINT tree_change_submissions_resolve_note_ck CHECK (
+    resolve_note IS NULL
+    OR (status = 'rejected' AND char_length(resolve_note) BETWEEN 1 AND 100)
   )
 );
 
@@ -248,6 +253,8 @@ COMMENT ON COLUMN public.tree_change_submissions.status IS
   '「已发布」由 accepted 且 resolved_at < trees.updated_at 推导';
 COMMENT ON COLUMN public.tree_change_submissions.resolved_at IS
   '结案时刻。accepted 取接受动作时刻（不可取 push 之后），否则会永久判成待发布';
+COMMENT ON COLUMN public.tree_change_submissions.resolve_note IS
+  '拒绝原因。仅 rejected 可有值，1–100 字；作者在「我的提交」可见';
 COMMENT ON TABLE public.tree_change_items IS
   '变更包条目：kind / before / after / target_*；不携带状态';
 COMMENT ON COLUMN public.tree_change_items.before IS

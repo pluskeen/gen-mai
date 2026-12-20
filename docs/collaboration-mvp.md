@@ -64,6 +64,7 @@ CREATE TABLE public.tree_change_submissions (
                       CHECK (status IN ('pending','accepted','rejected')),
   created_at          timestamptz NOT NULL DEFAULT now(),
   resolved_at         timestamptz,  -- pending 时为 NULL；accepted / rejected 必须有值
+  resolve_note        text,         -- 仅 rejected 可有值；owner 拒绝时可选，作者可见
   CONSTRAINT tree_change_submissions_resolved_at_ck CHECK (
     (status = 'pending' AND resolved_at IS NULL)
     OR (status IN ('accepted','rejected') AND resolved_at IS NOT NULL)
@@ -116,7 +117,7 @@ Edge `tree-changes`，全部 `POST` + `{ action }`。
 | `submit` | 该树 editor | 请求体 ≤ 1 MB、≤ 500 条；基线校验（§4.1）；条目形状；同包依赖（§4.2）。写 submission + items，正式树不动 |
 | `list` | owner / editor | owner 得 `groups`（按作者分组，组内正序），editor 得 `submissions`（仅自己的）；`limit` 默认 50、上限 200 |
 | `get` | owner / 作者 | 包头 + 全部 items |
-| `resolveAll` | owner | 整包接受 / 拒绝，当场写 `accepted` / `rejected` + `resolved_at` |
+| `resolveAll` | owner | 整包接受 / 拒绝，当场写 `accepted` / `rejected` + `resolved_at`。拒绝时可带 `note`（trim 后 ≤ 100 字），写入 `resolve_note`；接受忽略 `note` |
 
 错误码：`INVALID_PARAMS` / `UNAUTHORIZED` / `TREE_NOT_FOUND` / `NOT_COLLABORATOR` / `NOT_TREE_OWNER` / `BASE_STALE` / `SUBMISSION_NOT_FOUND` / `SUBMISSION_NOT_PENDING` / `ITEM_NOT_PENDING` / `ORDER_LOCKED` / `INVALID_ACTION` / `METHOD_NOT_ALLOWED` / `INTERNAL_ERROR`。
 
@@ -174,6 +175,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 - 「已发布」不是状态，见 §4.3 / §11。
 - 整包被拒后，作者在新基线上重新提交（新包，不复活旧包）。
+- 拒绝原因可选，存在 `resolve_note`；接受不写该列。
 - 不做作者撤回。
 
 ---
@@ -322,7 +324,7 @@ basedOnHash && tree.content_hash ? basedOnHash !== tree.content_hash
 
 - 未对齐时画布只读（不可增删改成员 / 关系 / 别名），提交置灰并带原因，主操作是「先合并」。
 - 「已提交、等审合」不能显示成「与云端一致」：提交后本地 diff 清零，但改动未生效。计数只取 `status = pending` 包的条目数。
-- editor「我的提交」按状态分段：`待审` / `已接受` / `已拒绝`（空段不渲染）。
+- editor「我的提交」按状态分段：`待审` / `已接受` / `已拒绝`（空段不渲染）。已拒绝且有原因时，包上展示该原因。
 - 点击优先级：落后 → 本地待提交 → 「我的提交」。落后且无本地未交改动时不得再弹向导（§6.5）。
 - 合并完成后「待提交」只统计相对**新基线**仍保留的本机改动；不得把刚合入的云端内容算进去。
 
@@ -377,6 +379,7 @@ alice@example.com  ·  2 次提交
 - 冲突条目：橙色 + `正式版已改动`。
 - 含删除成员的可操作包提示 `接受整包时将一并删除 N 条关系`。
 - 无勾选框。操作条：`整包 N 条` + `接受` / `拒绝`。
+- 已拒绝且 `resolveNote` 非空：条目下方一行展示拒绝原因。owner 刚拒绝、包仍可见时同样展示。
 
 **危险确认**
 
@@ -591,6 +594,7 @@ query = query.or(`status.eq.pending,resolved_at.gt."${tree.updated_at}"`)
 # SQL / Edge
 supabase/migrations/20261204000001_init_schema.sql   # 两张包表 + RLS + push_tree 发布闸门
 supabase/migrations/20261218000001_drop_submission_withdrawn.sql  # 存量库去掉 withdrawn
+supabase/migrations/20261220000001_add_submission_resolve_note.sql  # 存量库补 resolve_note
 supabase/functions/tree-changes/index.ts             # submit / list / get / resolveAll
 supabase/functions/tree-changes/checkDependencies.ts # 提交时同包依赖一致性
 supabase/functions/invite-tree/index.ts              # 邀请创建 / 接受 / 撤销 / 离开
@@ -651,7 +655,9 @@ tests/composables/useTreeValidation.test.js
 
 ### 14.0 自动化（脚本）
 
-`scripts/e2e-collab.mjs` 用两个真实账号直调 Supabase 与 Edge Function，共 41 项断言，覆盖权限、基线、响应形状、接受门槛、发布闸门（含 `GM425`）、乐观锁、结构校验。改协作写路径后先跑脚本，再做人机交互验收。
+`scripts/e2e-collab.mjs` 用两个真实账号直调 Supabase 与 Edge Function，覆盖权限、基线、响应形状、同作者 `ORDER_LOCKED`、接受当场写状态、发布闸门（`pending` / `accepted` 均 `GM425`）、发布后列表可见性、乐观锁、结构校验。改协作写路径后先跑脚本，再做人机交互验收。
+
+协作相关 Vitest（`tests/services/change*.test.js`、`tests/composables/useChange*.test.js` 等）覆盖 diff / 闭包 / 冲突 / 预览门槛 / 状态机；预览在「同作者锁定包」「已接受待发布」时不得进入。
 
 ### 14.1 交互测试准备
 
@@ -732,7 +738,7 @@ tests/composables/useTreeValidation.test.js
 1. **B** 提交一包。
 2. **A** 整包拒绝，填写可选原因。
 3. **B** 打开「我的提交」。
-4. **期望**：包在「已拒绝」段；状态条可出现「有变更被拒绝」。当前抽屉不展示拒绝原因。
+4. **期望**：包在「已拒绝」段；能看到拒绝原因；状态条可出现「有变更被拒绝」。
 5. **B** 在新基线（必要时先合并）上重新编辑再提交。
 6. **期望**：产生**新包**，旧拒绝包不复活。
 
