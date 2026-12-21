@@ -12,6 +12,7 @@ const { FunctionsHttpError } = await import('@supabase/supabase-js')
 const {
   ChangeSubmitError,
   MAX_ITEMS_PER_SUBMISSION,
+  chunkSubmissionItems,
   getChange,
   listChanges,
   resolveAllChanges,
@@ -45,6 +46,14 @@ describe('submitChanges · 前置校验', () => {
     const items = Array.from({ length: MAX_ITEMS_PER_SUBMISSION + 1 }, () => ({}))
     expect(() => submitChanges({ treeId: 't1', basedOnUpdatedAt: 'ts', items }))
       .toThrow(`单次最多 ${MAX_ITEMS_PER_SUBMISSION} 条，请分批提交`)
+  })
+
+  it('超过上限时按原顺序切成多包', () => {
+    const items = Array.from({ length: MAX_ITEMS_PER_SUBMISSION + 2 }, (_, i) => ({ i }))
+    const chunks = chunkSubmissionItems(items)
+    expect(chunks).toHaveLength(2)
+    expect(chunks[0]).toHaveLength(MAX_ITEMS_PER_SUBMISSION)
+    expect(chunks[1]).toEqual([{ i: MAX_ITEMS_PER_SUBMISSION }, { i: MAX_ITEMS_PER_SUBMISSION + 1 }])
   })
 })
 

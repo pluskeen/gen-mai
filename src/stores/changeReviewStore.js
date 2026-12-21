@@ -34,8 +34,10 @@ export const useChangeReviewStore = defineStore('change-review', () => {
 
   /** 协作者未对齐云端 → 画布只读（展示层） */
   const editorStale = ref(false)
-  /** 仍有未处理开放包 → 「立即发布」置灰（展示层） */
+  /** 仍有 pending 或待发布 accepted → 禁止常规 push（无 TTL，补闸门缓存过期窗口） */
   const reviewPublishBlocked = ref(false)
+  /** 协作者刚从云端对齐本机：状态条须重读基线，避免内存快照落后 */
+  const cloudAlignSeq = ref(0)
 
   // ── 提交包预览（§8.3.1）────────────────────────────────────
   // 预览是纯展示态：整包临时映到画布、可用虚线区分、随时取消。
@@ -153,6 +155,10 @@ export const useChangeReviewStore = defineStore('change-review', () => {
     reviewPublishBlocked.value = Boolean(reviewBlocked)
   }
 
+  function noteCloudAligned() {
+    cloudAlignSeq.value += 1
+  }
+
   function clearCollabGate() {
     gateTreeId.value = null
     gateState.value = 'unknown'
@@ -182,6 +188,8 @@ export const useChangeReviewStore = defineStore('change-review', () => {
     gateOpenCount,
     editorStale,
     reviewPublishBlocked,
+    cloudAlignSeq,
+    noteCloudAligned,
     markGateVerified,
     markGateUnknown,
     gateFor,

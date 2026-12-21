@@ -12,14 +12,17 @@
  * 只要经过一次 new Date() 就永久 BASE_STALE。
  */
 import { computed, ref, watch } from 'vue'
+import { applyItems } from '../services/changeApply'
 import { clearSubmittedBase, getSubmittedBase, saveSubmittedBase } from '../services/changeBase'
 import { diffGraphs } from '../services/changeDiff'
+import { listAllChanges } from '../services/changeList'
 import {
   ChangeSubmitError,
+  chunkSubmissionItems,
   getChange,
-  listChanges,
   submitChanges,
 } from '../services/changeSubmit'
+import { markRejectedSeen, unreadRejectedCount } from '../services/rejectedSeen'
 import {
   getCloudUpdatedAt,
   getLocalCloudHash,
@@ -215,7 +218,7 @@ export function useChangeSubmit(treeId) {
       ensureBase()
       cloudUpdatedAt.value = await getCloudUpdatedAt(id)
 
-      const data = await listChanges({ treeId: id, limit: 50 })
+      const data = await listAllChanges({ treeId: id })
       // 云端当前内容指纹：陈旧判定以此为准（tree-changes 两种形状都带）
       if (typeof data?.contentHash === 'string' && data.contentHash) {
         cloudHash.value = data.contentHash
@@ -224,7 +227,7 @@ export function useChangeSubmit(treeId) {
       // 按角色两种形状：editor 拿到自己的 submissions，owner 拿到按人分组的 groups。
       // 这一段只服务 editor 的状态条，owner 侧由 useChangeReview 负责。
       const submissions = Array.isArray(data?.submissions) ? data.submissions : []
-      rejectedCount.value = submissions.filter(s => s.status === 'rejected').length
+      rejectedCount.value = unreadRejectedCount(submissions, id)
       awaitingCount.value = countAwaiting(submissions)
     } catch (e) {
       lastError.value = e
@@ -273,36 +276,60 @@ export function useChangeSubmit(treeId) {
     submitting.value = true
     lastError.value = null
     // 提交条数必须在推进基线之前取：基线一推进，pendingItems 立刻重算成 0
-    const submittedCount = pendingItems.value.length
+    const items = pendingItems.value
+    const chunks = chunkSubmissionItems(items)
+    let submittedCount = 0
+    let lastResult = null
+    let currentBase = {
+      cloudUpdatedAt: snapshot.cloudUpdatedAt,
+      cloudHash:      snapshot.cloudHash ?? cloudHash.value ?? null,
+      members:        JSON.parse(JSON.stringify(snapshot.members ?? [])),
+      relationships:  JSON.parse(JSON.stringify(snapshot.relationships ?? [])),
+      titleAliases:   { ...(snapshot.titleAliases ?? {}) },
+    }
     try {
-      const result = await submitChanges({
-        treeId:          id,
-        basedOnUpdatedAt: snapshot.cloudUpdatedAt,
-        basedOnHash:     snapshot.cloudHash ?? cloudHash.value ?? null,
-        items:           pendingItems.value,
-      })
-
-      // 基线推进：提交后的整树成为新基线，云端版本号保持不变
-      const graph = workingGraph()
-      const nextBase = {
-        cloudUpdatedAt: snapshot.cloudUpdatedAt,
-        // 提交不会改变云端内容，指纹沿用基线的那份
-        cloudHash:      snapshot.cloudHash ?? cloudHash.value ?? null,
-        members:        JSON.parse(JSON.stringify(graph.members)),
-        relationships:  JSON.parse(JSON.stringify(graph.relationships)),
-        titleAliases:   { ...graph.titleAliases },
+      for (const chunk of chunks) {
+        lastResult = await submitChanges({
+          treeId:          id,
+          basedOnUpdatedAt: currentBase.cloudUpdatedAt,
+          basedOnHash:     currentBase.cloudHash ?? cloudHash.value ?? null,
+          items:           chunk,
+        })
+        const applied = applyItems(currentBase, chunk)
+        currentBase = {
+          cloudUpdatedAt: currentBase.cloudUpdatedAt,
+          cloudHash:      currentBase.cloudHash,
+          members:        applied.graph.members,
+          relationships:  applied.graph.relationships,
+          titleAliases:   { ...applied.graph.titleAliases },
+        }
+        saveSubmittedBase(id, currentBase)
+        base.value = currentBase
+        submittedCount += chunk.length
+        awaitingCount.value += chunk.length
       }
-      saveSubmittedBase(id, nextBase)
-      base.value = nextBase
-      // 立刻把刚提交的条目算进「等审合」，状态条不必等下一次 refresh 才改口
-      awaitingCount.value += submittedCount
-      return result
+      return { ...lastResult, submittedCount, batchCount: chunks.length }
     } catch (e) {
       lastError.value = e
+      if (submittedCount > 0) {
+        e.submittedCount = submittedCount
+        e.remainingCount = items.length - submittedCount
+      }
       throw e
     } finally {
       submitting.value = false
     }
+  }
+
+  /** 打开「我的提交」后，把当前拒绝包记为已读，状态条不再挂旧提示 */
+  function acknowledgeRejected(submissions = []) {
+    const id = currentTreeId()
+    if (!id) return
+    const ids = (submissions ?? [])
+      .filter(s => s?.status === 'rejected' && s.id)
+      .map(s => s.id)
+    markRejectedSeen(id, ids)
+    rejectedCount.value = unreadRejectedCount(submissions, id)
   }
 
   /** 拉取正式版成功后调用：基线整体替换为云端快照 */
@@ -383,6 +410,7 @@ export function useChangeSubmit(treeId) {
     validationIssues,
     refresh,
     submit,
+    acknowledgeRejected,
     adoptCloudAsBase,
     pullCleanCloud,
     resetBase,

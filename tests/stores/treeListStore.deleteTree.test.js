@@ -46,6 +46,9 @@ describe("treeListStore · 删除到零棵", () => {
     const id = list.createTree("孤本族谱");
     localStorage.setItem(`zu_pu_history_${id}`, JSON.stringify([{ x: 1 }]));
     localStorage.setItem(`zu_pu_cloud_ts_${id}`, "2026-12-15T06:47:31.123456+00:00");
+    localStorage.setItem(`zu_pu_cloud_hash_${id}`, "hash-1");
+    localStorage.setItem(`zu_pu_cloud_dirty_${id}`, "1");
+    localStorage.setItem(`zu_pu_rejected_seen_${id}`, JSON.stringify(["s1"]));
     localStorage.setItem(
       `zu_pu_submitted_base_${id}`,
       JSON.stringify({ cloudUpdatedAt: "2026-12-15T06:47:31.123456+00:00", members: [] }),
@@ -55,6 +58,9 @@ describe("treeListStore · 删除到零棵", () => {
 
     expect(localStorage.getItem(`zu_pu_history_${id}`)).toBeNull();
     expect(localStorage.getItem(`zu_pu_cloud_ts_${id}`)).toBeNull();
+    expect(localStorage.getItem(`zu_pu_cloud_hash_${id}`)).toBeNull();
+    expect(localStorage.getItem(`zu_pu_cloud_dirty_${id}`)).toBeNull();
+    expect(localStorage.getItem(`zu_pu_rejected_seen_${id}`)).toBeNull();
     expect(localStorage.getItem(`zu_pu_submitted_base_${id}`)).toBeNull();
   });
 

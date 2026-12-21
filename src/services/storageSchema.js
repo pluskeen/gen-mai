@@ -13,7 +13,10 @@ const TREE_DATA_PREFIXES = [
   "zu_pu_tree_",
   "zu_pu_history_",
   "zu_pu_cloud_ts_",
+  "zu_pu_cloud_hash_",
+  "zu_pu_cloud_dirty_",
   "zu_pu_submitted_base_",
+  "zu_pu_rejected_seen_",
 ];
 /** 族谱列表（treeListStore 持久化）及更早版本遗留的 key */
 const OBSOLETE_KEYS = [

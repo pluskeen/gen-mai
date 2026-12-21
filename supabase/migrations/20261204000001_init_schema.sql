@@ -969,14 +969,19 @@ BEGIN
   -- 新树（v_owner IS NULL）没有变更包，闸门自然放行。
   SELECT user_id INTO v_owner FROM public.trees WHERE id = v_tree_id;
   IF v_owner IS NULL OR v_owner IS NOT DISTINCT FROM v_uid THEN
-    -- accepted 也计入：接受只写 owner 本地，云端还没这批内容。
-    --    若放行，updated_at 一推进，这些包就会被「已发布」的推导误判为已上线，
-    --    内容静默丢失且记录从面板消失。
+    -- 未结案 = pending，或尚未发布的 accepted（resolved_at > trees.updated_at）。
+    --    待发布 accepted 必须拦住：内容只在 owner 本地；若放行其它 push，
+    --    updated_at 一推进就会被「已发布」推导误判，内容静默丢失。
+    --    已发布的 accepted 不再拦，否则第一次协作发布后常规同步会永久 GM425。
     SELECT count(*)
       INTO v_blocking
       FROM public.tree_change_submissions s
+      JOIN public.trees t ON t.id = s.tree_id
      WHERE s.tree_id = v_tree_id
-       AND s.status IN ('pending', 'accepted')
+       AND (
+         s.status = 'pending'
+         OR (s.status = 'accepted' AND s.resolved_at > t.updated_at)
+       )
        AND (p_resolving IS NULL OR s.id <> ALL (p_resolving));
 
     IF v_blocking > 0 THEN

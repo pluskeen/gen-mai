@@ -56,6 +56,16 @@ describe('changeReviewStore · 协作闸门', () => {
     store.clearCollabGate()
     expect(store.isEditorCanvasReadonly('t1')).toBe(false)
   })
+
+  it('reviewPublishBlocked 无 TTL：闸门缓存过期后仍保持拦截标记', () => {
+    const store = useChangeReviewStore()
+    const staleAt = Date.now() - GATE_TTL_MS - 1
+    store.markGateVerified('t1', { blocked: true, at: staleAt })
+    store.setCollabGate('t1', { reviewPublishBlocked: true })
+    expect(store.isGateBlocked('t1')).toBe(false)
+    expect(store.reviewPublishBlocked).toBe(true)
+    expect(store.gateTreeId).toBe('t1')
+  })
 })
 
 /**

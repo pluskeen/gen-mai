@@ -408,7 +408,7 @@ async function handleList(admin: any, user: any, body: any) {
   //     内容必然已经在正式版里，不需要再处理。
   // 注意用 resolved_at 而不是 created_at 判定：accepted 但尚未发布的包，
   // 其 created_at 可能早于 updated_at，按 created_at 会被误隐藏。
-  if (role === "owner" && !cursor) {
+  if (role === "owner") {
     const publishedAt = tree.updated_at;
     query = query.or(`status.eq.pending,resolved_at.gt."${publishedAt}"`);
   }

@@ -212,6 +212,27 @@ describe('useChangeSubmit · 状态机', () => {
     expect(submit.status.value).toBe(CHANGE_STATUS.REJECTED)
   })
 
+  it('打开我的提交后已读的拒绝不再计入状态条', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    api.listChanges.mockResolvedValue({
+      submissions: [{ id: 'r1', status: 'rejected', total: 1 }],
+      contentHash: CLOUD_HASH,
+    })
+    await submit.refresh()
+    expect(submit.rejectedCount.value).toBe(1)
+    expect(submit.status.value).toBe(CHANGE_STATUS.REJECTED)
+
+    submit.acknowledgeRejected([{ id: 'r1', status: 'rejected' }])
+    expect(submit.rejectedCount.value).toBe(0)
+
+    await submit.refresh()
+    expect(submit.rejectedCount.value).toBe(0)
+    expect(submit.status.value).toBe(CHANGE_STATUS.SYNCED)
+  })
+
   /**
    * 提交后本机 diff 清零，但改动并没有生效（还躺在 owner 那里等审合）。
    * 此时显示「与云端一致」会让用户以为已经改好了 —— 必须显示待审合。
@@ -228,6 +249,24 @@ describe('useChangeSubmit · 状态机', () => {
     expect(submit.pendingCount.value).toBe(0)   // 本机已无未交改动
     expect(submit.awaitingCount.value).toBe(1)  // 但那一条还在等审合
     expect(submit.status.value).toBe(CHANGE_STATUS.SUBMITTED)
+  })
+
+  it('超过 500 条时分成多包提交，并推进基线', async () => {
+    const members = Array.from({ length: 501 }, (_, i) => ({ id: i + 1, name: `人${i + 1}` }))
+    seedTree([])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    tree.members = members
+
+    const result = await submit.submit()
+
+    expect(api.submitChanges).toHaveBeenCalledTimes(2)
+    expect(api.submitChanges.mock.calls[0][0].items).toHaveLength(500)
+    expect(api.submitChanges.mock.calls[1][0].items).toHaveLength(1)
+    expect(result.batchCount).toBe(2)
+    expect(submit.pendingCount.value).toBe(0)
+    expect(submit.awaitingCount.value).toBe(501)
   })
 
   it('refresh 从 editor 的 submissions 汇总待审合条数（仅 pending 包）', async () => {

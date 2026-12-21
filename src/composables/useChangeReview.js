@@ -21,9 +21,9 @@ import {
   sortSubmissionsAsc,
   unresolvedOpenSubmissionIds,
 } from '../services/changeReviewOrder'
+import { listAllChanges } from '../services/changeList'
 import {
   ChangeSubmitError,
-  listChanges,
   resolveAllChanges,
 } from '../services/changeSubmit'
 import { getLocalCloudTs } from '../services/syncService'
@@ -143,8 +143,8 @@ export function useChangeReview(treeIdRef) {
     loading.value = true
     lastError.value = null
     try {
-      // 上限与服务端 parseLimit 一致；审合顺序依赖列表完整度，尽量拉满
-      const data = await listChanges({ treeId: id, limit: 200 })
+      // 跟 nextCursor 拉完全部页；审合顺序依赖列表完整度
+      const data = await listAllChanges({ treeId: id })
       role.value = data?.role ?? null
       // tree-changes 按角色返回两种形状：
       //   owner  → { groups: [{ authorId, authorName, submissions }] }
@@ -378,7 +378,7 @@ export function useChangeReview(treeIdRef) {
    * `publish` 的签名是 (treeId, options)：本地树已经在 applySelection 里改好，
    * 发布方（useCloudSync.publishTree）直接读 store 推送。
    * options.resolvingSubmissionIds 让服务端豁免这些包 —— 发布闸门把
-   * pending 与 accepted 都算作未结案（§11.4 ①），不传就会被自己挡住。
+   * pending 与尚未发布的 accepted 都算作未结案（§4.5），不传就会被自己挡住。
    *
    * @param {(treeId: string, options?: { resolvingSubmissionIds?: string[] }) => Promise<{ updatedAt: string } | null>} publish
    * @returns {Promise<{ ok: boolean, count?: number, reason?: string }>}
@@ -397,13 +397,20 @@ export function useChangeReview(treeIdRef) {
     if (hasUnresolvedOpen.value) {
       return { ok: false, reason: PUBLISH_QUEUE_REASON }
     }
+    if (!isAligned()) {
+      return { ok: false, reason: '本机尚未对齐云端，请先同步后再发布' }
+    }
+    const materialized = await materializeLocal()
+    if (materialized?.skipped?.length) {
+      return { ok: false, reason: '有已接受的变更尚未写入本机，请先同步或处理冲突后再发布' }
+    }
 
     const entries = unpublished.value
     const count = entries.reduce((sum, s) => sum + (s.total ?? s.items?.length ?? 0), 0)
     publishing.value = true
     lastError.value = null
     try {
-      // 闸门把 pending 与 accepted 都算未结案：这两类都要豁免，
+      // 闸门把 pending 与待发布 accepted 都算未结案：这两类都要豁免，
       // 否则「接受后发布」会被自己的 accepted 包挡住。
       const resolvingSubmissionIds = [
         ...entries.map(e => e.id),

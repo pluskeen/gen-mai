@@ -70,6 +70,7 @@ const {
   getShareToken,
   revokeShareToken,
   updateTreeMeta,
+  pullTree,
 } = await import("../../src/services/syncService.js");
 const { installLocalStorageMock } = await import("../helpers/localStorageMock.js");
 
@@ -341,6 +342,56 @@ describe("syncService", () => {
 
       const patch = mock.calls.find((c) => c.table === "trees" && c.name === "update").args[0];
       expect(patch).toEqual({ name: "改名", date_calendar: "lunar", marriage_policy: "monogamy" });
+    });
+  });
+
+  describe("pullTree（成员 / 关系查询失败不得当成空树）", () => {
+    const treeRow = {
+      id: "t1",
+      user_id: "u1",
+      name: "族谱",
+      title_aliases: {},
+      date_calendar: "solar",
+      marriage_policy: "plural",
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-02T00:00:00.000Z",
+      content_hash: "abc",
+    };
+
+    function seedOkPull() {
+      mock.setResponse("trees", "select_single", { data: treeRow, error: null });
+      mock.setResponse("members", "select", {
+        data: [{ id: 1, name: "甲", gender: "male", phones: [], attrs: {} }],
+        error: null,
+      });
+      mock.setResponse("relationships", "select", { data: [], error: null });
+    }
+
+    it("三路都成功时返回成员与关系", async () => {
+      seedOkPull();
+      const data = await pullTree("t1");
+      expect(data.members).toHaveLength(1);
+      expect(data.members[0].name).toBe("甲");
+      expect(data.relationships).toEqual([]);
+      expect(data.contentHash).toBe("abc");
+    });
+
+    it("members 查询失败时抛错，不返回空成员列表", async () => {
+      seedOkPull();
+      mock.setResponse("members", "select", {
+        data: null,
+        error: { message: "members unavailable" },
+      });
+      await expect(pullTree("t1")).rejects.toMatchObject({ message: "members unavailable" });
+    });
+
+    it("relationships 查询失败时抛错，不返回空关系列表", async () => {
+      seedOkPull();
+      mock.setResponse("relationships", "select", {
+        data: null,
+        error: { message: "rels unavailable" },
+      });
+      await expect(pullTree("t1")).rejects.toMatchObject({ message: "rels unavailable" });
     });
   });
 });

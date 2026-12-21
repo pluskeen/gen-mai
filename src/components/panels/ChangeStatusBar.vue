@@ -50,14 +50,16 @@
 
 <script setup>
 import { ElMessage } from 'element-plus'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useChangeSubmit } from '../../composables/useChangeSubmit'
 import { useChangePreview } from '../../composables/useChangePreview'
 import { useChangeReview } from '../../composables/useChangeReview'
 import { reviewProgress, reviewProgressLabel } from '../../services/changeReviewOrder'
+import { useAuthStore } from '../../stores/authStore'
 import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
+import { startStatusPoll } from '../../utils/statusPoll'
 import ChangeMergeDialog from '../dialogs/ChangeMergeDialog.vue'
 import ChangeReviewDialog from '../dialogs/ChangeReviewDialog.vue'
 import ChangeSubmitDialog from '../dialogs/ChangeSubmitDialog.vue'
@@ -72,6 +74,7 @@ const emit = defineEmits(['reviewed', 'previewed'])
 
 const treeStore = useTreeStore()
 const treeListStore = useTreeListStore()
+const authStore = useAuthStore()
 
 const activeTreeId = computed(() => treeListStore.activeTreeId)
 const treeName = computed(() => treeListStore.activeTree?.name ?? '当前族谱')
@@ -93,6 +96,7 @@ const {
   awaitingCount,
   lastError: submitError,
   refresh: refreshSubmit,
+  acknowledgeRejected,
 } = submitState
 
 const {
@@ -208,7 +212,8 @@ function syncCollabGate() {
   }
   reviewStore.setCollabGate(id, {
     editorStale: role.value === 'editor' && isStale.value,
-    reviewPublishBlocked: role.value === 'owner' && hasUnresolvedOpen.value,
+    // pending 与待发布 accepted 都要拦常规同步；此标记无 TTL，补上 isGateBlocked 过期后的窗口
+    reviewPublishBlocked: role.value === 'owner' && (hasUnresolvedOpen.value || reviewHasUnpublished.value),
   })
   // owner 的实际结论：有待审包或未发布接受，就禁止常规 push
   if (role.value === 'owner') {
@@ -303,12 +308,15 @@ function handleBarClick() {
   reviewStore.open(activeTreeId.value)
 }
 
-async function refreshAll() {
+async function refreshAll({ silent = false } = {}) {
   if (!activeTreeId.value) return
-  statusLoading.value = true
-  if (!hasLoadedOnce.value) {
-    displayLabel.value = ''
-    displayTone.value = 'synced'
+  // 后台轮询不打断当前展示；首载 / 切树 / 手动刷新仍走 loading
+  if (!silent || !hasLoadedOnce.value) {
+    statusLoading.value = true
+    if (!hasLoadedOnce.value) {
+      displayLabel.value = ''
+      displayTone.value = 'synced'
+    }
   }
   try {
     await refreshSubmit()
@@ -330,6 +338,40 @@ async function refreshAll() {
     hasLoadedOnce.value = true
   }
 }
+
+let stopStatusPoll = null
+
+function pollStatus() {
+  if (!authStore.isLoggedIn || !activeTreeId.value) return
+  if (statusLoading.value) return
+  refreshAll({ silent: true })
+}
+
+onMounted(() => {
+  stopStatusPoll = startStatusPoll({ onTick: pollStatus })
+})
+
+onUnmounted(() => {
+  stopStatusPoll?.()
+  stopStatusPoll = null
+})
+
+watch(
+  () => reviewStore.visible,
+  (visible) => {
+    if (!visible || role.value !== 'editor') return
+    acknowledgeRejected(allSubmissions.value)
+  },
+)
+
+watch(
+  () => reviewStore.cloudAlignSeq,
+  (seq, prev) => {
+    if (prev === undefined || seq === prev) return
+    submitState.syncToCurrentTree()
+    refreshAll()
+  },
+)
 
 watch(
   // loadedTreeId 必须一起观察：treeStore 不持久化，页面加载后 members 先是 []，
@@ -376,11 +418,16 @@ watch([liveLabel, liveTone, contentVisible], () => {
 
 async function handleSubmit() {
   try {
-    await submitState.submit()
+    const result = await submitState.submit()
     submitDialogVisible.value = false
-    ElMessage.success('已提交，等待合并')
+    const batches = result?.batchCount ?? 1
+    ElMessage.success(batches > 1 ? `已分成 ${batches} 批提交，等待合并` : '已提交，等待合并')
   } catch (e) {
-    ElMessage.error(e?.message ?? '提交失败')
+    if (e?.submittedCount > 0) {
+      ElMessage.error(`已提交 ${e.submittedCount} 条，其余 ${e.remainingCount ?? 0} 条未交上：${e?.message ?? '提交失败'}`)
+    } else {
+      ElMessage.error(e?.message ?? '提交失败')
+    }
   }
 }
 

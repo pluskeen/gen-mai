@@ -217,7 +217,9 @@ import {
   itemTone,
   summarizeCounts,
 } from '../../services/changeSummary'
+import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
+import { validateFamilyData } from '../../utils/dataValidator.js'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -229,6 +231,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'reviewed', 'previewed'])
 
 const treeStore = useTreeStore()
+const treeListStore = useTreeListStore()
 const review = useChangeReview(() => props.treeId)
 const preview = useChangePreview(review, () => props.treeId)
 
@@ -465,7 +468,11 @@ onUnmounted(() => {
 })
 
 function makeValidator() {
-  return () => ({ errors: [] })
+  return (graph) => validateFamilyData(
+    graph?.members ?? [],
+    graph?.relationships ?? [],
+    { marriagePolicy: treeListStore.trees.find(t => t.id === props.treeId)?.marriagePolicy },
+  )
 }
 
 async function runAccept(sub) {

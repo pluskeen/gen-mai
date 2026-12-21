@@ -14,6 +14,17 @@ import { supabase } from './supabaseClient'
 /** 单包条目上限，与服务端 MAX_ITEMS_PER_SUBMISSION 一致 */
 export const MAX_ITEMS_PER_SUBMISSION = 500
 
+/** 按上限把 diff 切成多包；保持原顺序，避免拆散依赖方向 */
+export function chunkSubmissionItems(items, size = MAX_ITEMS_PER_SUBMISSION) {
+  const list = Array.isArray(items) ? items : []
+  const chunkSize = Number.isFinite(size) && size > 0 ? Math.floor(size) : MAX_ITEMS_PER_SUBMISSION
+  const chunks = []
+  for (let i = 0; i < list.length; i += chunkSize) {
+    chunks.push(list.slice(i, i + chunkSize))
+  }
+  return chunks
+}
+
 /** 错误码 -> 面向用户的文案（只讲事实与后果，§8.6） */
 const MESSAGES = {
   INVALID_PARAMS:          '提交内容有误，请检查后重试',
@@ -87,6 +98,8 @@ export function submitChanges({ treeId, basedOnUpdatedAt, basedOnHash, items }) 
       `单次最多 ${MAX_ITEMS_PER_SUBMISSION} 条，请分批提交`,
     )
   }
+
+
 
   const payload = items.map(item => ({
     kind:             item.kind,

@@ -23,6 +23,7 @@ const svc = vi.hoisted(() => ({
   pullTree: vi.fn(),
   pushTree: vi.fn(),
   setLocalCloudTs: vi.fn(),
+  setLocalCloudHash: vi.fn(),
   updateTreeMeta: vi.fn(),
   SyncConflictError: class SyncConflictError extends Error {
     constructor() {

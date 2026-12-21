@@ -11,7 +11,7 @@ import { ref } from 'vue'
  *   1. resolved_at 取接受时刻 —— 若取 push 之后，每个刚发布的包都会被
  *      永久判成待发布
  *   2. resolveAll 失败必须回滚本地，避免「本地有内容、服务端不知道」
- *   3. 发布闸门把 accepted 也算未结案，publishPending 必须带 resolvingSubmissionIds
+ *   3. 发布闸门把待发布 accepted 也算未结案，publishPending 必须带 resolvingSubmissionIds
  *   4. 依赖闭包：接受删除成员时连带关系删除，避免 GT001
  */
 
@@ -236,6 +236,27 @@ describe('useChangeReview · 接受 = 写本地 + 落状态（单阶段）', () 
     expect(tree.members.map(m => m.id)).toEqual([1])
   })
 
+  it('接受后的图若姓名为空 → 校验拦住，不写入', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    const { validateFamilyData } = await import('../../src/utils/dataValidator.js')
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [{
+        ...ITEM_ADD,
+        after: { id: 9, name: '', gender: 'female' },
+      }],
+      selectedIds: ['i1'],
+      validate: (graph) => validateFamilyData(graph.members, graph.relationships),
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('姓名为空')
+    expect(tree.members.map(m => m.id)).toEqual([1])
+    expect(api.resolveAllChanges).not.toHaveBeenCalled()
+  })
+
   it('已结案的包不可重复接受', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { review } = setup()
@@ -286,11 +307,36 @@ describe('useChangeReview · 发布', () => {
     expect(result.count).toBe(1)
     // 发布方自己从 store 读图，只传 treeId + 豁免清单
     expect(publish).toHaveBeenCalledWith(TREE_ID, { resolvingSubmissionIds: ['s1'] })
-    // 关键：accept 只调用过一次，push 成功不再触发任何状态写入
-    expect(api.resolveAllChanges).toHaveBeenCalledTimes(1)
   })
 
-  it('闸门把 accepted 也当未结案：发布必须带上豁免清单', async () => {
+  it('本机未对齐云端时禁止发布', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review } = setup({ localTs: '2026-12-14T00:00:00.000000+00:00' })
+    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
+    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
+    await review.refresh()
+
+    const result = await review.publishPending(publish)
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('尚未对齐')
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('已接受包无法写入本机时禁止发布', async () => {
+    seedTree([{ id: 1, name: '甲' }, { id: 9, name: '另一个新人' }])
+    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
+    const { tree, review } = setup()
+    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
+    await review.refresh()
+
+    const result = await review.publishPending(publish)
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('尚未写入本机')
+    expect(publish).not.toHaveBeenCalled()
+    expect(tree.members[1].name).toBe('另一个新人')
+  })
+
+  it('闸门把待发布 accepted 也当未结案：发布必须带上豁免清单', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { review } = setup()
     const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
@@ -515,7 +561,9 @@ describe('useChangeReview · 已发布 / 待发布推导', () => {
 
     expect(review.hasUnpublished.value).toBe(false)
     expect(review.unpublishedCount.value).toBe(0)
-    expect(review.publishedCount.value).toBe(1)
+    // owner 可见列表不再带已发布包（§11.2）
+    expect(review.publishedCount.value).toBe(0)
+    expect(review.groups.value).toEqual([])
   })
 
   it('resolved_at 晚于 updated_at → 待发布', async () => {

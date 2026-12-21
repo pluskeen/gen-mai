@@ -243,6 +243,12 @@ export async function pullTree(treeId) {
   ])
 
   if (treeRes.error) throw treeRes.error
+  // 成员 / 关系查询失败时 data 为 null。若收成 [] 再写本地，会把本机整树盖成空图。
+  if (membersRes.error) throw membersRes.error
+  if (relsRes.error) throw relsRes.error
+  if (!Array.isArray(membersRes.data) || !Array.isArray(relsRes.data)) {
+    throw new Error('拉取族谱数据不完整')
+  }
 
   return {
     name:          treeRes.data.name,
@@ -251,8 +257,8 @@ export async function pullTree(treeId) {
     marriagePolicy: normalizeMarriagePolicy(treeRes.data.marriage_policy),
     updatedAt:     treeRes.data.updated_at,
     contentHash:   treeRes.data.content_hash ?? null,
-    members:       (membersRes.data ?? []).map(rowToMember),
-    relationships: (relsRes.data  ?? []).map(rowToRel),
+    members:       membersRes.data.map(rowToMember),
+    relationships: relsRes.data.map(rowToRel),
   }
 }
 
