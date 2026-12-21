@@ -45,7 +45,7 @@ editor 工作副本（本地）── 另有「已提交基线」用于算下次
 
 ## 2. 协作启用前提：正式树无 error
 
-邀请协作前必须先通过数据校验。`ShareCollabDialog` 在弹窗打开时与点「生成邀请链接」时各跑一次 `useTreeValidation().validateTree(treeId)`（规则与编辑页同源），`errors` 非空则不生成链接并列出问题条目；`warnings` 不拦。
+邀请协作前必须先通过数据校验。`ShareCollabDialog` 在弹窗打开时与点「生成邀请链接」时各跑一次 `useTreeValidation().validateTree(treeId)`（规则与编辑页同源），`errors` 非空则禁用按钮、只显示「有 N 个错误」；明细点「查看详情」在数据健康中心看，健康中心关闭后重算一次数量。`warnings` 不拦。
 
 取数按被邀请的那棵树，不跟随当前激活树：已装载在内存则用内存（含未落盘编辑），否则读 `zu_pu_tree_{treeId}`。
 
@@ -70,6 +70,10 @@ CREATE TABLE public.tree_change_submissions (
   CONSTRAINT tree_change_submissions_resolved_at_ck CHECK (
     (status = 'pending' AND resolved_at IS NULL)
     OR (status IN ('accepted','rejected') AND resolved_at IS NOT NULL)
+  ),
+  CONSTRAINT tree_change_submissions_resolve_note_ck CHECK (
+    resolve_note IS NULL
+    OR (status = 'rejected' AND char_length(resolve_note) BETWEEN 1 AND 100)
   )
 );
 
@@ -116,8 +120,8 @@ Edge `tree-changes`，全部 `POST` + `{ action }`。
 
 | action | 权限 | 行为 |
 |---|---|---|
-| `submit` | 该树 editor | 请求体 ≤ 1 MB、≤ 500 条；基线校验（§4.1）；条目形状；同包依赖（§4.2）。写 submission + items，正式树不动 |
-| `list` | owner / editor | owner 得 `groups`（按作者分组，组内正序），editor 得 `submissions`（仅自己的）；`limit` 默认 50、上限 200。`nextCursor` 为上一页最后一条的 `created_at`。前端 `listAllChanges` 以 `limit: 200` 跟 cursor 拉完全部页（最多 50 页）。owner 每一页（含带 cursor 的后续页）都只返回 `pending` 或 `resolved_at > updated_at` 的包；前端再按同一口径滤一遍 |
+| `submit` | 该树 editor | 请求体 ≤ 1 MB（按 `rawText.length` 字符数判定，不是字节数）、≤ 500 条；基线校验（§4.1）；条目形状；同包依赖（§4.2）。写 submission + items，正式树不动 |
+| `list` | owner / editor | owner 得 `groups`（按作者分组，组内正序），editor 得 `submissions`（仅自己的）；`limit` 默认 50、上限 200。`nextCursor` 只在整页拉满时给出（= 该页最后一条的 `created_at`）。前端 `listAllChanges` 以 `limit: 200` 跟 cursor 拉完全部页（最多 50 页）。owner 每一页（含带 cursor 的后续页）都只返回 `pending` 或 `resolved_at > updated_at` 的包；前端再按同一口径滤一遍 |
 | `get` | owner / 作者 | 包头 + 全部 items |
 | `resolveAll` | owner | 整包接受 / 拒绝，当场写 `accepted` / `rejected` + `resolved_at`。拒绝时可带 `note`（trim 后 ≤ 100 字），写入 `resolve_note`；接受忽略 `note` |
 
@@ -197,7 +201,7 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
 
 - 每棵树一份已提交基线：`zu_pu_submitted_base_{treeId}`（整树 JSON + `cloudUpdatedAt` + `cloudHash`）。
 - 相关本机键：`zu_pu_cloud_ts_{treeId}`、`zu_pu_cloud_hash_{treeId}`、`zu_pu_cloud_dirty_{treeId}`、`zu_pu_rejected_seen_{treeId}`。删树时与树内容、历史一并清掉。
-- 无基线时由 `useChangeSubmit.ensureBase()` 用「当前本地树 + 当前云端时间戳」建立，语义等价于「刚拉取完」。
+- 无基线时由 `useChangeSubmit.ensureBase()` 用「当前本地树 + 本机记录的云端时间戳」建立，语义等价于「刚拉取完」。
 - **硬前提**：`treeStore.loadedTreeId === 当前树`。`treeStore` 不持久化，页面加载后 `members` 先是 `[]`；装载前建基线会固化成空图，随后整棵树被判成新增。
 - 提交成功 → 基线推进为「提交后的整树」；拉取正式版 / 合并完成 → 基线替换为云端快照（`adoptCloudAsBase`）。
 - 合并后本机若保留了未交改动，它们相对**新基线**继续显示为待提交；云端合入内容不得再进 diff。
@@ -215,7 +219,7 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
 
 ### 6.3 约束
 
-- 单包 ≤ 500 条、请求体 ≤ 1 MB。`submitChanges` 仍拒绝单包超过 500 条；`useChangeSubmit.submit()` 先按 diff 原顺序切包再逐包提交。已成功的批次推进基线，失败则停下，剩余条目仍为待提交。多于一批时 toast「已分成 N 批提交，等待合并」。
+- 单包 ≤ 500 条、请求体 ≤ 1 MB（服务端按字符数判）。`submitChanges` 仍拒绝单包超过 500 条；`useChangeSubmit.submit()` 先按 diff 原顺序切包再逐包提交。已成功的批次推进基线，失败则停下，剩余条目仍为待提交。多于一批时 toast「已分成 N 批提交，等待合并」。
 - 新增成员 id 沿用 `nextId()`，写进 `member_add.after`；owner 接受后沿用该 id。
 
 ### 6.4 校验
@@ -259,10 +263,11 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
    └─ 失败 → 回滚步骤 3 的快照；成功 → 状态已接受（resolved_at = 现在）
 
 发布（publishPending）→「立即发布」
-8. 本机须已对齐云端；再物化一次待发布包。未对齐、或仍有包无法写入本机，则禁止发布
-9. 发布闸门：仍有 `pending` 或**待发布** `accepted` 则不 push（§1.1 A / §4.5）
-10. push_tree(expectedTs, p_resolving = 待发布 accepted 包 + 全部 pending 包)
-11. push 成功 → trees.updated_at 推进
+8. 刷新列表；没有待发布 accepted 则直接返回
+9. 发布闸门：仍有 `pending` 则不 push（§1.1 A / §4.5），提示「请先处理完所有提交」
+10. 本机须已对齐云端；再物化一次待发布包。未对齐、或仍有包无法写入本机，则禁止发布
+11. push_tree(expectedTs, p_resolving = 待发布 accepted 包 + 全部 pending 包)
+12. push 成功 → trees.updated_at 推进
     └─ 无需任何后续调用：这些包的 resolved_at 早于新的 updated_at，
        于是自动成为「已发布」
 ```
@@ -273,12 +278,12 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
 |---|---|
 | 步骤 4 / 5 / 6 | 本地不变（或回滚到快照），包保持 `pending` |
 | 步骤 7 | 回滚本地写入，包保持 `pending` |
-| 步骤 8 未过闸 | 不推云端，本地已接受的内容保留（仍是「待发布」） |
-| 步骤 9（`GM409` / `22023` / 收缩拦截取消） | **不回滚**：内容与 `accepted` 状态都保留，重试发布即可 |
+| 步骤 8 / 9 / 10 未过闸 | 不推云端，本地已接受的内容保留（仍是「待发布」） |
+| 步骤 11（`GM409` / `22023` / 收缩拦截取消） | **不回滚**：内容与 `accepted` 状态都保留，重试发布即可 |
 
-**没有「确认接受」这个补记步骤了**：旧实现里 push 成功后才记账，记账失败就要二次确认，且 `resolved_at` 取 push 之后会让每个刚发布的包永久判成待发布（§11.4）。现在状态在接受到那一刻就是事实。
+状态在接受到那一刻就是事实：push 成功不写任何状态，也不存在「确认接受」这类补记步骤。若把 `resolved_at` 取在 push 之后，它会恒大于 `updated_at`，每个刚发布的包都会被判成待发布（§11.1）。
 
-**跨设备一致性**：状态在云端，`accepted && resolved_at > updated_at` 的包由其他设备自动物化到本地（§11.4 ③），不需要前端内存清单。
+**跨设备一致性**：状态在云端，`accepted && resolved_at > updated_at` 的包由其他设备自动物化到本地（§11.4），不需要前端内存清单。
 
 **预览不参与本流程**：§8.3.1 的预览只借用步骤 3–5 的同一套 `planClosure` / `detectConflicts` / `applyItems`，拍的是独立预览快照，不写状态、不影响闸门、不推进基线；预览与正式写入互斥，接受前先还原预览。
 
@@ -290,13 +295,13 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
 | `relation_add` / `relation_update` | 端点成员存在（本地已有，或同包 `member_add`） | 整包 `blocked` |
 | `member_add` | 无 | — |
 
-闭包内某条已被 `rejected` → 该条 `blocked`，整包不可写入。
+条目不带状态，闭包也不看状态：`planClosure` 只按在正式树中的存在性判定，因此这里的 `blocked` 只会来自「依赖成员既不在本机、也不在同包」这一种情况。
 
 ### 7.2 冲突判定
 
 应用前逐条比对 `before` 与当前本地正式副本，不一致 → `conflict`。当前值已等于 `after` 时视为「已生效」，记 `skipped` 而非冲突。整包中任一条冲突 → 整包拒写。
 
-`detectConflicts` 与 `applyItems` **必须同口径**（§11.5）：两边对「已应用」都给 `skipped`。否则会出现「放行到应用本身是安全的，却被前置检查整包拒绝」——这正是刷新后再接受同一包会卡死的原因。
+`detectConflicts` 与 `applyItems` **必须同口径**（§11.4 第一条）：两边对「已应用」都给 `skipped`。否则会出现「放行到应用本身是安全的，却被前置检查整包拒绝」——这正是刷新后再接受同一包会卡死的原因。
 
 `member_add` / `relation_add` 的目标 id 已存在时，比对 `after` 字段内容：一致 → 已应用；不一致 → id 撞车，真冲突。
 
@@ -307,7 +312,7 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
 ### 7.3 权限收紧
 
 - `trees` / `members` / `relationships` 的写策略统一为 `is_tree_owner(id)`；
-- `trees_force_owner` 对非 owner 强制 `NEW.title_aliases := OLD.title_aliases`；
+- `trees_force_owner` 对非 owner 强制还原 `name` / `title_aliases` / `marriage_policy` / `date_calendar`（不是只拦 `title_aliases`）；
 - `push_tree` 无 editor 分支。
 
 ---
@@ -335,7 +340,7 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
 | 有未交改动 | `N 处待提交` | 打开提交确认框 |
 | 云端已更新（无本地未交改动） | `云端已更新，需先合并` | **静默合并**：拉云端覆盖本机并替换基线，不弹向导 |
 | 云端已更新（另有未交改动） | `云端已更新，需先合并` · `N 处待提交` | 打开三方合并向导；画布只读 |
-| 有被拒条目 | `有变更被拒绝` | 打开「我的提交」；打开后把当前拒绝包 id 写入 `zu_pu_rejected_seen_{treeId}`，状态条不再挂这句，直到又有新的拒绝 |
+| 有被拒条目 | `有变更被拒绝` | 打开「我的提交」；本意是打开后把拒绝包 id 写入 `zu_pu_rejected_seen_{treeId}` 不再提示，实际只对状态条手里已有的包生效（§10.3） |
 | 已提交、等审合 | `N 条待合并` | 打开「我的提交」 |
 
 - 未对齐时画布只读（不可增删改成员 / 关系 / 别名），提交置灰并带原因，主操作是「先合并」。
@@ -346,7 +351,7 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
 
 **owner**
 
-`N 条待合并` / `N 条已合并，M 条待合并`（部分写入本地）/ `N 条已合并，待发布`（全部写入）/ `与云端一致`。
+`N 条待合并` / `N 条已合并，M 条待合并`（部分写入本地）/ `N 条已合并，待发布`（全部写入）。无待合且无待发布时整条不渲染（内部兜底的 `与云端一致` 实际看不到，见 T32）。
 
 - 计数全部由提交状态推导（`reviewProgress`，`src/services/changeReviewOrder.js`）：`accepted` 包的条目数累加为「已合并」，`pending` 包的条目数为「待合并」。
 - `accepted` 且 `resolved_at > trees.updated_at` 的才算「待发布」；`resolved_at < updated_at` 的包已发布，不再出现在计数里。
@@ -373,8 +378,8 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
 
 alice@example.com  ·  2 次提交
   ┌ 2026-12-14 09:12 · 13 条 · 待审 ─────┐   ← 可操作
-  │ 新增 3 · 修改 5 · 删除 1 · 关系 4     │
-  │ [接受]  [拒绝]                        │
+  │ 新增 3 人 · 修改 5 人 · 删除 1 人 · 关系 4 条 │
+  │ 共 13 条  [预览]  [接受]  [拒绝]      │
   └───────────────────────────────────────┘
   ┌ 2026-12-15 16:40 · 4 条 · 待审 ───────┐   ← 锁定
   │ 需先合并该协作者更早的提交             │
@@ -382,20 +387,20 @@ alice@example.com  ·  2 次提交
 ```
 
 - 无 drawer footer；说明与「立即发布」都在顶部。
-- 组头：协作者完整邮箱 + 提交次数；已离开的作者标 `已离开`。
+- 组头：作者显示名（`tree-changes` 取账号邮箱，无邮箱回退昵称，再回退「协作者」）+ 提交次数；已离开的作者标 `已离开`。
 - 包行先展示绝对提交时间，再跟条数、状态胶囊。
 - 同作者仅最早一笔仍开放的包可操作；更晚的整卡降透明度并说明锁定原因。
-- 本包已写入本地、尚未发布：顶部发布条 + 包上显示 `已写入本地，待发布`；同作者下一包继续锁定。
+- 本包已写入本地、尚未发布：顶部发布条 + 包上显示 `已写入本地，待发布`；该包不再算「开放」，同作者更晚的 pending 包随即解锁可操作（「立即发布」仍要等全部开放包处理完）。
 - 「立即发布」在仍有未处理开放包时置灰，旁注 `请先处理完所有提交`。
 
 **条目**
 
 - `[色条] 一句摘要`。仅 `member_add` / `member_update` 可点开字段明细。
 - 字段明细只列有变化的字段；新增跳过空字段。公历 / 农历日期相邻排列；标签固定宽度不换行。
-- 冲突条目：橙色 + `正式版已改动`。
+- 冲突在整包层面判定：`planClosure` / `detectConflicts` 任一命中就整包不写并提示，条目行不单独标「正式版已改动」。`detectConflicts` 确实会返回逐条 reason（如 `正式版已改动`），但抽屉只渲染整包级提示「本包在正式版中已有改动冲突，请先同步或整包拒绝」，逐条 reason 当前不进 UI；样式表里 `.crd-conflict` / `.is-conflict` 也未挂到条目上。
 - 含删除成员的可操作包提示 `接受整包时将一并删除 N 条关系`。
-- 无勾选框。操作条：`整包 N 条` + `接受` / `拒绝`。
-- 已拒绝且 `resolveNote` 非空：条目下方一行展示拒绝原因。owner 刚拒绝、包仍可见时同样展示。
+- 无勾选框。操作条：`共 N 条` + `预览` / `接受` / `拒绝`（锁定的包只显示锁定说明）。
+- 已拒绝且 `resolveNote` 非空：包头的条数行下方展示「拒绝原因：…」（不在条目下方）。owner 刚拒绝、包仍可见时同样展示。
 
 **危险确认**
 
@@ -430,7 +435,7 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 3. 当前没有「已接受待发布」——预览与正式写入的快照严格互斥；
 4. `planClosure` 无 blocked、`detectConflicts` 无冲突；不过就不进预览，提示与接受失败同口径。
 
-**进入预览**：拍独立预览快照 → `planClosure`（整包开放条目）→ `detectConflicts` → `applyItems`（含 `implied`）→ 写入本地树仅作展示；给受影响成员 / 关系打预览标记。`pauseHistory`，结束 `resumeHistory`；不调 `appendPendingResolution`，不置「待提交」脏语义，不触发同步。画布只读。
+**进入预览**：拍独立预览快照 → `planClosure`（整包开放条目）→ `detectConflicts` → `buildPreviewGraph`（与 `applyItems` 同源，唯一差别是删除只留幽灵占位、不真移除，含 `implied`）→ 写入本地树仅作展示；给受影响成员 / 关系打预览标记。`pauseHistory`，结束 `resumeHistory`；不写提交状态、不置「待提交」脏语义、不触发同步。画布只读。
 
 **退出预览**：还原预览快照、清标记。触发点：点 `取消预览`、切换激活树、点 `接受` / `拒绝`（先还原再走原流程）、开始 `立即发布`、离开编辑页。同时最多一个预览包。
 
@@ -440,12 +445,14 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 | 变更 | 画布表现 |
 |---|---|
-| `member_add` | 新节点虚线框 + 半透明 |
+| `member_add` | 新节点虚线框 + 半透明，角标 `预览` |
 | `member_update` | 节点虚线框 / 角标，内容显示 `after` |
-| `member_delete` | 幽灵节点（占位保留 + 删除态），不直接消失 |
-| `relation_add` / `relation_update` | 边虚线 `stroke-dasharray`，按 `after` 路由 |
-| `relation_delete` / `implied` 连带删边 | 幽灵虚线边（删除态），不直接抹掉 |
+| `member_delete` | 幽灵节点（占位保留 + 删除态：斜纹 + 名字删除线 + 角标 `将删除`），不直接消失 |
+| `relation_add` / `relation_update` | 边虚线 `stroke-dasharray`，按 `after` 路由，端点圆点同步换预览色 |
+| `relation_delete` / `implied` 连带删边 | 幽灵虚线边（删除态 + 更低不透明度），不直接抹掉 |
 | `alias_update` | 画布无对应对象时不画，条目高亮即可 |
+
+预览色取 `--gm-preview*`（新增 / 改 / 删三档），不抢正式态的「新增绿 / 删除红」语义。
 
 **与接受的关系**：预览成功 ≠ 已接受；接受仍走 §7 的单阶段接受与下方二次确认。若正预览同一包时点接受，先还原预览再执行 `applySelection`，禁止把预览图当作正式 `before`。
 
@@ -465,14 +472,14 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 | 语义 | 色 | 用在哪 |
 |---|---|---|
-| 新增 | 绿 | 条目左侧色条、`+` 前缀 |
-| 修改 | 墨青 | 条目色条、`→` 前后值 |
-| 删除 | 红 | 条目色条、`−` 前缀、危险按钮 |
-| 冲突 / 需处理 | 橙 | 条目色条、「需处理」徽标、顶部警示 |
-| 待审 | 主色实心 | 徽标数字 |
+| 新增 | 绿 | 条目左侧色条 |
+| 修改 | 墨青 | 条目色条、明细里 `→` 前后值 |
+| 删除 | 红 | 条目色条、危险按钮 |
+| 冲突 / 需处理 | 橙 | 合并向导的「需处理」徽标、顶部警示、拒绝原因、闭包提示 |
+| 待审 | 墨青 | 状态胶囊 |
 | 已接受 / 已拒绝 | 绿 / 灰 | 状态胶囊 |
 
-红色只用于删除与不可恢复操作。
+红色只用于删除与不可恢复操作。行内没有 `+` / `−` 前缀，数量摘要用文字（`新增 3 人 · 修改 5 人`）。
 
 ### 8.6 文案
 
@@ -495,10 +502,24 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 | 接受 / 预览冲突 | 本包在正式版中已有改动冲突，请先同步或整包拒绝 |
 | 同作者顺序锁定 | 需先合并该协作者更早的提交 |
 | 状态条查询失败 | 状态查询失败，点击重试 |
+| 顶栏同步 / 切树 / 拉取时有未交改动 | 有未交改动，请点顶部状态条先合并 |
+| 物化被跳过 | 有已接受的变更无法写入本地，请打开合并面板查看 |
+| 物化被阻塞（未对齐） | 另有已接受的变更未写入本机，同步后可补齐 |
+| 进入预览 | 预览中，变更处使用虚线显示 |
+| 取消预览 | 已取消预览 |
+| 整包拒绝成功 | 已拒绝整包 |
+| 发布被取消（收缩确认） | 发布未完成，改动仍在本地，可重试 |
 | editor 抽屉顶 | 提交后由拥有者合并，通过后才会进入正式版 |
 | owner 抽屉顶 | 接受会先写入本地；全部提交处理完后才能发布 |
 | 预览中 | 预览中 · 未写入正式流程 |
 | 无法预览（已有待发布） | 需先发布已接受的变更，再预览其它提交 |
+| 无法预览（正在预览别的包） | 正在预览其它提交，先取消预览 |
+| 拉不到云端版本号 | 读取不到云端版本，请先同步 |
+| 接受时本机落后 | 本地版本落后，请先拉取云端最新版本 |
+| 接受后校验不过 | 数据校验未通过：…（整包不写、不落 accepted） |
+| 包已被处理 / 找不到 | 该提交已处理，请刷新查看 · 找不到该提交，请刷新后重试 |
+| 发布时没有待发布包 | 没有待发布的变更 |
+| 发布前队列查不到 | 无法确认待审队列，请稍后重试 |
 | 树含 error 无法邀请 | 面板显示「有 N 个错误」，「生成邀请链接」禁用；点「查看详情」列出问题 |
 
 ---
@@ -529,6 +550,12 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 链接有效性只看 `expires_at` / `revoked_at`。树在之后出现 error、或正式版被改坏，都不会使已发出的链接失效。
 
+### 10.3 协作者侧的「有变更被拒绝」清不掉
+
+`ChangeStatusBar.refreshAll()` 只在 owner 时刷新审合列表（`useChangeReview`），协作者侧 `groups` 恒为空。打开「我的提交」时 `acknowledgeRejected(allSubmissions.value)` 拿到的是空数组：`rejectedCount` 当场归零（提示消失），但写进 `zu_pu_rejected_seen_{treeId}` 的是 `[]`，不含任何包 id；下一次 20 秒轮询按 `listAllChanges` 重算未读数，这句又回来。
+
+「我的提交」抽屉用的是另一个 `useChangeReview` 实例，它的列表不会回填给状态条。要修就得让状态条在编辑者侧也拿到自己的 `submissions`（例如让 `useChangeSubmit.refresh` 把列表暴露出来，供打开抽屉时标记已读）。
+
 ---
 
 ## 11. 接受 / 发布 / 可见性
@@ -557,7 +584,7 @@ query = query.or(`status.eq.pending,resolved_at.gt."${tree.updated_at}"`)
 
 用 `resolved_at` 而不是 `created_at`：待发布的 `accepted` 包，其 `created_at` 可能早于当前 `updated_at`。
 
-前端 `listAllChanges` 对 owner 组再滤一次：`pending` 保留，其余仅当 `resolvedAt` 晚于本页 `updatedAt`（微秒比较）才留下。状态条与审合抽屉都走这条拉全部分页的路径。
+前端 `listAllChanges` 对 owner 组再滤一次：`pending` 保留，其余仅当 `resolvedAt` 晚于 `updatedAt`（微秒比较）才留下。`updatedAt` 取第一页的值，后续页共用同一口径。状态条与审合抽屉都走这条拉全部分页的路径。
 
 ### 11.3 发布闸门与豁免
 
@@ -593,6 +620,7 @@ query = query.or(`status.eq.pending,resolved_at.gt."${tree.updated_at}"`)
 | 状态条 20 秒轮询；隐藏时暂停 | `tests/utils/statusPoll.test.js` |
 | owner 对齐按微秒比较 | `tests/utils/cloudTimestamp.test.js`、`tests/composables/useCloudSync.ownerAlign.test.js` |
 | 关页脏标记与登录补传 | `tests/services/cloudDirty.test.js`、`tests/composables/useCloudSync.pagehideDirty.test.js` |
+| 本地立即落盘、云同步 800ms 防抖、卸载收口 | `tests/composables/useCloudSync.saveSchedule.test.js` |
 | editor 拉取须换基线；有未交改动不得覆盖 | `tests/composables/useCloudSync.editorPull.test.js` |
 | 收缩确认按待推送 payload 计数 | `tests/composables/useCloudSync.shrinkPayload.test.js` |
 | `pullTree` 成员 / 关系查询失败必须抛错 | `tests/services/syncService.test.js` |
@@ -618,98 +646,15 @@ query = query.or(`status.eq.pending,resolved_at.gt."${tree.updated_at}"`)
 
 ---
 
-## 13. 关键文件
+## 13. 验收
 
-```
-# SQL / Edge
-supabase/migrations/20261204000001_init_schema.sql   # 两张包表 + RLS + push_tree 发布闸门
-supabase/migrations/20261218000001_drop_submission_withdrawn.sql  # 存量库去掉 withdrawn
-supabase/migrations/20261220000001_add_submission_resolve_note.sql  # 存量库补 resolve_note
-supabase/migrations/20261221000001_publish_gate_skip_published_accepted.sql  # 闸门不再拦已发布 accepted
-supabase/functions/tree-changes/index.ts             # submit / list / get / resolveAll
-supabase/functions/tree-changes/checkDependencies.ts # 提交时同包依赖一致性
-supabase/functions/invite-tree/index.ts              # 邀请创建 / 接受 / 撤销 / 离开
-
-# 前端 · 服务层
-src/services/changeBase.js            # 基线读写
-src/services/changeDiff.js            # 工作副本 vs 基线 → items
-src/services/changeApply.js           # planClosure / detectConflicts / applyItems
-src/services/changeMerge.js           # editor 三方比较 → 合并计划
-src/services/changeSummary.js         # 由 before/after 重建摘要与色彩语义
-src/services/changeSubmit.js          # 调 tree-changes 的唯一入口
-src/services/changeList.js            # 跟 nextCursor 拉完全部分页，并过滤 owner 可见包
-src/services/rejectedSeen.js          # editor 已读的拒绝包
-src/services/cloudDirty.js            # owner 本机尚未推上云的脏标记
-src/services/changeReviewOrder.js     # 同作者时间正序 / 可否合并 / isPublished / 进度文案
-src/services/changeMaterialize.js     # 跨设备物化：已接受未发布的包重放到本机图
-src/services/syncService.js           # push_tree / pullTree / 闸门错误映射
-src/services/collabService.js         # 调 invite-tree 的唯一入口
-src/services/storageSchema.js         # 本机键前缀（含指纹 / 脏标记 / 已读拒绝）
-src/utils/cloudTimestamp.js           # 云端 updated_at 微秒比较
-src/utils/statusPoll.js               # 状态条 20 秒轮询，隐藏时暂停
-src/stores/treeListStore.js           # 删树时清本地键
-
-# 前端 · 状态与编排
-src/composables/useChangeSubmit.js    # editor：基线 / 脏标记 / 提交 / pullCleanCloud
-src/composables/useChangeReview.js    # owner：接受（写本地 + 落状态）/ 发布 / 物化
-src/composables/useChangePreview.js   # owner：提交包预览（快照 / 应用 / 还原）
-src/services/previewGuard.js          # 预览期写路径隔离（不落盘 / 不推云 / 不吃还原的同步）
-src/composables/useCloudSync.js       # 推送编排 + 发布闸门短路
-src/composables/useDataValidation.js  # 编辑页防抖校验
-src/composables/useTreeValidation.js  # 按 treeId 校验任意树
-src/utils/validators/index.js         # validateFamilyData：唯一规则入口
-src/stores/changeReviewStore.js       # 审合入口 + 闸门状态 + 预览态
-
-# 前端 · UI
-src/components/panels/ChangeStatusBar.vue       # 编辑页顶部状态条
-src/components/dialogs/ChangeSubmitDialog.vue   # editor 提交前确认
-src/components/dialogs/ChangeMergeDialog.vue    # editor 合并向导
-src/components/dialogs/ChangeReviewDialog.vue   # 审合抽屉（含预览 / 取消预览）
-src/components/FamilyTree.vue                   # 预览标记 → 卡片 / 边
-src/components/FamilyTreeCard.vue               # 预览态卡片（虚线框 / 幽灵删除）
-src/components/FamilyTreeEdges.vue              # 预览态虚线边与端点
-src/components/dialogs/ShareCollabDialog.vue    # 邀请协作 / 协作信息
-
-# 测试
-tests/services/changeBase.test.js
-tests/services/changeDiff.test.js
-tests/services/changeApply.test.js
-tests/services/changeMerge.test.js
-tests/services/changeSummary.test.js
-tests/services/changeSubmit.test.js
-tests/services/changeList.test.js
-tests/services/rejectedSeen.test.js
-tests/services/cloudDirty.test.js
-tests/services/changeReviewOrder.test.js
-tests/services/changeMaterialize.test.js
-tests/services/checkDependencies.test.js
-tests/services/syncService.test.js
-tests/utils/cloudTimestamp.test.js
-tests/utils/statusPoll.test.js
-tests/stores/changeReviewStore.test.js
-tests/stores/treeListStore.deleteTree.test.js
-tests/composables/useChangeSubmit.test.js
-tests/composables/useChangeReview.test.js
-tests/composables/useChangePreview.test.js
-tests/composables/useTreeValidation.test.js
-tests/composables/useCloudSync.editorPull.test.js
-tests/composables/useCloudSync.ownerAlign.test.js
-tests/composables/useCloudSync.pagehideDirty.test.js
-tests/composables/useCloudSync.shrinkPayload.test.js
-tests/composables/useCloudSync.loginSync.test.js
-```
-
----
-
-## 14. 验收
-
-### 14.0 自动化（脚本）
+### 13.0 自动化（脚本）
 
 `scripts/e2e-collab.mjs` 用两个真实账号直调 Supabase 与 Edge Function，覆盖权限、基线、响应形状、同作者 `ORDER_LOCKED`、接受当场写状态、发布闸门（`pending` / **待发布** `accepted` 均 `GM425`）、发布后常规 push 放行、发布后第一页列表可见性、乐观锁、结构校验。owner 带 `cursor` 的后续页可见性不在该脚本默认 `list` 路径里，改 `tree-changes` `list` 后须另用 `limit` + `cursor` 核对。改协作写路径后先跑脚本，再做人机交互验收。
 
-协作相关 Vitest（§13 所列）覆盖 diff / 闭包 / 冲突 / 预览门槛 / 状态机 / 翻页 / 分批提交 / 已读拒绝 / 发布前物化 / 接受校验 / 微秒对齐 / 关页脏标记；预览在「同作者锁定包」「已接受待发布」时不得进入。
+协作相关 Vitest 覆盖 diff / 闭包 / 冲突 / 预览门槛 / 状态机 / 翻页 / 分批提交 / 已读拒绝 / 发布前物化 / 接受校验 / 微秒对齐 / 关页脏标记；预览在「同作者锁定包」「已接受待发布」时不得进入。
 
-### 14.1 交互测试准备
+### 13.1 交互测试准备
 
 | 项 | 要求 |
 |---|---|
@@ -724,7 +669,7 @@ tests/composables/useCloudSync.loginSync.test.js
 
 ---
 
-### 14.2 邀请与入口
+### 13.2 邀请与入口
 
 #### T1 树有 error 不可邀请
 
@@ -749,7 +694,7 @@ tests/composables/useCloudSync.loginSync.test.js
 
 ---
 
-### 14.3 Editor：编辑、提交、我的提交
+### 13.3 Editor：编辑、提交、我的提交
 
 #### T4 对齐后编辑 → 待提交
 
@@ -788,13 +733,13 @@ tests/composables/useCloudSync.loginSync.test.js
 1. **B** 提交一包。
 2. **A** 整包拒绝，填写可选原因。
 3. **B** 打开「我的提交」。
-4. **期望**：包在「已拒绝」段；能看到拒绝原因；打开前状态条可出现「有变更被拒绝」，打开后这句消失。
+4. **期望**：包在「已拒绝」段；能看到拒绝原因；打开前状态条可出现「有变更被拒绝」，打开后这句立刻消失，但下一次 20 秒轮询会重新出现（§10.3 已知缺陷，B 侧清不掉）。
 5. **B** 在新基线（必要时先合并）上重新编辑再提交。
 6. **期望**：产生**新包**，旧拒绝包不复活。
 
 ---
 
-### 14.4 Owner：审合顺序、接受、发布闸门
+### 13.4 Owner：审合顺序、接受、发布闸门
 
 #### T10 列表按作者分组、组内正序
 
@@ -844,7 +789,7 @@ tests/composables/useCloudSync.loginSync.test.js
 
 ---
 
-### 14.5 Editor：发布后合并（静默 vs 三方）
+### 13.5 Editor：发布后合并（静默 vs 三方）
 
 #### T17 无本地改动 → 静默合并
 
@@ -870,7 +815,7 @@ tests/composables/useCloudSync.loginSync.test.js
 
 ---
 
-### 14.6 冲突与依赖
+### 13.6 冲突与依赖
 
 #### T20 接受前冲突
 
@@ -887,7 +832,7 @@ tests/composables/useCloudSync.loginSync.test.js
 
 ---
 
-### 14.7 提交包预览（仅 Owner）
+### 13.7 提交包预览（仅 Owner）
 
 #### T22 可操作包预览进出
 
@@ -925,7 +870,7 @@ tests/composables/useCloudSync.loginSync.test.js
 
 ---
 
-### 14.8 跨设备与权限收紧
+### 13.8 跨设备与权限收紧
 
 #### T27 跨设备物化已接受未发布
 
@@ -946,7 +891,7 @@ tests/composables/useCloudSync.loginSync.test.js
 
 ---
 
-### 14.9 状态条组合与失败态
+### 13.9 状态条组合与失败态
 
 #### T30 Editor 多状态并列
 
@@ -969,7 +914,7 @@ tests/composables/useCloudSync.loginSync.test.js
 
 ---
 
-### 14.10 建议回归顺序（人机）
+### 13.10 建议回归顺序（人机）
 
 单次完整回归可按此顺序跑，约覆盖主路径与闸门：
 
