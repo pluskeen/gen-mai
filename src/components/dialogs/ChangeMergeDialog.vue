@@ -108,7 +108,7 @@ import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { buildMergedGraph, buildMergePlan, itemAnchor } from '../../services/changeMerge'
 import { getSubmittedBase } from '../../services/changeBase'
-import { describeItem, buildMemberMap } from '../../services/changeSummary'
+import { describeItem, buildMemberMap, buildRelationMap } from '../../services/changeSummary'
 import { itemTone } from '../../services/changeSummary'
 import { pullTree, setLocalCloudTs } from '../../services/syncService'
 import { useTreeStore } from '../../stores/treeStore'
@@ -153,15 +153,20 @@ const memberMap = computed(() => buildMemberMap(
   (plan.value.myItems ?? []).map(it => it.after).filter(Boolean),
 ))
 
+const relationMap = computed(() => buildRelationMap(
+  treeStore.relationships,
+  cloudGraph.value?.relationships,
+))
+
 function toLine(item) {
-  return { tone: itemTone(item.kind), text: describeItem(item, memberMap.value) }
+  return { tone: itemTone(item.kind), text: describeItem(item, memberMap.value, relationMap.value) }
 }
 
 const cloudLines = computed(() => plan.value.cloudItems.map(toLine))
 const myLines = computed(() => plan.value.myItems.map(toLine))
 
 function conflictText(item) {
-  return describeItem(item, memberMap.value)
+  return describeItem(item, memberMap.value, relationMap.value)
 }
 
 const undecidedCount = computed(

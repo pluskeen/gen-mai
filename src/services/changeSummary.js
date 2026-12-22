@@ -78,15 +78,46 @@ function nameOf(memberMap, id) {
   return memberMap.get(key)?.name || `#${id}`
 }
 
-/** 取出条目里代表「这条关系」的对象（新增/修改用 after，删除用 before） */
-function relationPayloadOf(item) {
-  const source = item.kind === 'relation_delete' ? item.before : item.after
-  if (!source || typeof source !== 'object') return null
+/**
+ * 关系 id -> 关系对象。relation_update 的 before/after 是字段差集，
+ * 两端成员通常不在条目里，摘要必须回查本机关系才能拼出姓名。
+ */
+export function buildRelationMap(...lists) {
+  const map = new Map()
+  for (const list of lists) {
+    for (const rel of list ?? []) {
+      const key = memberKey(rel?.id)
+      if (key === null) continue
+      map.set(key, rel)
+    }
+  }
+  return map
+}
+
+function lookupRelation(relationMap, id) {
+  const key = memberKey(id)
+  if (key === null || !relationMap) return null
+  return relationMap.get(key) ?? relationMap.get(id) ?? null
+}
+
+/**
+ * 取出条目里代表「这条关系」的对象。
+ * 新增用 after，删除用 before；修改是字段差集，缺的端点从 before / 本机关系补。
+ */
+function relationPayloadOf(item, relationMap = new Map()) {
+  const before = item.before && typeof item.before === 'object' ? item.before : {}
+  const after = item.after && typeof item.after === 'object' ? item.after : {}
+  const source = item.kind === 'relation_delete' ? before : after
+  const stored = lookupRelation(relationMap, item.targetRelationId)
+  const memberId = source.memberId ?? before.memberId ?? after.memberId ?? stored?.memberId
+  const relatedId = source.relatedId ?? before.relatedId ?? after.relatedId ?? stored?.relatedId
+  const relationType = source.relationType ?? after.relationType ?? before.relationType ?? stored?.relationType
+  if (memberId == null || relatedId == null) return null
   return {
-    memberId:     source.memberId,
-    relatedId:    source.relatedId,
-    relationType: source.relationType,
-    attrs:        source.attrs ?? {},
+    memberId,
+    relatedId,
+    relationType,
+    attrs: source.attrs ?? after.attrs ?? before.attrs ?? stored?.attrs ?? {},
   }
 }
 
@@ -98,9 +129,10 @@ function fieldLabelList(labels, fields) {
  * 单条摘要（一句中文，不含术语）。
  * @param {object} item
  * @param {Map<number, {name?: string}>} memberMap
+ * @param {Map<number, object>} [relationMap]
  * @returns {string}
  */
-export function describeItem(item, memberMap = new Map()) {
+export function describeItem(item, memberMap = new Map(), relationMap = new Map()) {
   if (!item) return ''
   const after = item.after ?? {}
   const before = item.before ?? {}
@@ -118,13 +150,13 @@ export function describeItem(item, memberMap = new Map()) {
       return `删除成员【${before.name || nameOf(memberMap, item.targetMemberId)}】`
 
     case 'relation_add': {
-      const rel = relationPayloadOf(item)
+      const rel = relationPayloadOf(item, relationMap)
       if (!rel) return '新增关系'
       return `新增关系：${relationSentence(memberMap, rel)}`
     }
 
     case 'relation_update': {
-      const rel = relationPayloadOf(item)
+      const rel = relationPayloadOf(item, relationMap)
       const fields = Object.keys(after)
       const head = rel ? `修改关系：${relationSentence(memberMap, rel)}` : '修改关系'
       if (fields.includes('relationType') && before.relationType && after.relationType) {
@@ -134,7 +166,7 @@ export function describeItem(item, memberMap = new Map()) {
     }
 
     case 'relation_delete': {
-      const rel = relationPayloadOf(item)
+      const rel = relationPayloadOf(item, relationMap)
       return rel ? `删除关系：${relationSentence(memberMap, rel)}` : '删除关系'
     }
 
@@ -301,6 +333,7 @@ export function itemDetailRows(item, memberMap = new Map()) {
  */
 export function summarizeItems(items = [], options = {}) {
   const memberMap = options.memberMap ?? buildMemberMap(options.members)
+  const relationMap = options.relationMap ?? buildRelationMap(options.relationships)
   const counts = summarizeCounts(items)
   return {
     counts,
@@ -309,7 +342,7 @@ export function summarizeItems(items = [], options = {}) {
       id:     item.id,
       kind:   item.kind,
       tone:   itemTone(item.kind),
-      text:   describeItem(item, memberMap),
+      text:   describeItem(item, memberMap, relationMap),
     })),
   }
 }

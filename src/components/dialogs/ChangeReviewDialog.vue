@@ -211,6 +211,7 @@ import {
 } from '../../services/changeReviewOrder'
 import {
   buildMemberMap,
+  buildRelationMap,
   canExpandItem,
   describeItem,
   itemDetailRows,
@@ -317,8 +318,10 @@ const memberMap = computed(() => {
   return buildMemberMap(treeStore.members, hints)
 })
 
+const relationMap = computed(() => buildRelationMap(treeStore.relationships))
+
 function describe(item) {
-  return describeItem(item, memberMap.value)
+  return describeItem(item, memberMap.value, relationMap.value)
 }
 
 function canExpand(item) {

@@ -27,6 +27,7 @@
     :tree-name="treeName"
     :items="pendingItems"
     :members="treeStore.members"
+    :relationships="treeStore.relationships"
     :submitting="submitting"
     @confirm="handleSubmit"
   />

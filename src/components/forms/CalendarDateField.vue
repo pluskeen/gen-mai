@@ -158,10 +158,10 @@ watch(
 watch(
   () => props.modelValue,
   (v) => {
+    // 只同步农历选择器的年/月/日。农历原文只在用户改日期时写入，
+    // 打开弹框不得把换算结果灌进表单，否则「只改备注」也会带上农历变更。
     if (v) {
-      const parts = syncLunarFromSolar(v);
-      // 无原文时用换算结果兜底写入，便于展示与导出
-      if (parts && !props.lunarText) emitLunarText(parts.text);
+      syncLunarFromSolar(v);
     } else if (!(calendar.value === "lunar" && lunarYear.value)) {
       lunarYear.value = null;
       lunarMonth.value = null;

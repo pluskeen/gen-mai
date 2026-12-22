@@ -47,11 +47,15 @@ const props = defineProps({
   treeName: { type: String, default: '当前族谱' },
   items: { type: Array, default: () => [] },
   members: { type: Array, default: () => [] },
+  relationships: { type: Array, default: () => [] },
   submitting: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:modelValue', 'confirm'])
 
-const summary = computed(() => summarizeItems(props.items, { members: props.members }))
+const summary = computed(() => summarizeItems(props.items, {
+  members: props.members,
+  relationships: props.relationships,
+}))
 const lines = computed(() => summary.value.lines)
 const summaryText = computed(() => summary.value.text || '没有需要提交的改动')
 

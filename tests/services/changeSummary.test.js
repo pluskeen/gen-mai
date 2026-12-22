@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildMemberMap,
+  buildRelationMap,
   canExpandItem,
   countsText,
   describeItem,
@@ -99,6 +100,38 @@ describe('describeItem · 关系', () => {
         memberMap,
       ),
     ).toContain('子女 → 养子女')
+  })
+
+  it('relation_update 差集不含两端时，从本机关系补姓名', () => {
+    const relationMap = buildRelationMap([
+      { id: 100, memberId: 1, relatedId: 2, relationType: 'spouse' },
+    ])
+    const text = describeItem(
+      {
+        kind: 'relation_update',
+        targetRelationId: 100,
+        before: { relationType: 'spouse', attrs: {} },
+        after: { relationType: 'divorced', attrs: { divorceDate: '2026-12-17' } },
+      },
+      memberMap,
+      relationMap,
+    )
+    expect(text).toBe('修改关系：【李四】是【张三】的【前配偶】（配偶 → 前配偶）')
+    expect(text).not.toContain('undefined')
+  })
+
+  it('relation_update 找不到关系时不拼 #undefined', () => {
+    const text = describeItem(
+      {
+        kind: 'relation_update',
+        targetRelationId: 100,
+        before: { relationType: 'spouse' },
+        after: { relationType: 'divorced' },
+      },
+      memberMap,
+    )
+    expect(text).toBe('修改关系（配偶 → 前配偶）')
+    expect(text).not.toContain('undefined')
   })
 
   it('删除关系用 before 拼句', () => {
