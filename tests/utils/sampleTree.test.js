@@ -134,7 +134,7 @@ describe("buildSampleData（示例族谱生成）", () => {
   });
 
   it("各预设通过校验且民间预设含多段/伴侣", () => {
-    expect(SAMPLE_PRESETS.map((p) => p.id)).toContain("tang");
+    expect(SAMPLE_PRESETS.map((p) => p.id)).toEqual(["classic", "clan", "folk"]);
 
     for (const preset of SAMPLE_PRESETS) {
       const { members, rels } = buildSampleFromPreset(preset.id, { folkAllowed: true });
@@ -155,22 +155,6 @@ describe("buildSampleData（示例族谱生成）", () => {
         expect(rels.some((r) => r.relationType === RelationType.PARTNER)).toBe(false);
       }
     }
-  });
-
-  it("唐朝近支：16 人、头像路径齐全、外来配偶不写亲子边", () => {
-    const { members, rels, preset } = buildSampleFromPreset("tang");
-    expect(preset.kind).toBe("fixed");
-    expect(members).toHaveLength(16);
-    expect(members.every((m) => m.avatar.startsWith("/avatars/tang/"))).toBe(true);
-    expect(members.every((m) => m.isDeceased === false && m.deathDate === "")).toBe(true);
-    expect(members.some((m) => m.name === "李世民")).toBe(true);
-    expect(members.some((m) => m.name === "武则天" && m.isSpouseMember)).toBe(true);
-
-    const sm = new Set(members.filter((m) => m.isSpouseMember).map((m) => m.id));
-    expect(rels.some((r) => CHILD_TYPES.has(r.relationType) && sm.has(r.memberId))).toBe(false);
-    const childEdges = rels.filter((r) => CHILD_TYPES.has(r.relationType));
-    expect(childEdges.length).toBeGreaterThan(0);
-    expect(childEdges.every((r) => "otherParentId" in (r.attrs ?? {}))).toBe(true);
   });
 
   it("民间预设在一夫一妻族谱上自动关闭 folk", () => {

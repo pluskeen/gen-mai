@@ -4,21 +4,10 @@
  */
 
 /**
- * 示例预设。
- * - kind: 'seed'  随机生成器 + 固定种子（可复现）
- * - kind: 'fixed' 固定历史切片（如唐朝近支），不走随机
+ * 示例预设。随机生成器 + 固定种子（可复现）。
  * includeFolk 仅在族谱允许多段婚姻时生效。
  */
 export const SAMPLE_PRESETS = Object.freeze([
-  Object.freeze({
-    id: 'tang',
-    kind: 'fixed',
-    label: '唐朝近支',
-    description: '李渊至李显一支示意（非完整帝系），含头像，适合演示称呼与旁系',
-    generations: 4,
-    targetCount: 16,
-    includeFolk: false,
-  }),
   Object.freeze({
     id: 'classic',
     kind: 'seed',

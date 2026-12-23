@@ -342,7 +342,7 @@ f,os,ex_h(前大姑丈)↔adopt_f,os,ex_h(前养大姑丈)  f,ls,ex_h(前小姑�
 
 ## 9. 真实需求规模（示例树扫描）
 
-口径：`buildSampleData(4, size, {seed, includeFolk:true})`，11 个种子 × 30/40/50 人 + 唐朝示例树，`calcAllTitles` 收集全部 `relationCode`，再用 `lookupTitles` 判空。
+口径：`buildSampleData(4, size, {seed, includeFolk:true})`，11 个种子 × 30/40/50 人，`calcAllTitles` 收集全部 `relationCode`，再用 `lookupTitles` 判空。
 
 > **本轮补充口径**：上表是历史采样。另取真实「多婚自测」树（39 人，39 条关系，含再婚/非婚伴侣/收养）做全成员作基准的扫描：498 个不同 code，其中 179 个含扩展原子（`adopt` 89、`ex` 42、`partner` 35、`step` 8、`ex_step` 5），**空白 11 条，占扩展 code 的 6.1%**。
 
@@ -462,7 +462,7 @@ h,f,ob,adopt_s&l  h,f,ob,adopt_d&l  w,f,ob,adopt_s&l  w,f,ob,adopt_d&o
 
 即 UI 不再出现空白标题：带 rank 的正常调用会回退到基础 code 的称谓，把 `#1` 当整串查则明确判为「超出词库」。
 
-**当前不可达**：3–6 代 × 60/160/400 人 × 3 种子 + 唐朝树，各取前 10 名成员为基准扫描，命中这类高代际排行键的次数为 **0**；`#N` 形式的 code 在 424 条采样 code 中产出 **0** 条。原因是这些码都是高代际旁系（`f,f,f,ob` 一类），`pathFinder` 的上行深度（`ANCESTOR_DEPTH` 5/4）使其在 6 代内建不出配对排行。这些键已在 §11.1 中删除，不占体积。
+**当前不可达**：3–6 代 × 60/160/400 人 × 3 种子，各取前 10 名成员为基准扫描，命中这类高代际排行键的次数为 **0**；`#N` 形式的 code 在 424 条采样 code 中产出 **0** 条。原因是这些码都是高代际旁系（`f,f,f,ob` 一类），`pathFinder` 的上行深度（`ANCESTOR_DEPTH` 5/4）使其在 6 代内建不出配对排行。这些键已在 §11.1 中删除，不占体积。
 
 | 项目 | 数值 |
 |---|---|

@@ -20,7 +20,6 @@ import {
 } from '../config/sampleData'
 import { nextId } from '../utils/idGen'
 import { AVATAR_STYLES, pickPresetAvatarSrc } from './avatarPresets'
-import { buildTangSampleData } from './tangSampleTree'
 import { normalizeUnionData } from './unionAttrs'
 
 export { SAMPLE_PRESETS }
@@ -479,13 +478,6 @@ export function buildSampleData(generations, targetCount, { includeFolk = false,
 export function buildSampleFromPreset(presetId, { folkAllowed = true } = {}) {
   const preset = SAMPLE_PRESETS.find(p => p.id === presetId)
   if (!preset) throw new Error(`未知示例预设: ${presetId}`)
-
-  if (preset.kind === 'fixed') {
-    if (preset.id === 'tang') {
-      return { preset, ...buildTangSampleData() }
-    }
-    throw new Error(`未实现的固定示例: ${presetId}`)
-  }
 
   const includeFolk = Boolean(preset.includeFolk && folkAllowed)
   return {

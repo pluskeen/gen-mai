@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "根脉 — 家谱管理系统",
   "private": true,
-  "author": "Carson",
+  "author": "Deng Penn",
   "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "vite",

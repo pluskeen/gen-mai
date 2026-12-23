@@ -27,7 +27,6 @@
               <span class="sample-option-desc">{{ p.description }}</span>
               <span class="sample-option-meta">
                 {{ p.generations }} 代 · {{ p.targetCount }} 人
-                <template v-if="p.kind === 'fixed'"> · 含头像</template>
               </span>
               <span v-if="p.includeFolk && !folkAllowed" class="sample-option-warn">
                 当前族谱为严格一夫一妻制，不可用
@@ -53,7 +52,7 @@
 
       <!-- 自定义：单独一页，避免列表+表单叠高 -->
       <template v-else>
-        <button type="button" class="sample-back" @click="mode = SAMPLE_PRESETS[0]?.id ?? 'tang'">
+        <button type="button" class="sample-back" @click="mode = SAMPLE_PRESETS[0]?.id ?? 'classic'">
           ← 返回选预设
         </button>
         <div class="sample-desc">设定代数与人数后生成；每次结果随机。</div>

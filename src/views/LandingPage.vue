@@ -1,269 +1,184 @@
 <template>
   <div class="landing">
-    <header class="nav">
-      <a class="nav-brand" href="/" @click.prevent>
-        <LogoIcon class="nav-logo" aria-hidden="true" />
-        <span>根脉</span>
-      </a>
-      <a class="nav-enter" href="/app">进入应用</a>
-    </header>
+    <OrbitRings />
 
-    <section class="hero">
-      <div class="hero-bg" aria-hidden="true">
-        <div class="hero-bg__photo" />
-        <div class="hero-bg__veil" />
-      </div>
+    <main class="stage">
+      <p class="eyebrow">家族族谱</p>
+      <h1 class="name">根脉</h1>
+      <p class="lead">把家族关系，画成一眼能懂的树。</p>
+      <p class="desc">可视化族谱 · 称呼自动推导 · 云同步与只读分享</p>
+      <a class="btn-cta" href="/app">进入</a>
+    </main>
 
-      <div class="hero-layout">
-        <div class="hero-copy">
-          <div class="hero-brand">
-            <LogoIcon class="hero-logo" aria-hidden="true" />
-            <h1 class="hero-name">根脉</h1>
-          </div>
-          <p class="hero-line">把家族关系，画成一眼能懂的树。</p>
-          <p class="hero-desc">可视化族谱 · 称呼自动推导 · 云同步与只读分享</p>
-          <a class="btn-cta" href="/app">立即开始</a>
-        </div>
-
-        <HeroShowcase class="hero-demo" />
-      </div>
-    </section>
-
-    <footer class="footer">
-      <div class="footer-inner">
-        <span>Copyright © {{ year }} · Carson · 根脉</span>
-        <span class="beian" />
-      </div>
-    </footer>
+    <p class="legal">Copyright © {{ year }} · 根脉</p>
   </div>
 </template>
 
 <script setup>
-import HeroShowcase from "../components/landing/HeroShowcase.vue";
-import LogoIcon from "@/assets/logo.svg?component";
+import OrbitRings from "../components/landing/OrbitRings.vue"
 
-const year = new Date().getFullYear();
+const year = new Date().getFullYear()
 </script>
+
+<style>
+@font-face {
+  font-family: "Huiwen Mincho";
+  src: url("/fonts/huiwen-mincho.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Zhuque Fangsong";
+  src: url("/fonts/zhuque-fangsong.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Slidefu";
+  src: url("/fonts/slidefu.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "LXGW WenKai";
+  src: url("/fonts/lxgw-wenkai.woff2") format("woff2");
+  font-display: swap;
+}
+</style>
 
 <style scoped>
 .landing {
-  /* 冷米灰纸色：去黄，配合古书氛围底图 */
-  --ink: #2f2c28;
-  --ink-soft: #524c45;
-  --paper: #f4f2ee;
-  --paper-deep: #ebe8e2;
-  --muted: rgba(47, 44, 40, 0.58);
+  --ink: #221f1c;
+  --ink-soft: #46413a;
+  --paper: #f3eee4;
+  --paper-lift: #f7f3eb;
+  --muted: #7c7469;
+  --seal: #9a5a62;
+  --font-huiwen: "Huiwen Mincho", "Zhuque Fangsong", "Songti SC", serif;
+  --font-zhuque: "Zhuque Fangsong", "Huiwen Mincho", "Songti SC", serif;
+  --font-wenkai: "LXGW WenKai", "Kaiti SC", serif;
 
-  min-height: 100%;
-  min-height: 100dvh;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  align-items: center;
+  overflow: clip;
+  background: radial-gradient(circle at 50% 48%, var(--paper-lift) 0%, var(--paper) 62%);
+  color: var(--ink);
+  font-family: var(--font-wenkai);
+}
+
+.stage {
+  position: relative;
+  z-index: 2;
+  width: min(420px, calc(100% - 40px));
   display: flex;
   flex-direction: column;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", sans-serif;
-  overflow-x: hidden;
-}
-
-.nav {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 20;
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 18px 36px;
-  background: linear-gradient(to bottom, rgba(244, 242, 238, 0.88), transparent);
-  pointer-events: none;
-}
-.nav > * {
-  pointer-events: auto;
+  justify-content: center;
+  padding: 24px 20px;
+  text-align: center;
+  animation: stage-rise 0.9s ease-out both;
 }
 
-.nav-brand {
+.eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  color: var(--ink);
-  text-decoration: none;
-  font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: 0.28em;
-}
-.nav-logo {
-  width: 22px;
-  height: 22px;
-  color: var(--ink);
-}
-
-.nav-enter {
-  padding: 8px 18px;
-  border: 1px solid rgba(47, 44, 40, 0.18);
-  border-radius: 999px;
-  color: var(--ink);
-  text-decoration: none;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  backdrop-filter: blur(8px);
-  background: rgba(255, 255, 255, 0.62);
-  transition: background 0.2s, border-color 0.2s;
-}
-.nav-enter:hover {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(47, 44, 40, 0.34);
-}
-
-.hero {
-  position: relative;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  padding: 96px 36px 56px;
-  overflow: hidden;
-}
-
-.hero-bg {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  background: linear-gradient(165deg, #f7f6f3 0%, #f1efea 55%, #eceae4 100%);
-}
-
-.hero-bg__photo {
-  position: absolute;
-  inset: -4% -2% -8% auto;
-  width: min(82vw, 1040px);
-  background-image: url("/landing/bg-atmosphere.jpg");
-  background-size: cover;
-  background-position: 78% 62%;
-  background-repeat: no-repeat;
-  opacity: 0.58;
-  filter: saturate(0.78) contrast(0.98) brightness(1.04);
-  transform: scale(1.03);
-  pointer-events: none;
-}
-
-.hero-bg__veil {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(105deg, rgba(244, 242, 238, 0.97) 0%, rgba(244, 242, 238, 0.82) 30%, rgba(244, 242, 238, 0.22) 54%, rgba(244, 242, 238, 0.06) 100%),
-    linear-gradient(0deg, rgba(244, 242, 238, 0.55) 0%, transparent 26%, transparent 80%, rgba(244, 242, 238, 0.28) 100%);
-  pointer-events: none;
-}
-
-.hero-layout {
-  position: relative;
-  z-index: 1;
-  width: min(1180px, 100%);
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: clamp(28px, 4vw, 56px);
-}
-
-.hero-copy {
-  flex: 0 1 420px;
-  max-width: 460px;
-  animation: hero-rise 0.85s ease-out both;
-}
-
-.hero-brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 22px;
-}
-
-.hero-logo {
-  width: 56px;
-  height: 56px;
-  color: var(--ink);
-  filter: drop-shadow(0 4px 12px rgba(58, 50, 40, 0.12));
-  animation: logo-breathe 4.8s ease-in-out infinite;
-}
-
-.hero-name {
-  margin: 0;
-  font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: clamp(48px, 7vw, 78px);
-  font-weight: 700;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-family: var(--font-wenkai);
+  font-size: 12px;
   letter-spacing: 0.22em;
-  line-height: 1;
-  color: var(--ink);
-  text-indent: 0.08em;
-}
-
-.hero-line {
-  margin: 0 0 14px;
-  font-size: clamp(18px, 2.2vw, 26px);
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  line-height: 1.45;
-  color: var(--ink-soft);
-}
-
-.hero-desc {
-  margin: 0 0 34px;
-  font-size: 15px;
-  line-height: 1.7;
-  letter-spacing: 0.08em;
   color: var(--muted);
+  animation: fade-soft 1.1s ease-out both;
+}
+
+.eyebrow::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--seal);
+}
+
+.name {
+  margin: 0 0 14px;
+  font-family: var(--font-huiwen);
+  font-size: clamp(64px, 9.6vw, 108px);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  text-indent: 0.12em;
+  color: var(--ink);
+}
+
+.lead {
+  margin: 0 0 8px;
+  font-family: var(--font-wenkai);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.65;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+  animation: fade-soft 1.2s 0.08s ease-out both;
+}
+
+.desc {
+  margin: 0 0 26px;
+  font-family: var(--font-zhuque);
+  font-size: 12.5px;
+  line-height: 1.6;
+  letter-spacing: 0.06em;
+  color: #7a7369;
+  animation: fade-soft 1.3s 0.16s ease-out both;
 }
 
 .btn-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 148px;
-  padding: 14px 34px;
-  border-radius: 999px;
-  background: #454039;
-  color: #f7f5f1;
+  min-width: 120px;
+  height: 40px;
+  padding: 0 26px;
+  border-radius: 7px;
+  background: #2e2b27;
+  color: var(--paper);
   text-decoration: none;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  box-shadow: 0 8px 22px rgba(47, 44, 40, 0.16);
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  font-family: var(--font-zhuque);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.16em;
+  transition: background-color 180ms ease, transform 180ms ease;
+  animation: fade-soft 1.2s 0.24s ease-out both;
 }
 .btn-cta:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(47, 44, 40, 0.22);
-  background: #35312c;
+  transform: translateY(-1px);
+  background: #3d3934;
 }
 
-.hero-demo {
-  flex: 0 1 auto;
-  animation: hero-rise 1s 0.12s ease-out both;
-}
-
-.footer {
+.legal {
   position: relative;
-  z-index: 1;
-  background: rgba(247, 246, 243, 0.82);
-  padding: 18px 36px;
-  border-top: 1px solid rgba(47, 44, 40, 0.08);
-}
-
-.footer-inner {
-  max-width: 1180px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  z-index: 3;
+  width: 100%;
+  margin: 0;
+  padding: 32px 16px max(14px, env(safe-area-inset-bottom));
+  text-align: center;
+  font-family: var(--font-zhuque);
   font-size: 12px;
-  color: rgba(47, 44, 40, 0.45);
+  color: #857d72;
+  background: linear-gradient(
+    to top,
+    var(--paper) 60%,
+    rgba(243, 238, 228, 0.85) 82%,
+    rgba(243, 238, 228, 0) 100%
+  );
 }
 
-@keyframes hero-rise {
+@keyframes stage-rise {
   from {
     opacity: 0;
-    transform: translateY(16px);
+    transform: translateY(14px);
   }
   to {
     opacity: 1;
@@ -271,67 +186,33 @@ const year = new Date().getFullYear();
   }
 }
 
-@keyframes logo-breathe {
-  0%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.96;
+@keyframes fade-soft {
+  from {
+    opacity: 0;
   }
-  50% {
-    transform: translateY(-2px);
+  to {
     opacity: 1;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hero-logo,
-  .hero-copy,
-  .hero-demo {
-    animation: none;
+@media (max-width: 560px) {
+  .name {
+    font-size: clamp(48px, 14vw, 68px);
+    letter-spacing: 0.14em;
+  }
+
+  .desc {
+    max-width: 16em;
   }
 }
 
-@media (max-width: 960px) {
-  .nav {
-    padding: 14px 20px;
-  }
-  .hero {
-    padding: 88px 20px 40px;
-    align-items: flex-start;
-  }
-  .hero-bg__photo {
-    inset: auto -8% -2% -8%;
-    width: auto;
-    height: 58%;
-    opacity: 0.28;
-    background-position: 60% 70%;
-  }
-  .hero-bg__veil {
-    background:
-      linear-gradient(180deg, rgba(244, 242, 238, 0.94) 0%, rgba(244, 242, 238, 0.72) 42%, rgba(244, 242, 238, 0.35) 100%),
-      linear-gradient(0deg, rgba(244, 242, 238, 0.55) 0%, transparent 30%);
-  }
-  .hero-layout {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 28px;
-  }
-  .hero-copy {
-    flex: none;
-    max-width: none;
-  }
-  .hero-name {
-    letter-spacing: 0.16em;
-  }
-  .hero-demo {
-    align-self: center;
-  }
-  .footer {
-    padding: 16px 20px;
-  }
-  .footer-inner {
-    flex-direction: column;
-    text-align: center;
+@media (prefers-reduced-motion: reduce) {
+  .stage,
+  .eyebrow,
+  .lead,
+  .desc,
+  .btn-cta {
+    animation: none;
   }
 }
 </style>
