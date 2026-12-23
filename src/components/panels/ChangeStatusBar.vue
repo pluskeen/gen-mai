@@ -311,6 +311,21 @@ function handleBarClick() {
 
 async function refreshAll({ silent = false } = {}) {
   if (!activeTreeId.value) return
+  // 会话还在恢复：先等登录态，避免未带 token 去查 list
+  if (authStore.loading) {
+    if (!hasLoadedOnce.value) statusLoading.value = true
+    return
+  }
+  // 未登录没有云端协作列表可查；查了会变成「状态查询失败」
+  if (!authStore.isLoggedIn) {
+    submitError.value = null
+    reviewError.value = null
+    refreshFailed.value = false
+    statusLoading.value = false
+    hasLoadedOnce.value = true
+    commitDisplay()
+    return
+  }
   // 后台轮询不打断当前展示；首载 / 切树 / 手动刷新仍走 loading
   if (!silent || !hasLoadedOnce.value) {
     statusLoading.value = true
@@ -392,6 +407,15 @@ watch(
     refreshAll()
   },
   { immediate: true },
+)
+
+watch(
+  [() => authStore.loading, () => authStore.isLoggedIn],
+  ([loading]) => {
+    if (loading) return
+    hasLoadedOnce.value = false
+    refreshAll()
+  },
 )
 
 watch(

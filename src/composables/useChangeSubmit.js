@@ -20,6 +20,7 @@ import {
   ChangeSubmitError,
   chunkSubmissionItems,
   getChange,
+  isOwnerUnuploadedTreeNotFound,
   submitChanges,
 } from '../services/changeSubmit'
 import { markRejectedSeen, unreadRejectedCount } from '../services/rejectedSeen'
@@ -230,6 +231,15 @@ export function useChangeSubmit(treeId) {
       rejectedCount.value = unreadRejectedCount(submissions, id)
       awaitingCount.value = countAwaiting(submissions)
     } catch (e) {
+      const tree = treeListStore.trees.find(t => t.id === id)
+      if (isOwnerUnuploadedTreeNotFound(e, {
+        myRole: tree?.myRole,
+        localCloudTs: getLocalCloudTs(id),
+      })) {
+        rejectedCount.value = 0
+        awaitingCount.value = 0
+        return
+      }
       lastError.value = e
     } finally {
       loading.value = false

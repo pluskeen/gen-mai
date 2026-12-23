@@ -37,6 +37,8 @@ vi.mock('element-plus', () => ({
 }))
 
 import { useChangeReview } from '../../src/composables/useChangeReview.js'
+import { ChangeSubmitError } from '../../src/services/changeSubmit.js'
+import { useTreeListStore } from '../../src/stores/treeListStore.js'
 import { useTreeStore } from '../../src/stores/treeStore.js'
 import { installLocalStorageMock } from '../helpers/localStorageMock.js'
 
@@ -774,5 +776,41 @@ describe('useChangeReview · editor 视角的「我的提交」', () => {
     await review.refresh()
 
     expect(review.groups.value).toEqual([])
+  })
+
+  it('owner 本机尚未上云时 TREE_NOT_FOUND 按空列表，不当查询失败', async () => {
+    seedTree()
+    const { review } = setup({ localTs: null })
+    api.listChanges.mockRejectedValue(new ChangeSubmitError('TREE_NOT_FOUND'))
+
+    await review.refresh()
+
+    expect(review.lastError.value).toBeNull()
+    expect(review.groups.value).toEqual([])
+    expect(review.role.value).toBe('owner')
+  })
+
+  it('owner 已有云端时间戳时 TREE_NOT_FOUND 仍是查询失败', async () => {
+    seedTree()
+    const { review } = setup()
+    api.listChanges.mockRejectedValue(new ChangeSubmitError('TREE_NOT_FOUND'))
+
+    await review.refresh()
+
+    expect(review.lastError.value).toMatchObject({ code: 'TREE_NOT_FOUND' })
+    expect(review.groups.value).toEqual([])
+  })
+
+  it('editor 收到 TREE_NOT_FOUND 仍是查询失败', async () => {
+    seedTree()
+    const { review } = setup({ localTs: null })
+    const list = useTreeListStore()
+    list.trees.push({ id: TREE_ID, name: '共享谱', myRole: 'editor' })
+    list.activeTreeId = TREE_ID
+    api.listChanges.mockRejectedValue(new ChangeSubmitError('TREE_NOT_FOUND'))
+
+    await review.refresh()
+
+    expect(review.lastError.value).toMatchObject({ code: 'TREE_NOT_FOUND' })
   })
 })

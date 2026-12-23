@@ -50,6 +50,17 @@ export class ChangeSubmitError extends Error {
   }
 }
 
+/**
+ * owner 本机尚未上云的树：list 返回 TREE_NOT_FOUND 是预期空结果，不是查询失败。
+ * editor、或本机已有云端时间戳的树，仍按失败处理（§8.2）。
+ * 不得用 getCloudUpdatedAt()==null 代替本机时间戳：查询出错时它也返回 null。
+ */
+export function isOwnerUnuploadedTreeNotFound(error, { myRole, localCloudTs } = {}) {
+  if (error?.code !== 'TREE_NOT_FOUND') return false
+  if (myRole === 'editor') return false
+  return !localCloudTs
+}
+
 async function invoke(body) {
   const { data, error } = await supabase.functions.invoke('tree-changes', { body })
 

@@ -33,6 +33,7 @@ vi.mock('../../src/services/changeSubmit.js', async () => {
 
 import { useChangeSubmit, CHANGE_STATUS } from '../../src/composables/useChangeSubmit.js'
 import { getSubmittedBase } from '../../src/services/changeBase.js'
+import { ChangeSubmitError } from '../../src/services/changeSubmit.js'
 import { useTreeStore } from '../../src/stores/treeStore.js'
 import { useTreeListStore } from '../../src/stores/treeListStore.js'
 import { installLocalStorageMock } from '../helpers/localStorageMock.js'
@@ -304,6 +305,46 @@ describe('useChangeSubmit · 状态机', () => {
 
     expect(submit.awaitingCount.value).toBe(0)
     expect(submit.status.value).toBe(CHANGE_STATUS.SYNCED)
+  })
+
+  it('owner 本机尚未上云时 TREE_NOT_FOUND 不当查询失败', async () => {
+    seedTree()
+    const { tree, submit } = setup({ localTs: null, cloudTs: null })
+    tree.loadTree(TREE_ID)
+    svc.getCloudUpdatedAt.mockResolvedValue(null)
+    api.listChanges.mockRejectedValue(new ChangeSubmitError('TREE_NOT_FOUND'))
+
+    await submit.refresh()
+
+    expect(submit.lastError.value).toBeNull()
+    expect(submit.awaitingCount.value).toBe(0)
+    expect(submit.rejectedCount.value).toBe(0)
+  })
+
+  it('owner 已有云端时间戳时 TREE_NOT_FOUND 仍是查询失败', async () => {
+    seedTree()
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    api.listChanges.mockRejectedValue(new ChangeSubmitError('TREE_NOT_FOUND'))
+
+    await submit.refresh()
+
+    expect(submit.lastError.value).toMatchObject({ code: 'TREE_NOT_FOUND' })
+  })
+
+  it('editor 收到 TREE_NOT_FOUND 仍是查询失败', async () => {
+    seedTree()
+    const { tree, submit } = setup({ localTs: null, cloudTs: null })
+    tree.loadTree(TREE_ID)
+    const list = useTreeListStore()
+    list.trees.push({ id: TREE_ID, name: '共享谱', myRole: 'editor' })
+    list.activeTreeId = TREE_ID
+    svc.getCloudUpdatedAt.mockResolvedValue(null)
+    api.listChanges.mockRejectedValue(new ChangeSubmitError('TREE_NOT_FOUND'))
+
+    await submit.refresh()
+
+    expect(submit.lastError.value).toMatchObject({ code: 'TREE_NOT_FOUND' })
   })
 })
 

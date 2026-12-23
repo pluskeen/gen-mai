@@ -24,10 +24,12 @@ import {
 import { listAllChanges } from '../services/changeList'
 import {
   ChangeSubmitError,
+  isOwnerUnuploadedTreeNotFound,
   resolveAllChanges,
 } from '../services/changeSubmit'
 import { getLocalCloudTs } from '../services/syncService'
 import { useChangeReviewStore } from '../stores/changeReviewStore'
+import { useTreeListStore } from '../stores/treeListStore'
 import { useTreeStore } from '../stores/treeStore'
 
 /** 与 UI / Edge ORDER_LOCKED 同一句 */
@@ -38,6 +40,7 @@ const PUBLISH_QUEUE_REASON = '请先处理完所有提交'
 
 export function useChangeReview(treeIdRef) {
   const treeStore = useTreeStore()
+  const treeListStore = useTreeListStore()
   const reviewStore = useChangeReviewStore()
 
   /**
@@ -158,6 +161,16 @@ export function useChangeReview(treeIdRef) {
         .filter(g => g.submissions.length > 0)
       updatedAt.value = data?.updatedAt ?? null
     } catch (e) {
+      const tree = treeListStore.trees.find(t => t.id === id)
+      if (isOwnerUnuploadedTreeNotFound(e, {
+        myRole: tree?.myRole,
+        localCloudTs: getLocalCloudTs(id),
+      })) {
+        role.value = 'owner'
+        groups.value = []
+        updatedAt.value = null
+        return
+      }
       // 查询失败时不能沿用旧的 updatedAt：那会让「已发布 / 待发布」的推导
       // 拿着过期版本号得出错误结论。
       lastError.value = e

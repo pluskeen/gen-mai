@@ -341,12 +341,15 @@ export function useCloudSync({ onTreeChanged } = {}) {
     }
     authStore.setSyncing()
     try {
+      const wasUnuploaded = !getLocalCloudTs(treeId)
       const res = await pushTree(treeId, treeName, familyData, expectedTs, {
         resolvingSubmissionIds: options.resolvingSubmissionIds ?? null,
       })
       setLocalCloudTs(treeId, res.updatedAt)
       clearLocalCloudDirty(treeId)
       authStore.setSyncSuccess()
+      // 新建树首次上云后，状态条才能真正 list；未上云期间的空结果不够
+      if (wasUnuploaded) changeReviewStore.noteCloudAligned()
       return res
     } catch (e) {
       if (e instanceof SyncConflictError) {

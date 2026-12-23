@@ -14,6 +14,7 @@ const {
   MAX_ITEMS_PER_SUBMISSION,
   chunkSubmissionItems,
   getChange,
+  isOwnerUnuploadedTreeNotFound,
   listChanges,
   resolveAllChanges,
   submitChanges,
@@ -159,5 +160,33 @@ describe('各 action 的调用参数', () => {
       appliedUpdatedAt: undefined,
       note: undefined,
     })
+  })
+})
+
+describe('isOwnerUnuploadedTreeNotFound', () => {
+  it('owner 且本机没有云端时间戳时，TREE_NOT_FOUND 视为空结果', () => {
+    expect(isOwnerUnuploadedTreeNotFound(
+      { code: 'TREE_NOT_FOUND' },
+      { myRole: 'owner', localCloudTs: null },
+    )).toBe(true)
+    expect(isOwnerUnuploadedTreeNotFound(
+      { code: 'TREE_NOT_FOUND' },
+      { localCloudTs: null },
+    )).toBe(true)
+  })
+
+  it('editor、已上云、或其他错误码都不是空结果', () => {
+    expect(isOwnerUnuploadedTreeNotFound(
+      { code: 'TREE_NOT_FOUND' },
+      { myRole: 'editor', localCloudTs: null },
+    )).toBe(false)
+    expect(isOwnerUnuploadedTreeNotFound(
+      { code: 'TREE_NOT_FOUND' },
+      { myRole: 'owner', localCloudTs: 'ts' },
+    )).toBe(false)
+    expect(isOwnerUnuploadedTreeNotFound(
+      { code: 'UNAUTHORIZED' },
+      { myRole: 'owner', localCloudTs: null },
+    )).toBe(false)
   })
 })

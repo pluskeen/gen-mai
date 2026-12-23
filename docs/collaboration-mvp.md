@@ -359,6 +359,8 @@ OR (status = 'accepted' AND resolved_at > trees.updated_at)
 
 **查询失败**：显示 `状态查询失败，点击重试`，整条可点重查。
 
+**尚未上云**：登录后新建的 owner 树先落在本机，首次编辑防抖或登录补传之前云端还没有这棵树。此时 `tree-changes` `list` 返回 `TREE_NOT_FOUND` 不算查询失败，按没有待审包处理；owner 无待合则状态条不渲染。判定须同时满足：当前角色是 owner（缺省 owner），且本机还没有该树的云端时间戳。本机已有云端时间戳却收到 `TREE_NOT_FOUND` 仍是失败。`getCloudUpdatedAt` 在树不存在和查询出错时都返回 null，不得用它判断树是否已上云。editor 收到 `TREE_NOT_FOUND` 仍是失败。未登录时状态条不查云端列表。本机 owner 树首次 `push_tree` 成功后须再查一次状态条。
+
 ### 8.3 审合抽屉
 
 **入口**：顶栏状态条。邀请协作弹窗不含审合入口。
@@ -529,6 +531,7 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 - **作者被移除 / 离开**：pending 包保留供 owner 审；作者无法再提交；本地副本按规则清理（含已提交基线）。开放包未清空前，owner 仍不能推进正式版。
 - **树被删**：`ON DELETE CASCADE` 自动清理两表。本机同时清掉该树的内容、历史、云端时间戳、内容指纹、脏标记、已提交基线和已读拒绝记录。
 - **owner 如何知道有新提交**：登录同步、进入 `/app`、打开审合抽屉 / 状态条刷新时各拉一次。编辑页停留期间状态条每 20 秒再拉一次；页面隐藏时暂停，回到前台立刻补拉。
+- **新建树尚未上云**：owner 对本机还没有云端时间戳的树查询 `list` 时，`TREE_NOT_FOUND` 按空列表处理，不得显示「状态查询失败」。首次推上云后状态条再拉一次。
 - **同作者两包先后接受**：必须先结案更早的包；若中间正式版已变，更晚包会因 `before` 不匹配整包拒写，可整包拒绝后让作者基于新版重提。
 - **editor 落后且无未交改动**：直接拉云端对齐，不经三方向导（§6.5）。顶栏同步、切树询问走同一路径。
 - **editor 落后时已有未交改动**：只读后唯一出路是合并向导；对齐前不能继续堆本地改动。向导完成后必须 `adoptCloudAsBase`，否则云端合入内容会被误判为待提交。顶栏同步 / 切树不得覆盖这些未交改动。
@@ -624,6 +627,7 @@ query = query.or(`status.eq.pending,resolved_at.gt."${tree.updated_at}"`)
 | editor 拉取须换基线；有未交改动不得覆盖 | `tests/composables/useCloudSync.editorPull.test.js` |
 | 收缩确认按待推送 payload 计数 | `tests/composables/useCloudSync.shrinkPayload.test.js` |
 | `pullTree` 成员 / 关系查询失败必须抛错 | `tests/services/syncService.test.js` |
+| owner 本机未上云树 `TREE_NOT_FOUND` 不当查询失败 | `tests/composables/useChangeSubmit.test.js`、`tests/composables/useChangeReview.test.js` |
 
 ---
 
@@ -906,11 +910,19 @@ query = query.or(`status.eq.pending,resolved_at.gt."${tree.updated_at}"`)
 
 1. 临时断网或拦 `tree-changes` `list` 后刷新状态条。
 2. **期望**：`状态查询失败，点击重试`；整条可点重查；恢复网络后文案回到真实状态。
+3. 本机已有云端时间戳的树被删后 `list` 返回 `TREE_NOT_FOUND`，仍按本条失败处理。
 
 #### T32 Owner 无待合且已发布
 
 1. 队列清空且无待发布。
 2. **期望**：owner 状态条不渲染（或仅短暂 loading 后隐藏）；不误显示「0 条待合并」。
+
+#### T33 新建族谱尚未上云
+
+1. 已登录状态下新建一族谱，先不要编辑成员。
+2. **期望**：不出现 `状态查询失败，点击重试`；owner 无待合时状态条不渲染（或短暂 loading 后隐藏）。
+3. 编辑一次使树推上云。
+4. **期望**：状态条仍不把这次查询当成失败；owner 无待合则继续不渲染。
 
 ---
 
