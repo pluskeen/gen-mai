@@ -1,6 +1,6 @@
 /**
  * useChangeReview.js
- * owner 侧：拉取待审合变更包 → 整包写入本地 → 发布到云端。
+ * owner 侧：拉取待合变更包 → 整包写入本地 → 发布到云端。
  *
  *   pending     待合并
  *   accepted    已接受（内容已写入 owner 本地）
@@ -98,7 +98,7 @@ export function useChangeReview(treeIdRef) {
     groups.value.flatMap(g => g.submissions ?? []),
   )
 
-  /** 待审合条目总数（仍 pending 的包），用于顶栏徽标 */
+  /** 待合条目总数（仍 pending 的包），用于顶栏徽标 */
   const pendingTotal = computed(() =>
     allSubmissions.value
       .filter(s => s.status === 'pending')
@@ -402,7 +402,7 @@ export function useChangeReview(treeIdRef) {
     // 发布前刷新，拿到最新的待发布包与队列状态
     await refresh()
     if (lastError.value) {
-      return { ok: false, reason: lastError.value?.message ?? '无法确认待审队列，请稍后重试' }
+      return { ok: false, reason: lastError.value?.message ?? '无法确认待合队列，请稍后重试' }
     }
     if (!unpublished.value.length) {
       return { ok: false, reason: '没有待发布的变更' }

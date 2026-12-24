@@ -1,6 +1,6 @@
 /**
  * useChangePreview.js
- * owner 侧：把待审提交包临时映到画布，用非正式样式区分，可随时取消（§8.3.1）。
+ * owner 侧：把待合提交包临时映到画布，用非正式样式区分，可随时取消（§8.3.1）。
  *
  * 与接受（useChangeReview.applySelection）严格分开：
  *   接受 → 写本地 + 状态置 accepted；再发布才上云

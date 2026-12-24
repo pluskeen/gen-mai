@@ -47,7 +47,7 @@
       <template v-else>
         <!--
           owner：按协作者分组，组内时间正序。
-          editor（我的提交）：按状态分段 —— 待审 / 已接受 / 已拒绝。
+          editor（我的提交）：按状态分段 —— 待合 / 已接受 / 已拒绝。
         -->
         <section v-for="section in displaySections" :key="section.key" class="crd-group">
           <div v-if="section.showHead" class="crd-group-head">
@@ -249,7 +249,7 @@ const busy = ref(false)
 /**
  * 列表分段：
  *   owner → 按协作者分组（原逻辑）
- *   editor → 按状态分段：待审 / 已接受 / 已拒绝（空段不渲染）
+ *   editor → 按状态分段：待合 / 已接受 / 已拒绝（空段不渲染）
  */
 const displaySections = computed(() => {
   if (canReview.value) {
@@ -266,7 +266,7 @@ const displaySections = computed(() => {
     (g.submissions ?? []).map((sub) => ({ sub, group: g })),
   )
   return [
-    { key: 'pending', title: '待审', match: (s) => s.status === 'pending' },
+    { key: 'pending', title: '待合', match: (s) => s.status === 'pending' },
     { key: 'accepted', title: '已接受', match: (s) => s.status === 'accepted' },
     { key: 'rejected', title: '已拒绝', match: (s) => s.status === 'rejected' },
   ]
@@ -410,7 +410,7 @@ function statusTone(sub) {
 }
 
 function statusText(sub) {
-  if (sub.status === 'pending') return canReview.value ? '待合' : '待审'
+  if (sub.status === 'pending') return '待合'
   if (sub.status === 'accepted') {
     // 已接受但未发布：内容在本地，需要 owner 点「立即发布」
     return isPublished(sub, review.updatedAt.value) ? '已接受' : '已接受 · 待发布'

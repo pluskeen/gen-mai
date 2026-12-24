@@ -236,7 +236,7 @@ describe('useChangeSubmit · 状态机', () => {
 
   /**
    * 提交后本机 diff 清零，但改动并没有生效（还躺在 owner 那里等审合）。
-   * 此时显示「与云端一致」会让用户以为已经改好了 —— 必须显示待审合。
+   * 此时显示「与云端一致」会让用户以为已经改好了 —— 必须显示待合。
    */
   it('提交成功、无新改动但有包在等审合 → submitted（不是 synced）', async () => {
     seedTree([{ id: 1, name: '甲' }])
@@ -270,7 +270,7 @@ describe('useChangeSubmit · 状态机', () => {
     expect(submit.awaitingCount.value).toBe(501)
   })
 
-  it('refresh 从 editor 的 submissions 汇总待审合条数（仅 pending 包）', async () => {
+  it('refresh 从 editor 的 submissions 汇总待合条数（仅 pending 包）', async () => {
     seedTree()
     const { tree, submit } = setup()
     tree.loadTree(TREE_ID)
@@ -290,7 +290,7 @@ describe('useChangeSubmit · 状态机', () => {
     expect(submit.status.value).toBe(CHANGE_STATUS.SUBMITTED)
   })
 
-  it('待审合的包被审完之后回到 synced', async () => {
+  it('待合的包被审完之后回到 synced', async () => {
     seedTree()
     const { tree, submit } = setup()
     tree.loadTree(TREE_ID)

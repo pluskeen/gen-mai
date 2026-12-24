@@ -140,7 +140,7 @@ const displayTone = ref('synced')
 
 const isInitialLoading = computed(() => statusLoading.value && !hasLoadedOnce.value)
 
-/** 查询失败：保留可点重试的入口（失败时不能静默变成「没有待审」） */
+/** 查询失败：保留可点重试的入口（失败时不能静默变成「没有待合」） */
 const refreshFailed = ref(false)
 
 /** 物化被跳过的提示去重标记（`treeId:submissionIds`） */
@@ -216,7 +216,7 @@ function syncCollabGate() {
     // pending 与待发布 accepted 都要拦常规同步；此标记无 TTL，补上 isGateBlocked 过期后的窗口
     reviewPublishBlocked: role.value === 'owner' && (hasUnresolvedOpen.value || reviewHasUnpublished.value),
   })
-  // owner 的实际结论：有待审包或未发布接受，就禁止常规 push
+  // owner 的实际结论：有待合包或未发布接受，就禁止常规 push
   if (role.value === 'owner') {
     reviewStore.markGateVerified(id, {
       blocked: pendingTotal.value > 0 || reviewHasUnpublished.value,

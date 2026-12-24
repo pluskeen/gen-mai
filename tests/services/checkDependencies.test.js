@@ -32,7 +32,7 @@ describe('checkDependencies · 跨包依赖必须放行', () => {
    *   包 2：新增成员 3 + 关系 3→2
    * owner 尚未审合，成员 2 不在正式树、也不在包 2 内。必须放行。
    */
-  it('关系指向另一个待审包新增的成员 → 放行', () => {
+  it('关系指向另一个待合包新增的成员 → 放行', () => {
     const pkg2 = [memberAdd(3), relationAdd(3, 2)]
     expect(checkDependencies(pkg2)).toEqual({ error: null })
   })
