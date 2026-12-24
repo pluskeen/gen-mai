@@ -410,7 +410,7 @@ function statusTone(sub) {
 }
 
 function statusText(sub) {
-  if (sub.status === 'pending') return '待审'
+  if (sub.status === 'pending') return canReview.value ? '待合' : '待审'
   if (sub.status === 'accepted') {
     // 已接受但未发布：内容在本地，需要 owner 点「立即发布」
     return isPublished(sub, review.updatedAt.value) ? '已接受' : '已接受 · 待发布'
