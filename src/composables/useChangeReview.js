@@ -509,6 +509,8 @@ export function useChangeReview(treeIdRef) {
       settleLocalResolved(id, payload)
       acceptedIds.value = getAcceptedSubmissions(id)
       rejectedEntries.value = getRejectedSubmissions(id)
+      // 清单已清空，通知状态条那个实例同步收敛
+      changeReviewStore.noteLocalDecisionsChanged()
       await refresh()
       return { ok: true, count, acceptedCount, rejectedCount }
     } catch (e) {
@@ -555,6 +557,8 @@ export function useChangeReview(treeIdRef) {
     clearRejectedSubmissions(id)
     acceptedIds.value = []
     rejectedEntries.value = []
+    // 状态条那个实例也要立刻清零，否则「N 条待同步」会残留到下次轮询
+    changeReviewStore.noteLocalDecisionsChanged()
     restoreLocal({
       members: cloud.members,
       relationships: cloud.relationships ?? [],

@@ -864,3 +864,44 @@ describe('useChangeReview · 多个实例之间的通知', () => {
     expect(bar.localResolvedCount.value).toBe(0)
   })
 })
+
+describe('useChangeReview · 清账后广播', () => {
+  it('放弃本机改动清空清单后，另一个实例立刻归零', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review: bar } = setup()
+    const drawer = useChangeReview(TREE_ID)
+    await bar.refresh()
+    await drawer.refresh()
+    await drawer.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    await nextTick()
+    expect(bar.localResolvedCount.value).toBe(1)
+
+    const pull = vi.fn().mockResolvedValue({
+      members: [{ id: 1, name: '甲' }], relationships: [], titleAliases: {}, updatedAt: CLOUD_TS,
+    })
+    const result = await drawer.discardLocalResolved(pull)
+    expect(result.ok).toBe(true)
+    await nextTick()
+    expect(bar.localResolvedCount.value).toBe(0)
+  })
+
+  it('同步成功后另一个实例的待同步计数归零', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review: bar } = setup()
+    const drawer = useChangeReview(TREE_ID)
+    await bar.refresh()
+    await drawer.refresh()
+    await drawer.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    await nextTick()
+    expect(bar.localResolvedCount.value).toBe(1)
+
+    const sync = vi.fn(async () => {
+      emulatePublished(['s1'], NEW_TS)
+      return { updatedAt: NEW_TS }
+    })
+    const result = await drawer.syncPending(sync)
+    expect(result.ok).toBe(true)
+    await nextTick()
+    expect(bar.localResolvedCount.value).toBe(0)
+  })
+})
