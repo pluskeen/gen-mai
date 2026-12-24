@@ -3,7 +3,7 @@
  * JSON 数据导入导出见 treeDataExportService。
  */
 
-import { stripSensitiveTags } from '../utils/posterPrivacy'
+import { stripPersonalView, stripSensitiveTags } from '../utils/posterPrivacy'
 import html2canvas from 'html2canvas-pro'
 
 const ILLEGAL_FILENAME_CHARS = /[\\/:*?"<>|]/g
@@ -45,9 +45,25 @@ export function buildExportFileName(treeName, exportType, ext = 'png', date = ne
   return `${sanitizeFileNamePart(treeName)}_${exportType}_${formatTimestamp(date)}.${ext}`
 }
 
-function getPosterQualityLabel(scale) {
-  if (scale >= 3) return '超清'
-  return '高清'
+const POSTER_EXPORT_SCALE = 3
+
+function canvasSizeFits(width, height) {
+  const canvas = document.createElement('canvas')
+  const w = Math.max(1, Math.floor(width))
+  const h = Math.max(1, Math.floor(height))
+  canvas.width = w
+  canvas.height = h
+  return canvas.width === w && canvas.height === h
+}
+
+/** 默认超清；仅在超出浏览器画布上限时逐级下调，避免导出直接失败。 */
+export function resolvePosterScale(width, height, preferred = POSTER_EXPORT_SCALE) {
+  for (let scale = preferred; scale >= 1; scale -= 1) {
+    const canvasW = width * scale
+    const canvasH = (height + BASE_HEADER_HEIGHT + BASE_FOOTER_HEIGHT) * scale
+    if (canvasSizeFits(canvasW, canvasH)) return scale
+  }
+  return 1
 }
 
 function loadImage(src) {
@@ -146,7 +162,7 @@ function triggerDownload(canvas, fileName) {
  * @param {HTMLElement} opts.targetEl - FamilyTree.vue getExportTarget() 返回的未受 pan/zoom 影响的内容节点
  * @param {number} opts.width
  * @param {number} opts.height
- * @param {number} opts.scale - 1 | 2 | 3（对应标准/高清/超清，见需求文档 10.3）
+ * @param {number} [opts.scale] - 导出倍率，默认 3（超清）
  * @param {string} opts.treeName
  * @param {number} opts.memberCount
  * @param {Date} opts.generatedAt
@@ -157,7 +173,7 @@ export async function exportPosterPng({
   targetEl,
   width,
   height,
-  scale = 1,
+  scale = POSTER_EXPORT_SCALE,
   treeName,
   memberCount,
   generatedAt = new Date(),
@@ -166,14 +182,19 @@ export async function exportPosterPng({
 }) {
   if (!targetEl) throw new Error('导出目标节点不存在')
 
+  const exportScale = resolvePosterScale(width, height, scale)
+
   const treeCanvas = await html2canvas(targetEl, {
-    scale,
+    scale: exportScale,
     width,
     height,
     backgroundColor: '#ffffff',
+    imageSmoothingQuality: 'high',
     onclone: (clonedDoc, clonedRoot) => {
       clonedRoot.style.zoom = '1'
       normalizePosterClone(clonedRoot)
+      // 海报是给全族人看的通用图：不导「本人」标记，也不导称谓
+      stripPersonalView(clonedRoot)
       if (!includeSensitiveTags) stripSensitiveTags(clonedRoot)
       if (hideAvatars) {
         replaceAvatarsWithInitials(clonedRoot)
@@ -186,11 +207,10 @@ export async function exportPosterPng({
     treeName,
     memberCount,
     generatedAt,
-    scale,
+    scale: exportScale,
   })
 
-  const qualityLabel = getPosterQualityLabel(scale)
-  const fileName = buildExportFileName(treeName, `海报_${qualityLabel}`, 'png', generatedAt)
+  const fileName = buildExportFileName(treeName, '海报', 'png', generatedAt)
   triggerDownload(posterCanvas, fileName)
 
   return { fileName, width: posterCanvas.width, height: posterCanvas.height }

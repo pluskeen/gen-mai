@@ -349,9 +349,7 @@ async function handleBatchDelete() {
   }
 }
 
-const POSTER_SCALE_MAP = { "1x": 1, "2x": 2, "3x": 3 };
-
-async function handleExportPoster({ resolution, hideAvatars, includeSensitiveTags, done }) {
+async function handleExportPoster({ hideAvatars, includeSensitiveTags, done }) {
   if (!treeStore.members.length) {
     ElMessage.warning("族谱为空，无法导出海报");
     done?.();
@@ -368,7 +366,7 @@ async function handleExportPoster({ resolution, hideAvatars, includeSensitiveTag
       targetEl: target.el,
       width: target.width,
       height: target.height,
-      scale: POSTER_SCALE_MAP[resolution] ?? 1,
+      scale: 3,
       treeName: treeListStore.activeTree?.name,
       memberCount: treeStore.members.length,
       generatedAt: new Date(),

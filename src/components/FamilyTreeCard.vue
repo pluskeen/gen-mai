@@ -2,6 +2,7 @@
   <div
     ref="cardRef"
     class="ft-card"
+    :data-stroke-neutral="card.strokeNeutral || undefined"
     :class="[
       card.gender,
       `card-style-${cardStyle}`,
@@ -543,7 +544,10 @@ onBeforeUnmount(() => {
     0 0 10px rgba(166, 61, 50, 0.22);
   animation: ft-current-halo 2.4s ease-in-out infinite;
 }
-/* 只在边框上跑一圈高光，不铺到卡片正面 */
+/* 只在边框上跑一圈高光，不铺到卡片正面。
+   注意：-webkit-mask-composite / mask-composite 不被海报导出库（html2canvas）
+   支持，导出时环会被铺满整卡。导出走 posterExportService 的中性卡片渲染，
+   本人卡（含此环、本人印、称谓）本就不进海报，故此处维持屏幕特效。 */
 .ft-card.is-current .ft-card-face::before {
   content: "";
   position: absolute;
@@ -631,21 +635,26 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   z-index: -1;
   pointer-events: none;
+  /* 终点必须写「同色零透明」而不是 transparent：transparent = rgba(0,0,0,0)，
+     导出（html2canvas 走 canvas 渐变）会把色相一起褪向黑色，发灰发深。 */
   background: radial-gradient(
     circle closest-side,
-    color-mix(
-      in srgb,
-      var(--card-accent, var(--gm-male-accent, #4a6a7c)) 36%,
-      transparent
-    ) 0%,
-    transparent 100%
+    rgba(74, 106, 124, 0.36) 0%,
+    rgba(74, 106, 124, 0) 100%
+  );
+}
+.ft-card.female .ft-avatar::before {
+  background: radial-gradient(
+    circle closest-side,
+    rgba(154, 90, 98, 0.36) 0%,
+    rgba(154, 90, 98, 0) 100%
   );
 }
 .ft-card.is-current .ft-avatar::before {
   background: radial-gradient(
     circle closest-side,
-    color-mix(in srgb, var(--gm-cinnabar, #a63d32) 34%, transparent) 0%,
-    transparent 100%
+    rgba(166, 61, 50, 0.34) 0%,
+    rgba(166, 61, 50, 0) 100%
   );
 }
 .ft-avatar-img {

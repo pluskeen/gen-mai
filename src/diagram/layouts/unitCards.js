@@ -65,6 +65,8 @@ function makeCard(member, cardIndex, currentMemberId, entry, marriageNum, totalM
     }),
     fill: scheme.fill,
     stroke: isCurrent ? CINNABAR : scheme.stroke,
+    /** 中性描边：海报导出不讲「本人视角」，去掉朱砂描边后回落到这色 */
+    strokeNeutral: scheme.stroke,
     accent: scheme.accent,
     avatarFill: scheme.avatar,
     nameFill: scheme.name,

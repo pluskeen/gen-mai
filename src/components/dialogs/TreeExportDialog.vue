@@ -49,13 +49,6 @@
       </template>
 
       <template v-else-if="!isEmpty && mode === 'poster'">
-        <div class="export-config-row">
-          <span class="export-cfg-label">分辨率</span>
-          <el-radio-group v-model="resolution" size="small">
-            <el-radio-button value="2x">高清</el-radio-button>
-            <el-radio-button value="3x">超清</el-radio-button>
-          </el-radio-group>
-        </div>
         <el-checkbox v-model="hideAvatars">隐藏头像（用姓名首字代替）</el-checkbox>
         <el-checkbox v-model="includeSensitiveTags">
           包含「非婚生」标签（默认不导出）
@@ -92,7 +85,6 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue", "confirm"]);
 
 const mode = ref("json");
-const resolution = ref("2x");
 const hideAvatars = ref(false);
 const includeSensitiveTags = ref(false);
 const exporting = ref(false);
@@ -125,7 +117,6 @@ watch(
   (visible) => {
     if (!visible) return;
     mode.value = props.canExportPoster ? "poster" : "json";
-    resolution.value = "2x";
     hideAvatars.value = false;
     includeSensitiveTags.value = false;
     exporting.value = false;
@@ -152,7 +143,6 @@ function handleConfirm() {
   }
   emit("confirm", {
     type: "poster",
-    resolution: resolution.value,
     hideAvatars: hideAvatars.value,
     includeSensitiveTags: includeSensitiveTags.value,
     done,
@@ -230,15 +220,5 @@ function handleConfirm() {
   border-color: rgba(196, 140, 60, 0.45);
   background: rgba(255, 244, 220, 0.95);
   color: #8a5a18;
-}
-.export-config-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.export-cfg-label {
-  font-size: 12px;
-  color: var(--gm-text-muted);
-  min-width: 48px;
 }
 </style>

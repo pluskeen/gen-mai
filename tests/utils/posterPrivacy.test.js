@@ -1,30 +1,59 @@
 import { describe, expect, it } from "vitest";
-import { shouldShowSensitiveTags, stripSensitiveTags } from "../../src/utils/posterPrivacy.js";
+import {
+  shouldShowSensitiveTags,
+  stripPersonalView,
+  stripSensitiveTags,
+} from "../../src/utils/posterPrivacy.js";
 
-/** 极简 DOM 替身：节点带 class 与子节点，支持 querySelectorAll / querySelector / remove */
-function node(cls, children = []) {
+/** 极简 DOM 替身：节点带 class / 属性 / 子节点，支持 querySelectorAll / querySelector / remove */
+function node(cls, children = [], attrs = {}) {
   const n = {
     cls,
+    attrs,
+    tag: attrs.tag ?? "div",
     children,
     parent: null,
     removed: false,
-    remove() {
-      this.removed = true;
-      if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
-    },
-    matches(sel) {
-      return !n.removed && n.cls.split(" ").includes(sel.slice(1));
-    },
-    all() {
-      return this.children.flatMap((c) => [c, ...c.all()]);
-    },
-    querySelectorAll(sel) {
-      return this.all().filter((c) => c.matches(sel));
-    },
-    querySelector(sel) {
-      return this.querySelectorAll(sel)[0] ?? null;
+    classes: new Set(cls.split(" ").filter(Boolean)),
+    styleProps: {},
+  };
+  Object.defineProperty(n, "parentElement", { get: () => n.parent });
+  Object.defineProperty(n, "classList", {
+    get: () => ({
+      remove(...names) {
+        names.forEach((name) => n.classes.delete(name));
+        n.cls = [...n.classes].join(" ");
+      },
+      add(...names) {
+        names.forEach((name) => n.classes.add(name));
+        n.cls = [...n.classes].join(" ");
+      },
+      contains: (name) => n.classes.has(name),
+    }),
+  });
+  n.remove = () => {
+    n.removed = true;
+    if (n.parent) n.parent.children = n.parent.children.filter((c) => c !== n);
+  };
+  n.getAttribute = (name) => n.attrs[name] ?? null;
+  n.style = {
+    backgroundImage: "",
+    setProperty(name, value) {
+      n.styleProps[name] = value;
     },
   };
+  n.matches = (sel) =>
+    !n.removed &&
+    (sel.includes(".")
+      ? sel
+          .split(".")
+          .filter(Boolean)
+          .every((cls) => n.classes.has(cls))
+      : n.tag === sel);
+  n.all = () => n.children.flatMap((c) => [c, ...c.all()]);
+  n.all = () => n.children.flatMap((c) => [c, ...c.all()]);
+  n.querySelectorAll = (sel) => n.all().filter((c) => c.matches(sel));
+  n.querySelector = (sel) => n.querySelectorAll(sel)[0] ?? null;
   children.forEach((c) => (c.parent = n));
   return n;
 }
@@ -51,6 +80,90 @@ describe("stripSensitiveTags", () => {
 
   it("没有标签时不报错", () => {
     expect(() => stripSensitiveTags(node("root"))).not.toThrow();
+  });
+});
+
+describe("stripPersonalView（海报不导本人标记与称谓）", () => {
+  /** 拼一张本人卡：带「本人」称谓行、本印、朱砂描边变量 */
+  function currentCard({ strokeNeutral = "#b8b0a2" } = {}) {
+    const kinship = node("ft-card-kinship");
+    const seal = node("ft-seal");
+    const card = node(
+      "ft-card male is-current has-kinship",
+      [kinship, seal],
+      { "data-stroke-neutral": strokeNeutral },
+    );
+    return { card, kinship, seal };
+  }
+
+  it("移除称谓行与本人印", () => {
+    const { card, kinship, seal } = currentCard();
+    stripPersonalView(node("root", [card]));
+    expect(kinship.removed).toBe(true);
+    expect(seal.removed).toBe(true);
+  });
+
+  it("去掉 is-current / has-kinship，卡片回到统一排版", () => {
+    const { card } = currentCard();
+    stripPersonalView(node("root", [card]));
+    expect(card.classes.has("is-current")).toBe(false);
+    expect(card.classes.has("has-kinship")).toBe(false);
+    expect(card.classes.has("male")).toBe(true);
+  });
+
+  it("本人卡描边交还中性色，避免导出留朱砂边", () => {
+    const { card } = currentCard({ strokeNeutral: "#b8b0a2" });
+    stripPersonalView(node("root", [card]));
+    expect(card.styleProps["--card-stroke"]).toBe("#b8b0a2");
+  });
+
+  it("移除卡面上的流光环替身，避免整卡被 conic 渐变铺满", () => {
+    const ring = node("___html2canvas___pseudoelement_before", [], {
+      tag: "html2canvaspseudoelement",
+    });
+    const face = node("ft-card-face", [ring]);
+    const card = node("ft-card male is-current", [face], {
+      "data-stroke-neutral": "#b8b0a2",
+    });
+    stripPersonalView(node("root", [card]));
+    expect(ring.removed).toBe(true);
+  });
+
+  it("本人卡的头像柔光换回性别色，与其它卡统一", () => {
+    const glow = node("___html2canvas___pseudoelement_before", [], {
+      tag: "html2canvaspseudoelement",
+    });
+    const avatar = node("ft-avatar", [glow]);
+    const card = node("ft-card female is-current", [avatar], {
+      "data-stroke-neutral": "#b8b0a2",
+    });
+    stripPersonalView(node("root", [card]));
+    expect(glow.removed).toBe(false);
+    expect(glow.style.backgroundImage).toContain("rgba(154, 90, 98, 0.36)");
+  });
+
+  it("普通卡的头像柔光不被改写", () => {
+    const glow = node("___html2canvas___pseudoelement_before", [], {
+      tag: "html2canvaspseudoelement",
+    });
+    const avatar = node("ft-avatar", [glow]);
+    const card = node("ft-card female", [avatar]);
+    stripPersonalView(node("root", [card]));
+    expect(glow.style.backgroundImage).toBe("");
+  });
+
+  it("普通卡的描边与档位不受影响", () => {
+    const kinship = node("ft-card-kinship");
+    const card = node("ft-card female has-kinship", [kinship]);
+    stripPersonalView(node("root", [card]));
+    expect(kinship.removed).toBe(true);
+    expect(card.styleProps["--card-stroke"]).toBeUndefined();
+    expect(card.classes.has("female")).toBe(true);
+    expect(card.classes.has("has-kinship")).toBe(false);
+  });
+
+  it("没有卡片时不报错", () => {
+    expect(() => stripPersonalView(node("root"))).not.toThrow();
   });
 });
 
