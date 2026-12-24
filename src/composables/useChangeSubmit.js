@@ -361,6 +361,20 @@ export function useChangeSubmit(treeId) {
     rejectedCount.value = unreadRejectedCount(submissions, id)
   }
 
+  /**
+   * 打开「我的提交」后调用：先按最新云端结果刷新，再把拒绝包记为已读。
+   *
+   * 必须先刷再标记：打开抽屉这一刻可能还没跑过轮询，或用户刚提交完才变 rejected，
+   * 此时 ref 里的快照是空的或旧的，拿它标记等于什么都没记，提示下一轮原样回来
+   * （§10.3 同类问题的时序版本）。
+   *
+   * @returns {Promise<void>}
+   */
+  async function acknowledgeRejectedFresh() {
+    await refresh()
+    acknowledgeRejected(mySubmissions.value)
+  }
+
   /** 拉取正式版成功后调用：基线整体替换为云端快照 */
   function adoptCloudAsBase(cloudGraph, cloudTs, cloudContentHash = null) {
     const id = currentTreeId()
@@ -451,6 +465,7 @@ export function useChangeSubmit(treeId) {
     refresh,
     submit,
     acknowledgeRejected,
+    acknowledgeRejectedFresh,
     adoptCloudAsBase,
     pullCleanCloud,
     resetBase,

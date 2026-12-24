@@ -48,7 +48,6 @@ export function useQuickAdd(treeStore) {
     addChildDialogVisible,
     addChildAnchorMember,
     addChildPresetOtherParent,
-    openQuickAddDialog,
     openChildOfUnion,
     handleFamilyTreeQuickAdd,
     handleSideQuickAdd,

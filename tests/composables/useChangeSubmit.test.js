@@ -665,4 +665,36 @@ describe('useChangeSubmit · 我的提交列表（editor 已读标记用）', ()
     await submit.refresh()
     expect(submit.rejectedCount.value).toBe(0)
   })
+
+  /**
+   * 打开抽屉那一刻可能还没跑过轮询，或刚提交完包才变 rejected：
+   * 此时 ref 快照是空的 / 旧的。标记前必须先按云端刷一次，否则等于没记。
+   */
+  it('acknowledgeRejectedFresh 先刷新再标记，旧快照也能正确已读', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+
+    // 首次查询：没有任何提交 → 快照为空
+    api.listChanges.mockResolvedValue({ submissions: [], contentHash: CLOUD_HASH })
+    await submit.refresh()
+    expect(submit.mySubmissions.value).toEqual([])
+
+    // 打开抽屉这一刻云端才显示有拒绝包
+    const rejected = { id: 's9', status: 'rejected', total: 1, items: [] }
+    api.listChanges.mockResolvedValue({
+      submissions: [rejected],
+      contentHash: CLOUD_HASH,
+    })
+
+    await submit.acknowledgeRejectedFresh()
+
+    expect(submit.rejectedCount.value).toBe(0)
+    expect(JSON.parse(localStorage.getItem(`zu_pu_rejected_seen_${TREE_ID}`))).toEqual(['s9'])
+
+    // 下一轮轮询不该再提示
+    await submit.refresh()
+    expect(submit.rejectedCount.value).toBe(0)
+  })
 })

@@ -609,21 +609,27 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 ---
 
-## 10. 已知缺陷
+## 10. 已知限制与已修复缺陷
+
+下面 §10.1 / §10.2 是**有意接受的限制**，不是待修 bug：修它们要么需要服务端在 `invite-tree` 里读整棵树（把校验复制成两份，还挡住「先邀请再补数据」的合理用法），要么需要树每次变更都去失效一批已发链接（收益低于误伤面）。记在这里是为了审计时不再重复发现、也不再按缺陷排期。
 
 ### 10.1 邀请前的校验只在前端
 
 `invite-tree` 的 `create` 只判「调用者是 owner」，不读 members / relationships。绕过 UI 直接调 Edge Function 仍可在树含 error 时建出邀请链接。邀请默认 5 天有效。
 
+**为何不修**：真正的防护在写入侧——协作者提交要过 §6.4 校验，owner 审合时还会再复核一次，含 error 的包进不了正式版。邀请链接只是「能不能进来一起改」，进来也改不坏正式树。
+
 ### 10.2 已发出的邀请链接不随树状态失效
 
 链接有效性只看 `expires_at` / `revoked_at`。树在之后出现 error、或正式版被改坏，都不会使已发出的链接失效。
+
+**为何不修**：失效时机与「树状态」绑定会引入一批隐性状态（error 恢复后要不要复活？曾被标记过的链接算不算脏？），而实际风险已经由 §10.1 的写入侧校验兜住。真要收回，走 `revoked_at` 主动撤销是明确动作。
 
 ### 10.3 协作者侧的「有变更被拒绝」清不掉（已修复）
 
 `useChangeReview` 只装 owner 的分组列表，协作者侧 `groups` 恒空。早先状态条打开「我的提交」时用 `allSubmissions`（= `groups` 展开）标记已读，拿到的是空数组：`rejectedCount` 当场归零（提示消失），但写进 `zu_pu_rejected_seen_{treeId}` 的是 `[]`，不含任何包 id；下一次轮询按 `listAllChanges` 重算未读数，提示又回来。
 
-现由 `useChangeSubmit.refresh` 把编辑器侧查到的 `submissions` 暴露为 `mySubmissions`，状态条打开「我的提交」时用它标记已读（`acknowledgeRejected(mySubmissions.value)`）。`useChangeReview` 与 `useChangeSubmit` 各查一次 `listAllChanges` 是有意的：前者带分组语义供 owner 审合，后者只算自己的提交与未读拒绝。
+现由 `useChangeSubmit.refresh` 把编辑器侧查到的 `submissions` 暴露为 `mySubmissions`，状态条打开「我的提交」时**先按最新云端结果刷一次再标记已读**（`await refreshSubmit()` → `acknowledgeRejected(mySubmissions.value)`）。多这一步是因为打开抽屉那一刻可能还没跑过轮询、或刚提交完包才变 rejected，拿旧快照去标记等于没记。`useChangeReview` 与 `useChangeSubmit` 各查一次 `listAllChanges` 是有意的：前者带分组语义供 owner 审合，后者只算自己的提交与未读拒绝。
 
 ---
 
@@ -688,7 +694,7 @@ query = query.eq('status', 'pending')
 | 已应用条目重放 → skipped，不报冲突 | `tests/services/changeApply.test.js` |
 | 合并后换基线 / 无本地改动静默合并 | `tests/composables/useChangeSubmit.test.js` |
 | 列表只取 `pending` | `tests/services/changeList.test.js` |
-| 打开「我的提交」后已读拒绝不再提示（editor 用 `mySubmissions`，不是 owner 的 groups） | `tests/services/rejectedSeen.test.js`、`tests/composables/useChangeSubmit.test.js` |
+| 打开「我的提交」后已读拒绝不再提示（editor 用 `mySubmissions`，不是 owner 的 groups；标记前先按云端刷新一次） | `tests/services/rejectedSeen.test.js`、`tests/composables/useChangeSubmit.test.js` |
 | 超过 500 条分成多包并推进基线 | `tests/services/changeSubmit.test.js`、`tests/composables/useChangeSubmit.test.js` |
 | 接受后姓名为空 → 校验拦住 | `tests/composables/useChangeReview.test.js` |
 | 删树清掉指纹、脏标记、已读拒绝、本机清单 | `tests/stores/treeListStore.deleteTree.test.js` |
@@ -809,7 +815,7 @@ query = query.eq('status', 'pending')
 1. **B** 提交一包。
 2. **A** 整包拒绝，填写可选原因。
 3. **B** 打开「我的提交」。
-4. **期望**：包在「已拒绝」段；能看到拒绝原因；打开前状态条可出现「有变更被拒绝」，打开后这句立刻消失，但下一次 20 秒轮询会重新出现（§10.3 已知缺陷，B 侧清不掉）。
+4. **期望**：包在「已拒绝」段；能看到拒绝原因；打开前状态条可出现「有变更被拒绝」，打开后这句立刻消失，且之后的轮询不再重新出现（§10.3，已修复）。
 5. **B** 在新基线（必要时先合并）上重新编辑再提交。
 6. **期望**：产生**新包**，旧拒绝包不复活。
 
