@@ -616,6 +616,7 @@ export function useChangeReview(treeIdRef) {
     pendingRejected,
     hasPendingRejected,
     hasLocalResolved,
+    localResolvedCount,
     acceptedIds,
     rejectedEntries,
     isAligned,
