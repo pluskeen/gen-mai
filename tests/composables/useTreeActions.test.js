@@ -27,6 +27,7 @@ import { useTreeActions } from "../../src/composables/useTreeActions.js";
 import { isLocalCloudDirty } from "../../src/services/cloudDirty.js";
 import { addAcceptedSubmissions, getAcceptedSubmissions } from "../../src/services/localReviewDecisions.js";
 import { parseImportFile, applyImport } from "../../src/services/treeDataExportService.js";
+import { useChangeReviewStore } from "../../src/stores/changeReviewStore.js";
 import { useTreeListStore } from "../../src/stores/treeListStore.js";
 import { useTreeStore } from "../../src/stores/treeStore.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
@@ -149,6 +150,8 @@ describe("useTreeActions · 导入族谱", () => {
     treeStore.loadTree(id);
     addAcceptedSubmissions(id, ["sub-a"]);
     expect(getAcceptedSubmissions(id)).toEqual(["sub-a"]);
+    const store = useChangeReviewStore();
+    const seqBefore = store.localDecisionsSeq;
 
     parseImportFile.mockReturnValue({ toImport: [], conflicts: [{ id, name: "旧谱" }] });
     ElMessageBox.confirm.mockResolvedValue("confirm");
@@ -168,5 +171,9 @@ describe("useTreeActions · 导入族谱", () => {
     expect(isLocalCloudDirty(id)).toBe(true);
     // 内存里已是导入后的内容，而不是覆盖前的旧内容
     expect(treeStore.members.map((m) => m.name)).toEqual(["导入的人"]);
+    // 清单被清空必须广播：状态条是另一个 useChangeReview 实例，
+    // 不通知就会一直显示「N 条已合并，待同步」
+    expect(store.localDecisionsSeq).toBeGreaterThan(seqBefore);
   });
 });
+

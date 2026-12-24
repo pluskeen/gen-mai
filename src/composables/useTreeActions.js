@@ -3,6 +3,7 @@ import { markLocalCloudDirty } from '../services/cloudDirty'
 import { dropLocalReviewDecisions } from '../services/localReviewDecisions'
 import { applyImport, parseImportFile } from '../services/treeDataExportService'
 import { useAuthStore } from '../stores/authStore'
+import { useChangeReviewStore } from '../stores/changeReviewStore'
 import { useTreeListStore } from '../stores/treeListStore'
 import { useTreeStore } from '../stores/treeStore'
 
@@ -22,6 +23,7 @@ export function useTreeActions() {
   const treeListStore = useTreeListStore()
   const treeStore = useTreeStore()
   const authStore = useAuthStore()
+  const changeReviewStore = useChangeReviewStore()
 
   /** 当前登录账号 id；未登录为 null（建出的树即为草稿） */
   function currentOwnerId() {
@@ -93,6 +95,7 @@ export function useTreeActions() {
           // 两份清单必须一起作废，否则下次同步会把那些包标成 accepted 而正式版里没有内容。
           // 同时标脏，让登录同步把这棵树补推上云（覆盖不会经过编辑 watcher）。
           dropLocalReviewDecisions(tree.id)
+          changeReviewStore.noteLocalDecisionsChanged()
           markLocalCloudDirty(tree.id)
           // 覆盖的正是画布上的树时，内存还停在旧内容：
           // 不重载的话，下一次落盘会把刚导入的数据整树冲回旧版本。
