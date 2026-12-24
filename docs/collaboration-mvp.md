@@ -679,14 +679,16 @@ query = query.eq('status', 'pending')
 | 整树被云端覆盖 → 两份清单一起作废（保持 accepted ⟺ 已上云） | `tests/composables/useCloudSync.ownerAlign.test.js`、`tests/composables/useChangeReview.test.js` |
 | 静默合并（`pullCleanCloud`）覆盖本机 → 清清单 | `tests/composables/useChangeSubmit.test.js` |
 | 历史快照恢复 → 清清单 + 通知抽屉重读 | `tests/components/historyRestoreDecisions.test.js` |
-| 备份文件「覆盖本地」导入 → 清清单 + 标脏 + 画布重载 | `tests/composables/useTreeActions.test.js` |
+| 备份文件「覆盖本地」导入 → 清清单 + 标脏 + 画布重载 + 广播 | `tests/composables/useTreeActions.test.js` |
+| 接受 / 拒绝 / 撤回 / 放弃 / 同步后广播，状态条实例无需轮询即更新 | `tests/composables/useChangeReview.test.js` |
+| 组合式函数 return 的键覆盖调用方解构（防 `undefined.value` 崩渲染） | `tests/components/composableContract.test.js` |
 | 接受前的破坏性收缩预检（与推送拦截同口径） | `tests/composables/useChangeReview.test.js` |
 | 协作树归属取 `trees.user_id`，不得被当成草稿 | `tests/composables/useCloudSync.loginSync.test.js` |
 | 左上角「去抽屉单独同步」会先切到那棵树 | `tests/composables/useCloudSync.manualSyncLocalResolved.test.js` |
 | 已应用条目重放 → skipped，不报冲突 | `tests/services/changeApply.test.js` |
 | 合并后换基线 / 无本地改动静默合并 | `tests/composables/useChangeSubmit.test.js` |
 | 列表只取 `pending` | `tests/services/changeList.test.js` |
-| 打开「我的提交」后已读拒绝不再提示 | `tests/services/rejectedSeen.test.js`、`tests/composables/useChangeSubmit.test.js` |
+| 打开「我的提交」后已读拒绝不再提示（editor 用 `mySubmissions`，不是 owner 的 groups） | `tests/services/rejectedSeen.test.js`、`tests/composables/useChangeSubmit.test.js` |
 | 超过 500 条分成多包并推进基线 | `tests/services/changeSubmit.test.js`、`tests/composables/useChangeSubmit.test.js` |
 | 接受后姓名为空 → 校验拦住 | `tests/composables/useChangeReview.test.js` |
 | 删树清掉指纹、脏标记、已读拒绝、本机清单 | `tests/stores/treeListStore.deleteTree.test.js` |
