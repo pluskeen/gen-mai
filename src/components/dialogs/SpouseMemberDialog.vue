@@ -68,7 +68,7 @@ import {
   affilAdoptedWith,
   affilBornWith,
   buildAffiliationOptions,
-} from "../../composables/childAffiliation.js";
+} from "../../domain/childAffiliation.js";
 import { useTreeStore } from "../../stores/treeStore.js";
 
 const props = defineProps({

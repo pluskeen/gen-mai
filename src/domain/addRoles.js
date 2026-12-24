@@ -1,4 +1,4 @@
-import { Gender, RelationType } from "../config/relationTypes";
+import { Gender } from "../config/relationTypes";
 
 /** 子女「另一方」选项：明确不详（如私生子、生母不明） */
 export const UNKNOWN_PARENT = "__unknown__";
@@ -41,14 +41,6 @@ const FEMALE_ROLES = new Set([
 ]);
 
 export const genderOfRole = (role) => (FEMALE_ROLES.has(role) ? Gender.FEMALE : Gender.MALE);
-
-export const childRelTypeOf = (role) =>
-  role === AddRole.ADOPTED_SON || role === AddRole.ADOPTED_DAUGHTER
-    ? RelationType.ADOPTED_CHILD
-    : RelationType.CHILD;
-
-export const isElderRole = (role) =>
-  role === AddRole.ELDER_BROTHER || role === AddRole.ELDER_SISTER;
 
 export const otherParentRoleOf = (role) =>
   role === AddRole.FATHER ? AddRole.MOTHER : AddRole.FATHER;

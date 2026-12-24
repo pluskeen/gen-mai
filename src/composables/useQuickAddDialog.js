@@ -20,19 +20,19 @@ import {
   ROLE_LABEL,
   genderOfRole,
   otherParentRoleOf,
-} from "./addRoles";
+} from "../domain/addRoles";
 import {
   Affil,
   buildAffiliationOptions,
   defaultAffiliation,
   partnerRoleOf,
-} from "./childAffiliation";
+} from "../domain/childAffiliation";
 import { applyAddChild } from "./useAddChild";
 import { useGraphWritePreview } from "./useGraphWritePreview";
 import { useMarriageManager, UnionMode } from "./useMarriageManager";
 
-export { AddRole, NEW_PARENT, UNKNOWN_PARENT } from "./addRoles";
-export { Affil, affilBornWith, affilAdoptedWith } from "./childAffiliation";
+export { AddRole, NEW_PARENT, UNKNOWN_PARENT } from "../domain/addRoles";
+export { Affil, affilBornWith, affilAdoptedWith } from "../domain/childAffiliation";
 
 const MODES = [
   { value: "child", label: "添加子女" },

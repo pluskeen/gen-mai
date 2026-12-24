@@ -9,13 +9,13 @@ import {
   defaultAffiliation,
   parseAffiliation,
   partnerRoleOf,
-} from "./childAffiliation";
-import { NEW_PARENT, UNKNOWN_PARENT } from "./addRoles";
+} from "../domain/childAffiliation";
+import { NEW_PARENT, UNKNOWN_PARENT } from "../domain/addRoles";
 import { useGraphWritePreview } from "./useGraphWritePreview";
 import { useMarriageManager, UnionMode } from "./useMarriageManager";
 
-export { NEW_PARENT, UNKNOWN_PARENT } from "./addRoles";
-export { Affil, affilBornWith, affilAdoptedWith } from "./childAffiliation";
+export { NEW_PARENT, UNKNOWN_PARENT } from "../domain/addRoles";
+export { Affil, affilBornWith, affilAdoptedWith } from "../domain/childAffiliation";
 
 /**
  * 写入一位子女（与表单 / 弹框无关的纯落库逻辑）。
