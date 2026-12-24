@@ -133,6 +133,36 @@ describe("authStore", () => {
 
       expect(store.user).toBeNull();
     });
+
+    /**
+     * 注册确认邮件必须回跳当前站点，否则会回落模板里的 {{ .SiteURL }}（线上域名），
+     * 本地开发点邮件链接只会跳到线上站，没法验证注册闭环。
+     */
+    it("signUp 带上 emailRedirectTo，回跳当前站点的 /app", async () => {
+      globalThis.window = { location: { origin: "http://localhost:6230" } };
+      mock.auth.signUp.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+      const store = useAuthStore();
+
+      await store.signUp("a@b.com", "pw");
+
+      expect(mock.auth.signUp).toHaveBeenCalledWith({
+        email: "a@b.com",
+        password: "pw",
+        options: { emailRedirectTo: "http://localhost:6230/app" },
+      });
+    });
+
+    it("requestPasswordReset 的 redirectTo 跟随当前站点", async () => {
+      globalThis.window = { location: { origin: "https://genmai.xyz" } };
+      mock.auth.resetPasswordForEmail = vi.fn().mockResolvedValue({ error: null });
+      const store = useAuthStore();
+
+      await store.requestPasswordReset(" a@b.com ");
+
+      expect(mock.auth.resetPasswordForEmail).toHaveBeenCalledWith("a@b.com", {
+        redirectTo: "https://genmai.xyz/app",
+      });
+    });
   });
 
   describe("deleteAccount", () => {

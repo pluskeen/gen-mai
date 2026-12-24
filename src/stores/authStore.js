@@ -2,6 +2,12 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { supabase } from "../services/supabaseClient";
 
+/** 邮件回跳地址：跟随当前站点，本地开发即 localhost，线上即正式域名。
+ *  必须是 Supabase → Authentication → URL Configuration 的白名单成员。 */
+function appUrl() {
+  return `${window.location.origin}/app`;
+}
+
 export const useAuthStore = defineStore("auth", () => {
   const user = ref(null); // supabase User 对象
   const loading = ref(true); // 初始化中（避免页面闪烁）
@@ -74,8 +80,15 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   // 邮箱 + 密码注册
+  // 必须带上 emailRedirectTo，否则确认邮件用模板里的 {{ .SiteURL }}（固定线上域名），
+  // 本地起服务时点邮件链接会跳到线上站，没法验证注册流程。
+  // 该地址须在 Supabase → Authentication → URL Configuration 的 Redirect URLs 白名单内。
   async function signUp(email, password) {
-    const { data, error } = await supabase.auth.signUp({ email, password });
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: appUrl() },
+    });
     if (error) throw error;
     return data;
   }
@@ -115,9 +128,8 @@ export const useAuthStore = defineStore("auth", () => {
 
   /** 发送重置密码邮件 */
   async function requestPasswordReset(email) {
-    const redirectTo = `${window.location.origin}/app`;
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo,
+      redirectTo: appUrl(),
     });
     if (error) throw error;
   }
