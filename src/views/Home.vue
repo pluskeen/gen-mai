@@ -140,7 +140,7 @@ import { useIssueNavigation } from "../composables/useIssueNavigation";
 import { useSelectMode } from "../composables/useSelectMode";
 import { useTreeActions } from "../composables/useTreeActions";
 import { exportPosterPng } from "../services/posterExportService";
-import { endPreview } from "../services/previewGuard";
+import { exitPreview } from "../services/previewSyncSuppression";
 import { useChangeReviewStore } from "../stores/changeReviewStore";
 import { useTreeListStore } from "../stores/treeListStore";
 import { useTreeStore } from "../stores/treeStore";
@@ -249,17 +249,13 @@ async function handleEmptyImport(e) {
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
-  // 离开编辑页必须还原预览：快照只在本页内存里，不还原会把临时图留在 state 里
-  if (changeReviewStore.previewTreeId) {
-    const snapshot = changeReviewStore.previewSnapshot;
-    if (snapshot) {
-      treeStore.members = snapshot.members;
-      treeStore.relationships = snapshot.relationships;
-      treeStore.titleAliases = { ...snapshot.titleAliases };
-    }
-    endPreview(changeReviewStore.previewTreeId);
-    changeReviewStore.clearPreview();
-  }
+  // 离开编辑页必须还原预览：快照只在本页内存里，不还原会把临时图留在 state 里。
+  // 还原 / 抑制标记 / 清状态三件事在 exitPreview 里成套，和「取消预览」共用，
+  // 避免这里手写一遍时漏掉 programmaticLoad 或抑制标记。
+  exitPreview(
+    { treeStore, reviewStore: changeReviewStore },
+    { treeId: changeReviewStore.previewTreeId, snapshot: changeReviewStore.previewSnapshot },
+  );
 });
 
 watch(

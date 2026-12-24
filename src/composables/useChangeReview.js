@@ -629,7 +629,6 @@ export function useChangeReview(treeIdRef) {
     localRejectNote,
     refresh,
     planSelection,
-    restoreLocal,
     applySelection,
     discardLocalResolved,
     syncPending,

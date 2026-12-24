@@ -29,10 +29,7 @@ import {
   localResolvePayload,
   settleLocalResolved,
 } from '../services/localReviewDecisions'
-import {
-  consumePreviewSyncSuppression,
-  isPreviewActive,
-} from '../services/previewGuard'
+import { consumePreviewSyncSuppression } from '../services/previewSyncSuppression'
 import { useAuthStore } from '../stores/authStore'
 import { useChangeReviewStore } from '../stores/changeReviewStore'
 import { useTreeListStore } from '../stores/treeListStore'
@@ -1041,6 +1038,16 @@ export function useCloudSync({ onTreeChanged } = {}) {
       const treeId = treeListStore.activeTreeId
       if (!treeId) return
 
+      // 预览（§8.3.1）只改内存作展示：不落盘、不入历史、不推云端。
+      // 判定读 store 这一处唯一真相（useChangePreview 在改树前就已写入）。
+      // 取消预览的还原那一次也要跳过同步，否则会推一次版本号前进的空改动。
+      //
+      // 抑制标记在「程序性装载」分支之前消费：退出预览的还原可能被标成
+      // programmaticLoad（Home 卸载时）或不被标（退出预览时），
+      // 放在这里才能保证任何路径下都不会把标记漏下来 —— 漏下来的后果是
+      // 下一次真实编辑被误判成「预览还原」，静默不同步。
+      const previewSkip = consumePreviewSyncSuppression(treeId)
+
       // 程序性装载（loadTree）不是用户编辑：只落本地盘，绝不推云端。
       // 否则每次刷新/切树都会 push_tree 一次，云端版本号在无人改动时自己前进。
       const isLoad = treeStore.consumeProgrammaticLoad()
@@ -1057,10 +1064,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
       }
       baseline = cloneGraphState()
 
-      // 预览（§8.3.1）只改内存作展示：不落盘、不入历史、不推云端。
-      // 取消预览的还原那一次也要跳过同步，否则会推一次版本号前进的空改动。
-      const previewSkip = consumePreviewSyncSuppression(treeId)
-      if (isPreviewActive(treeId) || previewSkip) return
+      if (changeReviewStore.previewFor(treeId) || previewSkip) return
 
       // 1. 本地：立即落盘（Vue 的 watcher 已按 tick 合并同一轮的多处改动，
       //    所以「立即」不会变成每个字段都写一次文件）

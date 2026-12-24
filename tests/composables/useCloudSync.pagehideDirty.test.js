@@ -214,14 +214,20 @@ describe('预览还原后不误推 · suppression 不残留', () => {
     svc.getLocalCloudTs.mockReturnValue(CLOUD_TS)
     svc.pushTree.mockResolvedValue({ updatedAt: '2026-12-18T09:00:00.000001+00:00' })
 
-    // 模拟一次预览：临时改内存 → 还原，并标记「这次还原要跳过同步」
-    const { beginPreview, endPreview } = await import('../../src/services/previewGuard.js')
-    beginPreview(id)
+    // 模拟一次预览：登记预览态 → 临时改内存 → 还原 → 退出预览
+    const { useChangeReviewStore } = await import('../../src/stores/changeReviewStore.js')
+    const { exitPreview } = await import('../../src/services/previewSyncSuppression.js')
+    const reviewStore = useChangeReviewStore()
+    const snapshot = { members: [{ id: 1, name: '甲' }], relationships: [], titleAliases: {} }
+    reviewStore.setPreview(id, 'sub-1', {}, snapshot)
     tree.members = [{ id: 1, name: '甲' }, { id: 9, name: '预览的人' }]
     await nextTick()
-    tree.members = [{ id: 1, name: '甲' }]
-    endPreview(id)
+    exitPreview({ treeStore: tree, reviewStore }, { treeId: id, snapshot })
     await drain()
+
+    // 预览与还原都不落盘：磁盘上仍是正式内容（预览不能污染本地副本）
+    const onDisk = JSON.parse(localStorage.getItem(`zu_pu_tree_${id}`))
+    expect(onDisk.members.map((m) => m.id)).toEqual([1])
 
     expect(svc.pushTree).not.toHaveBeenCalled()
 
@@ -231,6 +237,9 @@ describe('预览还原后不误推 · suppression 不残留', () => {
     await new Promise((r) => setTimeout(r, 900))
 
     expect(svc.pushTree).toHaveBeenCalled()
+    // 真实编辑必须落盘（抑制标记不能被误用在这一轮）
+    const afterEdit = JSON.parse(localStorage.getItem(`zu_pu_tree_${id}`))
+    expect(afterEdit.members.map((m) => m.id)).toEqual([1, 2])
     scope.stop()
   })
 })

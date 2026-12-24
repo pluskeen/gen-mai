@@ -31,7 +31,7 @@ vi.mock('element-plus', () => ({
 import { useChangePreview } from '../../src/composables/useChangePreview.js'
 import { useChangeReview } from '../../src/composables/useChangeReview.js'
 import { useChangeSubmit } from '../../src/composables/useChangeSubmit.js'
-import { resetPreviewGuardForTests, isPreviewActive } from '../../src/services/previewGuard.js'
+import { resetPreviewSyncSuppressionForTests } from '../../src/services/previewSyncSuppression.js'
 import { useChangeReviewStore } from '../../src/stores/changeReviewStore.js'
 import { useTreeStore } from '../../src/stores/treeStore.js'
 import { installLocalStorageMock } from '../helpers/localStorageMock.js'
@@ -91,7 +91,7 @@ function setup({ localTs = CLOUD_TS, members = [], relationships = [], items = [
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
-  resetPreviewGuardForTests()
+  resetPreviewSyncSuppressionForTests()
 })
 
 describe('useChangePreview · 进入与还原', () => {
@@ -119,7 +119,8 @@ describe('useChangePreview · 进入与还原', () => {
     preview.stop({ silent: true })
     expect(preview.active.value).toBe(false)
     expect(tree.members).toEqual(snapshot)
-    expect(isPreviewActive(TREE_ID)).toBe(false)
+    // 预览态唯一真相在 store：退出后不该再认为这棵树在预览
+    expect(useChangeReviewStore().previewFor(TREE_ID)).toBeNull()
   })
 
   it('预览删除成员时保留幽灵：图里仍在，但打上待删除标记', async () => {
@@ -454,25 +455,77 @@ describe('useChangePreview · 门槛与互斥', () => {
 
 describe('useChangePreview · 抑制同步标记不泄漏', () => {
   /**
-   * endPreview 会记下「下一次该树的 watcher 只落盘、不同步」。
+   * 退出预览会记下「下一次该树的 watcher 只落盘、不同步」。
    * useCloudSync 的 watcher 只有在真的发生数据变化时才消费这个标记。
    * 若预览中途没有引起任何变化（例如预览的包没有任何条目生效，
    * 或画布已被别的路径还原），标记就一直留着 —— 下一次真实编辑
    * 会被误判成「预览还原」，跳过云端同步。
    */
   it('连续两次预览 / 取消，suppression 只应留下一次', async () => {
-    // 直接检验 previewGuard 的一次性语义：
-    const { endPreview, consumePreviewSyncSuppression, beginPreview } =
-      await import('../../src/services/previewGuard.js')
-    resetPreviewGuardForTests()
+    // 直接检验一次性标记的语义（与「哪棵树在预览」是两件事，后者只看 store）
+    const { markPreviewEnded, consumePreviewSyncSuppression } =
+      await import('../../src/services/previewSyncSuppression.js')
+    resetPreviewSyncSuppressionForTests()
 
     for (let i = 0; i < 2; i++) {
-      beginPreview(TREE_ID)
-      endPreview(TREE_ID)
+      markPreviewEnded(TREE_ID)
     }
 
     // 只有一次消费机会：第一次拿到 true，第二次必须是 false
     expect(consumePreviewSyncSuppression(TREE_ID)).toBe(true)
     expect(consumePreviewSyncSuppression(TREE_ID)).toBe(false)
+  })
+})
+
+describe('预览态的唯一真相在 store', () => {
+  /**
+   * 「哪棵树在预览」只能有一处记录（changeReviewStore.previewTreeId）。
+   * 早先 previewGuard 里还存了一份 previewingId，两处要各自 begin/end，
+   * 任何一条路径漏掉一边就会出现「画布仍只读但已不认为在预览」这类错位。
+   */
+  it('进入预览即写入 store，退出后清空；不依赖任何模块级镜像', async () => {
+    const items = [
+      {
+        id: 'i1',
+        kind: 'member_add',
+        targetMemberId: 9,
+        before: {},
+        after: { name: '新人', gender: 'female', phones: [], attrs: {} },
+        status: 'pending',
+      },
+    ]
+    const { review, preview } = setup({ members: [member(1, '甲')], items })
+    await review.refresh()
+    const store = useChangeReviewStore()
+
+    expect(store.previewFor(TREE_ID)).toBeNull()
+
+    await preview.start({ submissionId: SUB_ID, items })
+    expect(store.previewFor(TREE_ID)?.submissionId).toBe(SUB_ID)
+
+    preview.stop({ silent: true })
+    expect(store.previewFor(TREE_ID)).toBeNull()
+  })
+
+  it('exitPreview 还原快照 + 记抑制 + 清状态，三件事成套', async () => {
+    const { exitPreview, consumePreviewSyncSuppression } =
+      await import('../../src/services/previewSyncSuppression.js')
+    const store = useChangeReviewStore()
+    const tree = useTreeStore()
+    tree.loadTree(TREE_ID)
+
+    const snapshot = {
+      members: [member(1, '甲')],
+      relationships: [],
+      titleAliases: {},
+    }
+    store.setPreview(TREE_ID, SUB_ID, {}, snapshot)
+    tree.members = [member(1, '甲'), member(9, '预览的人')]
+
+    exitPreview({ treeStore: tree, reviewStore: store }, { treeId: TREE_ID, snapshot })
+
+    expect(tree.members.map(m => m.id)).toEqual([1])
+    expect(store.previewFor(TREE_ID)).toBeNull()
+    expect(consumePreviewSyncSuppression(TREE_ID)).toBe(true)
   })
 })

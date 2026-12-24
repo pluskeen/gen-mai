@@ -314,6 +314,22 @@ export const useTreeStore = defineStore('tree', () => {
     normalizeUnions()
   }
 
+  /**
+   * 预览还原：用快照覆盖内存图。
+   *
+   * 刻意**不**置 programmaticLoad：置了会让 useCloudSync 的 watcher 走
+   * 「程序性装载」分支提前返回，于是「跳过一次同步」的抑制标记没人消费、
+   * 留到下一次真实编辑，把它静默吞掉。还原这一轮由抑制标记拦住即可。
+   *
+   * 与 applyHistorySnapshot 的区别：不做 normalizeUnions / reserveLoadedIds
+   * —— 快照本身就是一份合法的完整状态，再加工会改掉用户数据。
+   */
+  function restorePreviewSnapshot(snap) {
+    members.value = JSON.parse(JSON.stringify(snap?.members ?? []))
+    relationships.value = JSON.parse(JSON.stringify(snap?.relationships ?? []))
+    titleAliases.value = { ...(snap?.titleAliases ?? {}) }
+  }
+
   /** 把当前 state 写入 localStorage，落到指定族谱 id 下 */
   function saveTree(id) {
     if (!id) return
@@ -350,6 +366,7 @@ export const useTreeStore = defineStore('tree', () => {
     loadTree,
     saveTree,
     applyHistorySnapshot,
+    restorePreviewSnapshot,
     consumeActionDesc,
     normalizeUnions,
     listParentIdsFor: (memberId) => listParentIds(memberId, relationships.value),

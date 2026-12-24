@@ -504,7 +504,11 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 **进入预览**：拍独立预览快照 → `planClosure`（整包开放条目）→ `detectConflicts` → `buildPreviewGraph`（与 `applyItems` 同源，唯一差别是删除只留幽灵占位、不真移除，含 `implied`）→ 写入本地树仅作展示；给受影响成员 / 关系打预览标记。`pauseHistory`，结束 `resumeHistory`；不写提交状态、不置「待提交」脏语义、不触发同步。画布只读。
 
-**退出预览**：还原预览快照、清标记。触发点：点 `取消预览`、切换激活树、点 `接受` / `拒绝`（先还原再走原流程）、开始 `同步`、离开编辑页。同时最多一个预览包。
+**状态唯一真相**：`changeReviewStore.previewTreeId` / `previewSubmissionId` / `previewMarks` / `previewSnapshot`。**先写 store 再改树**——`useCloudSync` 的 watcher 靠它判定预览态，顺序反了这一轮改动会被当成用户编辑落盘并排队推云。「哪棵树在预览」不再另存模块级变量，避免两处各记一份、某条路径漏掉一边。
+
+**退出预览**：还原预览快照 → 记一次性「跳过一次同步」标记 → 清 store 状态，三件事成套收在 `exitPreview()`（`src/services/previewSyncSuppression.js`），`useChangePreview.stop`、切树、`Home` 卸载都走它。触发点：点 `取消预览`、切换激活树、点 `接受` / `拒绝`（先还原再走原流程）、开始 `同步`、离开编辑页。同时最多一个预览包。
+
+还原那一次不能标 `programmaticLoad`：watcher 会在「程序性装载」分支提前返回，抑制标记没人消费，反而把**下一次真实编辑**吞掉（静默不同步）。抑制标记在 watcher 里紧随 `previewFor()` 判定消费，一次即失效。
 
 **预览跨抽屉存活**：预览是画布状态，不是抽屉状态。关掉审合抽屉预览继续留在画布上，状态条显示 `预览中 · 未写入正式流程`（虚线勾边），点状态条重新打开抽屉即可 `取消预览`。只有上面的触发点会真正结束预览。
 
@@ -701,6 +705,8 @@ query = query.eq('status', 'pending')
 | 状态条 20 秒轮询；隐藏时暂停 | `tests/utils/statusPoll.test.js` |
 | owner 对齐按微秒比较 | `tests/utils/cloudTimestamp.test.js`、`tests/composables/useCloudSync.ownerAlign.test.js` |
 | 关页脏标记与登录补传 | `tests/services/cloudDirty.test.js`、`tests/composables/useCloudSync.pagehideDirty.test.js` |
+| 预览抑制同步标记一次即失效；随后真实编辑照常同步 | `tests/composables/useCloudSync.pagehideDirty.test.js` |
+| 预览态唯一真相在 store；exitPreview 还原 + 记抑制 + 清状态成套 | `tests/composables/useChangePreview.test.js` |
 | 本地立即落盘、云同步 800ms 防抖、卸载收口 | `tests/composables/useCloudSync.saveSchedule.test.js` |
 | editor 拉取须换基线；有未交改动不得覆盖 | `tests/composables/useCloudSync.editorPull.test.js` |
 | 收缩确认按待推送 payload 计数 | `tests/composables/useCloudSync.shrinkPayload.test.js` |

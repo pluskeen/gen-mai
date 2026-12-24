@@ -16,7 +16,7 @@ import { ElMessage } from 'element-plus'
 import { computed, watch } from 'vue'
 import { buildPreviewGraph } from '../services/changeApply'
 import { pauseHistory, resumeHistory } from '../services/historyService'
-import { beginPreview, endPreview } from '../services/previewGuard'
+import { exitPreview } from '../services/previewSyncSuppression'
 import { useChangeReviewStore } from '../stores/changeReviewStore'
 import { useTreeStore } from '../stores/treeStore'
 
@@ -70,21 +70,30 @@ export function useChangePreview(review, treeIdRef) {
       implied: plan.implied,
     })
 
-    // 快照取自 planSelection 拍下的同一份 before，保证取消后回到原样
+    // 顺序要紧：先把「正在预览」记进 store，再改树。
+    // useCloudSync 的 watcher 靠 store 判定预览态，若先改树后登记，
+    // 这一轮 watcher 会把预览内容当成用户编辑、落盘并排队推云（§8.3.1）。
+    // 快照取自 planSelection 拍下的同一份 before，保证取消后回到原样。
+    reviewStore.setPreview(id, subId, previewMarks, plan.before)
+    let failure = null
     pauseHistory()
     try {
-      beginPreview(id)
-      treeStore.members = graph.members
-      treeStore.relationships = graph.relationships
-      treeStore.titleAliases = { ...graph.titleAliases }
-      reviewStore.setPreview(id, subId, previewMarks, plan.before)
-    } catch (e) {
-      endPreview(id)
-      review.restoreLocal(plan.before)
-      reviewStore.clearPreview()
-      return { ok: false, reason: e?.message ?? '预览失败' }
+      try {
+        treeStore.members = graph.members
+        treeStore.relationships = graph.relationships
+        treeStore.titleAliases = { ...graph.titleAliases }
+      } catch (e) {
+        failure = e
+        // 还原也不能进历史（预览不算用户编辑），所以放在同一个暂停区间内
+        treeStore.restorePreviewSnapshot(plan.before)
+      }
     } finally {
       resumeHistory()
+    }
+
+    if (failure) {
+      reviewStore.clearPreview()
+      return { ok: false, reason: failure?.message ?? '预览失败' }
     }
 
     return { ok: true, marks: previewMarks }
@@ -92,25 +101,14 @@ export function useChangePreview(review, treeIdRef) {
 
   /**
    * 取消预览：整图还原到预览前。
+   * 还原 / 抑制标记 / 清状态三件事收在 exitPreview 里，与 Home 卸载共用一套。
    * @param {{ silent?: boolean }} [options]
    */
   function stop({ silent = false } = {}) {
-    const id = treeId()
-    const snapshot = reviewStore.previewSnapshot
-    const owned = reviewStore.previewTreeId
-
-    // 只有当前树在预览时才还原，避免把别的树的快照套到本树上
-    if (id && owned === id && snapshot) {
-      pauseHistory()
-      try {
-        review.restoreLocal(snapshot)
-      } finally {
-        resumeHistory()
-      }
-    }
-
-    endPreview(owned ?? id)
-    reviewStore.clearPreview()
+    exitPreview(
+      { treeStore, reviewStore },
+      { treeId: treeId(), snapshot: reviewStore.previewSnapshot, silent },
+    )
     if (!silent) ElMessage.info('已取消预览')
     return { ok: true }
   }
