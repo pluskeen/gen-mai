@@ -43,9 +43,9 @@ npm install
 cp .env.example .env
 ```
 
-按 [Supabase 配置说明](#supabase-配置说明) 填入 `VITE_SUPABASE_URL`、`VITE_SUPABASE_PUBLISHABLE_KEY`、`VITE_TURNSTILE_SITE_KEY`。`.env` 已加入 `.gitignore`，不会提交到版本库。
+按 [Supabase 配置说明](#supabase-配置说明) 填入 `VITE_SUPABASE_URL`、`VITE_SUPABASE_PUBLISHABLE_KEY`、`VITE_TURNSTILE_SITE_KEY`。
 
-> 本地自测可把 `VITE_TURNSTILE_SITE_KEY` 留空：前端会隐藏人机校验并跳过 `verify-turnstile` 调用（登录/注册仍走 Supabase 原生接口）。上线前务必补上，否则等于没有防刷。
+> 本地自测可把 `VITE_TURNSTILE_SITE_KEY` 留空：前端会隐藏人机校验并跳过 `verify-turnstile` 调用。上线前务必补上，否则等于没有防刷。
 
 **4. 运行开发服务器**
 
@@ -59,14 +59,10 @@ npm run dev
 
 本项目依赖 Supabase 提供数据库、认证与 Edge Functions 能力，需要自建一个 Supabase 项目：
 
-1. 在 [Supabase](https://supabase.com) 创建项目，打开 **Settings → API Keys**：
-   - **Publishable**（`sb_publishable_...`）→ 前端 `.env` 的 `VITE_SUPABASE_PUBLISHABLE_KEY`
-   - **Secret**（`sb_secret_...`）→ 仅 Edge Function 使用（平台注入 `SUPABASE_SECRET_KEYS`），**不要**放进前端
-2. 按 [`supabase/README.md`](supabase/README.md) 执行全量初始化 SQL。
-3. 部署 Edge Functions（`share-tree` / `verify-turnstile` / `delete-account`）。  
-   运行时自动注入 `SUPABASE_URL`、`SUPABASE_PUBLISHABLE_KEYS`、`SUPABASE_SECRET_KEYS`（后两者为 JSON，取 `default`）。
+1. 在 [Supabase](https://supabase.com) 创建项目，可以拿到 **Project URL** 写入 `VITE_SUPABASE_URL`。
+2. 打开 **Settings → API Keys**，找到 **Publishable key** 写入前端 `.env` 的 `VITE_SUPABASE_PUBLISHABLE_KEY`。
+3. 按 [`supabase/README.md`](supabase/README.md) 执行全量初始化 SQL，部署 Edge Functions。
 4. Turnstile：同一 Site 的 **Site Key**（前端）与 **Secret Key**（`TURNSTILE_SECRET_KEY`）。
-5. 将 Project URL、Publishable Key、Turnstile Site Key 填入 `.env`。
 
 ## 常用命令
 
@@ -76,21 +72,6 @@ npm run dev
 | `npm run build` | 生产构建 |
 | `npm run test:watch` | 监听模式运行测试 |
 | `npm run test:kinship` | 运行称呼回归脚本 |
-
-## 关系称呼说明
-
-称谓计算为自研流水线（路径 → 原子链 → `relationCode` → 自有词库查词）：
-
-- 运行时只查自有词库（`src/data/kinship-lexicon.json`，唯一手维资产），不调用外部库，也不存在第二份词表
-- 领养 / 继亲 / 离异 / 伴侣原子与词条同样存放在该词库内
-- 支持路径可读性规则重写（如直系链路压缩）
-- 词库维护有工具兜底：词库脚本（`kinship-lexicon-format` / `kinship-lexicon-lint`，本地保留、不入库）保证「一键一行」形态，并校验原子语法、排行完整性、孪生与代数塌缩
-- `relationship.js` 仅作开发期素材（`devDependencies`），可删可改，不构成约束：见 [`docs/kinship-lexicon-facts.md`](docs/kinship-lexicon-facts.md)
-
-## 规划文档
-
-- 产品路线：[`docs/product-roadmap.md`](docs/product-roadmap.md)
-- 协作（变更审合模型，已实现）：[`docs/collaboration-mvp.md`](docs/collaboration-mvp.md)
 
 ## 交流群
 
