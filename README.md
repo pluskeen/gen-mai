@@ -1,26 +1,8 @@
-﻿# 根脉 - 家族族谱管理系统
+﻿# 根脉
 
-一个基于 Vue 3 + Element Plus 的家族族谱管理应用，支持本地编辑、关系称呼计算、云同步与只读分享。
+家/族谱管理应用，支持本地/协作编辑、关系称呼计算、云同步、分享/下载。
 
 项目官网：https://genmai.xyz
-
-## 主要功能
-
-- 族谱可视化：树形布局展示成员与关系
-- 成员管理：新增、编辑、删除成员信息
-- 关系管理：通过「添加父母 / 子女 / 兄弟姐妹 / 配偶」建立关系（不再提供手工任意连线），右键「管理婚姻」以列表查看婚姻 / 伴侣记录，并通过二级弹框新增或修改（婚序、存续 / 离婚状态、可选填离婚日期，支持公历 / 农历）；婚姻支持多段并存或严格一夫一妻（按族谱设置），多段婚姻按先后记为一婚 / 二婚 / 三婚，另有离异与非婚伴侣，子女可指明另一方父母或标为不详
-- 关系存储：与性别无关，亲子只存「父母 → 子女」一条（亲生 / 领养），兄弟姐妹只存一条并记录长者，父 / 母 / 兄 / 弟等称谓由成员性别推导；旧版本的本地数据与备份文件不再兼容
-- 继亲称谓：继母、继父、继子女（父亲的其他妻子均称继母，离异的称前继母），以及同父异母 / 同母异父等标签；伴侣所生子女标「非婚生」，默认不随分享与海报导出
-- 称呼计算：基于关系路径自动推导中文称呼
-- 云同步：与 Supabase 进行族谱数据同步
-- 只读分享：通过 token 链接查看族谱
-
-## 技术栈
-
-- 前端：Vue 3、Pinia、Vue Router、Element Plus
-- 构建：Vite
-- 测试：Vitest
-- 后端能力：Supabase（数据库、认证、Edge Functions）
 
 ## 本地开发
 
@@ -43,9 +25,30 @@ npm install
 cp .env.example .env
 ```
 
-按 [Supabase 配置说明](#supabase-配置说明) 填入 `VITE_SUPABASE_URL`、`VITE_SUPABASE_PUBLISHABLE_KEY`、`VITE_TURNSTILE_SITE_KEY`。
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `VITE_SUPABASE_URL` | 是 | Supabase 项目 URL（`https://<ref>.supabase.co`） |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | 是 | Publishable key（`sb_publishable_...`） |
+| `VITE_TURNSTILE_SITE_KEY` | 生产必填 | 登录 / 注册人机校验的 Site Key |
+| `VITE_APP_NAME` | 否 | 预留，当前代码未读取 |
 
-> 本地自测可把 `VITE_TURNSTILE_SITE_KEY` 留空：前端会隐藏人机校验并跳过 `verify-turnstile` 调用。上线前务必补上，否则等于没有防刷。
+- **Supabase**：新建项目后到 **Settings → API Keys** 取 Project URL 与 Publishable key；数据库与 Edge Functions 按 [`supabase/README.md`](supabase/README.md) 初始化。
+- **认证回跳**（**Authentication → URL Configuration**）：注册确认 / 找回密码的邮件链接必须落在白名单，否则会退回 Site URL。
+  - **Site URL** 始终填线上地址 `https://genmai.xyz`（兜底值，改成 localhost 会让线上用户收到的邮件指向本机）。
+  - **Redirect URLs** 本地与线上都加上（`/**` 可跨 `/`，以后加页面不用回来改）：
+
+    ```
+    https://genmai.xyz/**
+    http://localhost:6230/**
+    http://127.0.0.1:6230/**
+    ```
+- **Turnstile**：需要两把 Key。Site Key（公开）填进 `.env`；Secret Key（私密）只配在服务端：
+
+  ```bash
+  supabase secrets set TURNSTILE_SECRET_KEY=0x4AAA...
+  ```
+
+  留空 = 前端整体关闭人机校验（仅本地自测）；只配 Site Key 会因服务端缺 Secret 报「人机验证失败」。
 
 **4. 运行开发服务器**
 
@@ -55,23 +58,16 @@ npm run dev
 
 默认监听 `http://localhost:6230`。
 
-## Supabase 配置说明
-
-本项目依赖 Supabase 提供数据库、认证与 Edge Functions 能力，需要自建一个 Supabase 项目：
-
-1. 在 [Supabase](https://supabase.com) 创建项目，可以拿到 **Project URL** 写入 `VITE_SUPABASE_URL`。
-2. 打开 **Settings → API Keys**，找到 **Publishable key** 写入前端 `.env` 的 `VITE_SUPABASE_PUBLISHABLE_KEY`。
-3. 按 [`supabase/README.md`](supabase/README.md) 执行全量初始化 SQL，部署 Edge Functions。
-4. Turnstile：同一 Site 的 **Site Key**（前端）与 **Secret Key**（`TURNSTILE_SECRET_KEY`）。
-
 ## 常用命令
 
 | 命令 | 说明 |
 |------|------|
 | `npm run dev` | 启动开发服务器（端口 6230） |
-| `npm run build` | 生产构建 |
+| `npm run build` | 生产构建（输出 `dist/`） |
+| `npx vitest run` | 跑一遍全部单测 |
 | `npm run test:watch` | 监听模式运行测试 |
 | `npm run test:kinship` | 运行称呼回归脚本 |
+| `npm run deploy` | 构建并推 Cloudflare Pages（需先 `npx wrangler login`） |
 
 ## 交流群
 

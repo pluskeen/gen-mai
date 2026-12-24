@@ -1,13 +1,5 @@
 # Supabase 数据库
 
-## Schema
-
-业务结构只维护一份全量脚本，可重复执行（先 `DROP … CASCADE` 再重建，**会清空业务表数据**）：
-
-```
-migrations/20261204000001_init_schema.sql
-```
-
 | 表 | 说明 |
 |----|------|
 | `trees` | 族谱元数据（名称、称谓别名、日期偏好、婚姻制度）。**不含分享密钥**。同一账号下名称唯一（`trees_user_name_unique`） |
@@ -33,7 +25,6 @@ migrations/20261204000001_init_schema.sql
 - 脚本**幂等**（可重复执行），每次先 `DROP … CASCADE` 再重建。
 - 代价是**会清空业务表数据**，因此只适用于开发 / 测试环境；线上数据请先导出。
 - **可以新增增量迁移**（`migrations/<时间戳>_*.sql`），用于已上线的库平滑升级、保住数据。
-- **但必须同一提交内同步改 `20261204000001_init_schema.sql`**：增量只服务存量库，init 永远是「最新状态的完整快照」。不这样做的后果是结构性漂移（历史上曾因 `push_tree` 版本不同步，导致新环境缺少列权限与结构校验）。
 - 判断标准：把 init 全文在新库跑一遍，结果应与「旧库 + 全部增量」逐表逐列一致。
 
 ## Edge Functions
@@ -56,13 +47,9 @@ supabase functions deploy invite-tree
 supabase functions deploy tree-changes
 supabase functions deploy delete-account
 supabase functions deploy verify-turnstile
+
+# verify-turnstile 必须配置：缺了它函数直接返回 500，登录 / 注册全部失败
+supabase secrets set TURNSTILE_SECRET_KEY=0x4AAA...
 ```
 
-## API 密钥
-
-| 用途 | 用什么 | 放哪 |
-|------|--------|------|
-| 前端 / supabase-js | Publishable（`sb_publishable_...`） | `.env` → `VITE_SUPABASE_PUBLISHABLE_KEY` |
-| Edge Function | Publishable / Secret | 平台注入 `SUPABASE_PUBLISHABLE_KEYS`、`SUPABASE_SECRET_KEYS`（JSON 的 `default`） |
-
-不要使用已废弃的 `anon` / `service_role` 或 `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY`。
+`verify-turnstile` 用的 Secret Key 与前端 `.env` 的 `VITE_TURNSTILE_SITE_KEY` 是**两个不同的值**，详见根目录 README 的「本地开发 → 配置环境变量」。
