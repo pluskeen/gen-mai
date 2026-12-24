@@ -1,9 +1,13 @@
 /**
- * 族谱海报导出：DOM 截图 + Canvas 合成（标题/水印）+ 下载。
+ * 族谱海报导出：DOM 截图 + Canvas 合成（宣纸装帧 / 题签）+ 下载。
  * JSON 数据导入导出见 treeDataExportService。
  */
 
 import { stripPersonalView, stripSensitiveTags } from '../utils/posterPrivacy'
+import {
+  composePosterCanvas,
+  posterUnscaledSize,
+} from '../utils/posterChrome'
 import html2canvas from 'html2canvas-pro'
 
 const ILLEGAL_FILENAME_CHARS = /[\\/:*?"<>|]/g
@@ -58,21 +62,13 @@ function canvasSizeFits(width, height) {
 
 /** 默认超清；仅在超出浏览器画布上限时逐级下调，避免导出直接失败。 */
 export function resolvePosterScale(width, height, preferred = POSTER_EXPORT_SCALE) {
+  const poster = posterUnscaledSize(width, height)
   for (let scale = preferred; scale >= 1; scale -= 1) {
-    const canvasW = width * scale
-    const canvasH = (height + BASE_HEADER_HEIGHT + BASE_FOOTER_HEIGHT) * scale
+    const canvasW = poster.width * scale
+    const canvasH = poster.height * scale
     if (canvasSizeFits(canvasW, canvasH)) return scale
   }
   return 1
-}
-
-function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = reject
-    img.src = src
-  })
 }
 
 /**
@@ -99,53 +95,8 @@ function normalizePosterClone(clonedRoot) {
     face.style.willChange = 'auto'
   })
   clonedRoot.querySelectorAll('.ft-select-check').forEach(node => node.remove())
-}
-
-const BASE_HEADER_TEXT_SIZE = 16
-const BASE_HEADER_LINE_HEIGHT = 18
-const BASE_HEADER_HEIGHT = 160
-const BASE_FOOTER_HEIGHT = 60
-const BASE_PADDING_X = 40
-const BASE_TITLE_Y = 60
-
-/**
- * 合成最终海报画布：标题/树名/日期/成员统计 + 族谱主图 + 版本信息 + 居中水印。
- */
-async function composePosterCanvas({ treeCanvas, treeName, memberCount, generatedAt, scale = 1 }) {
-  const layoutScale = Math.max(scale || 1, 1)
-  const headerTextSize = BASE_HEADER_TEXT_SIZE * layoutScale
-  const headerLineHeight = BASE_HEADER_LINE_HEIGHT * layoutScale
-  const headerHeight = BASE_HEADER_HEIGHT * layoutScale
-  const footerHeight = BASE_FOOTER_HEIGHT * layoutScale
-  const paddingX = BASE_PADDING_X * layoutScale
-  const titleY = BASE_TITLE_Y * layoutScale
-
-  const width = treeCanvas.width
-  const height = treeCanvas.height + headerHeight + footerHeight
-
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')
-
-  ctx.fillStyle = '#ffffff'
-  ctx.fillRect(0, 0, width, height)
-
-  ctx.fillStyle = '#1f1f1f'
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  ctx.font = `bold ${headerTextSize}px sans-serif`
-  ctx.fillText(treeName || '族谱', paddingX, titleY)
-
-  ctx.font = `${headerTextSize}px sans-serif`
-  ctx.fillStyle = '#555555'
-  const dateStr = generatedAt.toLocaleString('zh-CN')
-  ctx.fillText(`生成时间：${dateStr}`, paddingX, titleY + headerLineHeight)
-  ctx.fillText(`成员数：${memberCount}`, paddingX, titleY + headerLineHeight * 2)
-
-  ctx.drawImage(treeCanvas, 0, headerHeight)
-
-  return canvas
+  // 折叠按钮是编辑器控件，成品海报里不该留下
+  clonedRoot.querySelectorAll('.ft-branch-fold').forEach(node => node.remove())
 }
 
 function triggerDownload(canvas, fileName) {
@@ -188,10 +139,13 @@ export async function exportPosterPng({
     scale: exportScale,
     width,
     height,
-    backgroundColor: '#ffffff',
+    backgroundColor: null,
     imageSmoothingQuality: 'high',
     onclone: (clonedDoc, clonedRoot) => {
       clonedRoot.style.zoom = '1'
+      clonedRoot.style.background = 'transparent'
+      if (clonedDoc?.documentElement) clonedDoc.documentElement.style.background = 'transparent'
+      if (clonedDoc?.body) clonedDoc.body.style.background = 'transparent'
       normalizePosterClone(clonedRoot)
       // 海报是给全族人看的通用图：不导「本人」标记，也不导称谓
       stripPersonalView(clonedRoot)
