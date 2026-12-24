@@ -8,7 +8,7 @@
 | `relationships` | 关系；类型仅 `child` / `adopted_child` / `sibling` / `spouse` / `divorced` / `partner` |
 | `tree_collaborators` | 协作者（`editor`，即可提交变更；owner 不在此表，见 `trees.user_id`） |
 | `tree_invites` | 协作邀请链接（一链多人；有效性看 `expires_at` / `revoked_at`） |
-| `tree_change_submissions` | 协作者变更包（一次提交 = 相对某正式版的一组改动；正式树不因此变动） |
+| `tree_change_submissions` | 协作者变更包（一次提交 = 相对某正式版的一组改动；正式树不因此变动）。`accepted` 只在 `push_tree` 事务里写入，因此恒等于「内容已在正式版里」 |
 | `tree_change_items` | 变更包条目（一成员 / 一关系 / 一别名一条；`before` 用于应用前冲突判定） |
 | `feedback` | 意见反馈（anon / authenticated 可 INSERT，不可读） |
 
@@ -35,7 +35,7 @@
 |----------|------|
 | `share-tree` | 只读分享读路径 |
 | `invite-tree` | 协作邀请（创建 / 预览含邀请人 / 接受 / 撤销 / 离开 / 查创建者 / 列表） |
-| `tree-changes` | 协作变更审合（提交 / 列表按作者分组 / 详情 / 整包接受拒绝） |
+| `tree-changes` | 协作变更（提交 / 列表按作者分组 / 详情 / 整包拒绝）。**接受不经过它**：接受只改 owner 本机，随 `push_tree` 的 `p_resolving` 在同步事务里结案 |
 | `delete-account` | 注销账号（清树 + 删 Auth 用户） |
 | `verify-turnstile` | 登录/注册人机校验 |
 

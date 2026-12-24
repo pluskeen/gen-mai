@@ -144,6 +144,8 @@ export const useTreeListStore = defineStore('tree-list', () => {
     localStorage.removeItem(`zu_pu_cloud_dirty_${id}`)
     localStorage.removeItem(`zu_pu_submitted_base_${id}`)
     localStorage.removeItem(`zu_pu_rejected_seen_${id}`)
+    localStorage.removeItem(`zu_pu_accepted_subs_${id}`)
+    localStorage.removeItem(`zu_pu_rejected_subs_${id}`)
   }
 
   /**

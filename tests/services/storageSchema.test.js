@@ -132,21 +132,37 @@ describe("storageSchema", () => {
     expect(localStorage.getItem("zu_pu_tree_t1")).toBe("{}");
   });
 
+  it("升级到 v7 时清掉旧的「已合并待同步」清单，族谱内容不动", () => {
+    localStorage.setItem(STORAGE_SCHEMA_KEY, "6");
+    localStorage.setItem("zu_pu_tree_t1", JSON.stringify({ members: [{ id: 1 }], relationships: [] }));
+    localStorage.setItem("zu_pu_accepted_subs_t1", JSON.stringify(["s1"]));
+
+    ensureStorageSchema();
+
+    expect(localStorage.getItem("zu_pu_accepted_subs_t1")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("zu_pu_tree_t1")).members).toEqual([{ id: 1 }]);
+    expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe(String(STORAGE_SCHEMA_VERSION));
+  });
+
   it("清掉已不在列表中的族谱键，保留草稿与无关项", () => {
     localStorage.setItem("zu_pu_tree_draft", "{}");
     localStorage.setItem("zu_pu_cloud_hash_draft", "keep-hash");
+    localStorage.setItem("zu_pu_accepted_subs_draft", "[]");
     localStorage.setItem("zu_pu_cloud_hash_gone", "orphan-hash");
     localStorage.setItem("zu_pu_cloud_ts_gone", "ts");
     localStorage.setItem("zu_pu_submitted_base_gone", "{}");
+    localStorage.setItem("zu_pu_accepted_subs_gone", "[]");
     localStorage.setItem("viewScheme", "{}");
 
     clearOrphanTreeLocalData(["draft"]);
 
     expect(localStorage.getItem("zu_pu_tree_draft")).toBe("{}");
     expect(localStorage.getItem("zu_pu_cloud_hash_draft")).toBe("keep-hash");
+    expect(localStorage.getItem("zu_pu_accepted_subs_draft")).toEqual("[]");
     expect(localStorage.getItem("zu_pu_cloud_hash_gone")).toBeNull();
     expect(localStorage.getItem("zu_pu_cloud_ts_gone")).toBeNull();
     expect(localStorage.getItem("zu_pu_submitted_base_gone")).toBeNull();
+    expect(localStorage.getItem("zu_pu_accepted_subs_gone")).toBeNull();
     expect(localStorage.getItem("viewScheme")).toBe("{}");
   });
 });

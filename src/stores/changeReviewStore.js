@@ -1,43 +1,42 @@
-import { defineStore } from 'pinia'
-import { ref } from 'vue'
-
 /**
- * 变更审合面板的开关 + 协作写路径闸门（§1.1）+ 提交包预览（§8.3.1）。
+ * 变更审合面板的开关 + 提交包预览（§8.3.1）。
  *
- * 三个入口（顶栏状态条、树列表「我的提交」、审合抽屉）需要打开同一个面板，
- * 而 `publish` 只能有一个来源（Home 的 useCloudSync）。
- * 用这个极小的 store 做开关，把「谁来开」和「谁来发布」解耦，
- * 避免为了传 prop 把 publish 一路往下穿透。
+ * 面板只有顶栏状态条一个入口，但画布（Home/FamilyTree）与抽屉分处两棵树，
+ * 而同步只能有一个来源（Home 的 useCloudSync）。
+ * 用这个极小的 store 做开关，把「谁来开」和「谁来同步」解耦，
+ * 避免为了传 prop 把 syncTree 一路往下穿透。
  *
- * treeId 是「面板正在看的那棵树」，不一定等于 activeTreeId：
- * 从树列表直接打开另一棵树时不会切换激活树。
+ * treeId 必须等于 activeTreeId：画布内存只装得下一棵树，抽屉看别的树时
+ * 接受 / 同步会把内容写到错误的树上（§4.7）。打开前先切树。
  *
- * 提交状态在服务端（pending / accepted / rejected）；
- * 「已发布」由 accepted && resolved_at < trees.updated_at 推导。
- *
- * 闸门：只缓存「前端已确认」的结论——已确认 blocked 时别再发注定被拒的推送。
- * 权威判定在服务端 push_tree（GM425）；默认 unknown 不拦截。
+ * 状态全在服务端（pending / accepted / rejected），本机只多记一份
+ * 「哪些包已合并、待同步」（见 services/localReviewDecisions.js）。
+ * 不再需要前端闸门缓存：同步是唯一写路径，而且它自己就会连带结案。
  */
 
-/** 确认结果的有效期：过期后不再据此短路（服务端仍会兜底） */
-export const GATE_TTL_MS = 10_000
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
 
 export const useChangeReviewStore = defineStore('change-review', () => {
   const visible = ref(false)
   const treeId = ref(null)
 
-  /** 最近一次确认过的树与结论 */
-  const gateTreeId = ref(null)
-  const gateState = ref('unknown') // unknown | clear | blocked
-  const gateVerifiedAt = ref(0)
-  const gateOpenCount = ref(0)
-
   /** 协作者未对齐云端 → 画布只读（展示层） */
   const editorStale = ref(false)
-  /** 仍有 pending 或待发布 accepted → 禁止常规 push（无 TTL，补闸门缓存过期窗口） */
-  const reviewPublishBlocked = ref(false)
   /** 协作者刚从云端对齐本机：状态条须重读基线，避免内存快照落后 */
   const cloudAlignSeq = ref(0)
+
+  /**
+   * 本机两份审合清单被外部改动（拉取覆盖整树时清空）的计数器。
+   *
+   * 抽屉里的 `acceptedIds` / `rejectedEntries` 是 ref 副本；清单被清空后
+   * 不重读就会拿着过期 id 去同步，把「内容已被冲掉」的包标成 accepted。
+   */
+  const localDecisionsSeq = ref(0)
+
+  function noteLocalDecisionsChanged() {
+    localDecisionsSeq.value += 1
+  }
 
   // ── 提交包预览（§8.3.1）────────────────────────────────────
   // 预览是纯展示态：整包临时映到画布、可用虚线区分、随时取消。
@@ -99,60 +98,13 @@ export const useChangeReviewStore = defineStore('change-review', () => {
     visible.value = Boolean(next)
   }
 
-  /**
-   * 记录一次「已确认」的闸门结论。
-   * blocked 的含义：这次常规 push 不该发 —— 要么服务端会拒（仍有开放包），
-   * 要么产品上要求先走审合。
-   * @param {string} id
-   * @param {{ blocked: boolean, openCount?: number, at?: number }} result
-   */
-  function markGateVerified(id, { blocked, openCount = 0, at = Date.now() } = {}) {
-    if (!id) return
-    gateTreeId.value = id
-    gateState.value = blocked ? 'blocked' : 'clear'
-    gateVerifiedAt.value = at
-    gateOpenCount.value = openCount
-  }
-
-  /** 查询失败等：结论不可信，回到「未知」 */
-  function markGateUnknown() {
-    gateState.value = 'unknown'
-    gateVerifiedAt.value = 0
-    gateOpenCount.value = 0
-  }
-
-  /** 当前树的闸门快照；换树后自动视为未知 */
-  function gateFor(id) {
-    if (!id || gateTreeId.value !== id) {
-      return { state: 'unknown', verifiedAt: 0, openCount: 0 }
-    }
-    return {
-      state: gateState.value,
-      verifiedAt: gateVerifiedAt.value,
-      openCount: gateOpenCount.value,
-    }
-  }
-
-  /** 只有「新鲜且确认 blocked」才算确定要拦；其余交给服务端 */
-  function isGateBlocked(id, ttl = GATE_TTL_MS) {
-    const gate = gateFor(id)
-    if (gate.state !== 'blocked') return false
-    return Date.now() - gate.verifiedAt < ttl
-  }
-
-  /** 协作者画布只读：与闸门同一棵树才生效 */
+  /** 协作者画布只读：与当前树一致才生效 */
   function isEditorCanvasReadonly(id) {
-    return Boolean(id) && gateTreeId.value === id && editorStale.value
+    return Boolean(id) && editorStale.value
   }
 
-  /** 状态条一次写入展示层标记（不改变 gateState 结论） */
-  function setCollabGate(id, {
-    editorStale: stale = false,
-    reviewPublishBlocked: reviewBlocked = false,
-  } = {}) {
-    gateTreeId.value = id ?? null
+  function setEditorStale(stale) {
     editorStale.value = Boolean(stale)
-    reviewPublishBlocked.value = Boolean(reviewBlocked)
   }
 
   function noteCloudAligned() {
@@ -160,12 +112,7 @@ export const useChangeReviewStore = defineStore('change-review', () => {
   }
 
   function clearCollabGate() {
-    gateTreeId.value = null
-    gateState.value = 'unknown'
-    gateVerifiedAt.value = 0
-    gateOpenCount.value = 0
     editorStale.value = false
-    reviewPublishBlocked.value = false
   }
 
   return {
@@ -182,20 +129,13 @@ export const useChangeReviewStore = defineStore('change-review', () => {
     isPreviewing,
     setPreview,
     clearPreview,
-    gateTreeId,
-    gateState,
-    gateVerifiedAt,
-    gateOpenCount,
     editorStale,
-    reviewPublishBlocked,
     cloudAlignSeq,
     noteCloudAligned,
-    markGateVerified,
-    markGateUnknown,
-    gateFor,
-    isGateBlocked,
+    localDecisionsSeq,
+    noteLocalDecisionsChanged,
     isEditorCanvasReadonly,
-    setCollabGate,
+    setEditorStale,
     clearCollabGate,
   }
 })

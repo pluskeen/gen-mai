@@ -130,20 +130,3 @@ export function submitChanges({ treeId, basedOnUpdatedAt, basedOnHash, items }) 
 export function listChanges({ treeId, status, limit, cursor } = {}) {
   return invoke({ action: 'list', treeId, status, limit, cursor })
 }
-
-/** 单个变更包详情（包头 + items） */
-export function getChange(submissionId) {
-  return invoke({ action: 'get', submissionId })
-}
-
-/**
- * 整包审合：状态当场写库（§11）。
- * accept = 内容已写入 owner 本地；是否已发布由 resolved_at 与 trees.updated_at 推导。
- * @param {object} params
- * @param {string} params.submissionId
- * @param {'accept'|'reject'} params.decision
- * @param {string} [params.note]
- */
-export function resolveAllChanges({ submissionId, decision, note }) {
-  return invoke({ action: 'resolveAll', submissionId, decision, note })
-}

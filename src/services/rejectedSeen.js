@@ -29,11 +29,6 @@ export function markRejectedSeen(treeId, submissionIds = []) {
   localStorage.setItem(key(treeId), JSON.stringify([...next]))
 }
 
-export function clearRejectedSeen(treeId) {
-  if (!treeId) return
-  localStorage.removeItem(key(treeId))
-}
-
 export function unreadRejectedCount(submissions, treeId) {
   const seen = getSeenRejectedIds(treeId)
   return (submissions ?? []).filter(s => s?.status === 'rejected' && s.id && !seen.has(s.id)).length

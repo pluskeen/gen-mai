@@ -34,7 +34,7 @@ describe('listAllChanges · 翻页', () => {
     expect(data.submissions.map(s => s.id)).toEqual(['s2', 's1'])
   })
 
-  it('owner 跨页按作者合并，并丢掉已发布历史', async () => {
+  it('owner 跨页按作者合并，只留 pending（accepted 已登案不再出现）', async () => {
     api.listChanges
       .mockResolvedValueOnce({
         role: 'owner',

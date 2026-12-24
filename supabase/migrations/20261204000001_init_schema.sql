@@ -5,7 +5,7 @@
 --
 -- 不含：anon 直读分享策略（已改 Edge Function share-tree）
 -- 含协作：tree_collaborators / tree_invites、can_*、归属触发器
--- 正式树（trees / members / relationships）只接受 owner 经 push_tree 发布；
+-- 正式树（trees / members / relationships）只接受 owner 经 push_tree 同步；
 -- 协作者改动一律走变更包 tree_change_submissions / tree_change_items，
 -- 由 owner 审合后写入本机再 push（Edge Function tree-changes 独占读写）。
 -- 协作写路径另需部署 Edge Function invite-tree / tree-changes
@@ -24,6 +24,9 @@ DROP TABLE IF EXISTS public.feedback CASCADE;
 
 DROP FUNCTION IF EXISTS public.push_tree(jsonb, jsonb, jsonb, timestamptz);
 DROP FUNCTION IF EXISTS public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[]);
+DROP FUNCTION IF EXISTS public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[], uuid[]);
+DROP FUNCTION IF EXISTS public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[], jsonb[]);
+DROP FUNCTION IF EXISTS public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[], jsonb);
 DROP FUNCTION IF EXISTS public.push_tree_raw(jsonb, jsonb, jsonb, timestamptz);
 DROP FUNCTION IF EXISTS public.compute_tree_hash_from_db(text);
 DROP FUNCTION IF EXISTS public.compute_tree_content_hash(jsonb, jsonb, jsonb);
@@ -200,7 +203,7 @@ ALTER TABLE public.tree_collaborators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tree_invites ENABLE ROW LEVEL SECURITY;
 
 -- ── tree_change_submissions / tree_change_items（变更审合）──────
--- 正式树只接受 owner 发布；协作者的改动先落这里，由 owner 整包审合。
+-- 正式树只接受 owner 同步；协作者的改动先落这里，由 owner 整包审合。
 -- 读写全部走 Edge Function tree-changes（service_role），故整表 REVOKE，
 -- 仅 author 能读自己的提交需在前端经 Edge 取，不开放直读，避免互看他人包。
 CREATE TABLE public.tree_change_submissions (
@@ -250,10 +253,10 @@ COMMENT ON TABLE public.tree_change_submissions IS
 COMMENT ON COLUMN public.tree_change_submissions.based_on_hash IS
   '提交时基于的正式版内容指纹；与 trees.content_hash 比较判断是否陈旧。时间戳仅作审计，不参与陈旧判定';
 COMMENT ON COLUMN public.tree_change_submissions.status IS
-  'pending=待合并 / accepted=已接受（内容已写入 owner 本地）/ rejected=已拒绝。'
-  '「已发布」由 accepted 且 resolved_at < trees.updated_at 推导';
+  'pending=待合并 / accepted=已接受（同步事务内写入，内容已在正式版里）/ rejected=已拒绝。'
+  'accepted 恒等于已上云，不存在「已发布 / 待发布」的时间推导';
 COMMENT ON COLUMN public.tree_change_submissions.resolved_at IS
-  '结案时刻。accepted 取接受动作时刻（不可取 push 之后），否则会永久判成待发布';
+  '结案时刻，仅作审计。pending 为 NULL；accepted 取 push_tree 写入正式版的同一事务时刻；rejected 取拒绝时刻';
 COMMENT ON COLUMN public.tree_change_submissions.resolve_note IS
   '拒绝原因。仅 rejected 可有值，1–100 字；作者在「我的提交」可见';
 COMMENT ON TABLE public.tree_change_items IS
@@ -342,7 +345,7 @@ STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-  -- 正式树只接受 owner 发布；协作者改动走变更包，不在此函数语义内。
+  -- 正式树只接受 owner 同步；协作者改动走变更包，不在此函数语义内。
   -- 保留本函数是为了「能否打开编辑界面 / 提交变更包」这类只读判断，
   -- 不要用它作为 trees / members / relationships 的写策略。
   SELECT public.is_tree_owner(tid)
@@ -642,7 +645,7 @@ COMMENT ON FUNCTION public.compute_tree_hash_from_db(text) IS
 -- p_tree：{ id, name, title_aliases, date_calendar, marriage_policy }
 -- p_members / p_relationships：snake_case 行数组（不含 tree_id / user_id，由函数补齐）
 -- p_expected_updated_at：乐观锁基准；非 NULL 且云端 updated_at 已变化时抛 SQLSTATE GM409
--- 仅 owner 可发布：非 owner 一律 42501，改走变更包（Edge tree-changes）由 owner 审合
+-- 仅 owner 可同步：非 owner 一律 42501，改走变更包（Edge tree-changes）由 owner 审合
 --
 -- SECURITY DEFINER：列级权限收回 trees.updated_at 后，SECURITY INVOKER 无法写该列。
 -- 函数内部已做完整鉴权（auth.uid + is_tree_owner），提权不扩大攻击面。
@@ -762,7 +765,7 @@ COMMENT ON FUNCTION public.validate_tree_payload(jsonb, jsonb) IS
 REVOKE ALL ON FUNCTION public.validate_tree_payload(jsonb, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.validate_tree_payload(jsonb, jsonb) TO authenticated, service_role;
 
--- 原发布逻辑（鉴权 / 校验 / 写入 / 推进 updated_at）。
+-- 原同步逻辑（鉴权 / 校验 / 写入 / 推进 updated_at）。
 -- 不直接对客户端暴露：外层 push_tree 负责指纹记账与幂等还原。
 CREATE OR REPLACE FUNCTION public.push_tree_raw(
   p_tree                jsonb,
@@ -812,7 +815,7 @@ BEGIN
     -- 首次创建：调用者成为 owner
     v_owner := v_uid;
   ELSIF v_owner <> v_uid THEN
-    -- 正式树只接受 owner 发布。协作者不在此写入，改走变更包（Edge tree-changes），
+    -- 正式树只接受 owner 同步。协作者不在此写入，改走变更包（Edge tree-changes），
     -- 由 owner 审合后写入自己的本机再 push。
     RAISE EXCEPTION 'only tree owner can publish' USING ERRCODE = '42501';
   END IF;
@@ -935,12 +938,23 @@ REVOKE ALL ON FUNCTION public.push_tree_raw(jsonb, jsonb, jsonb, timestamptz)
   FROM PUBLIC, anon, authenticated;
 
 -- ── push_tree：幂等包装（客户端唯一入口）─────────────────────
--- 不重写上面 170 行主体（重写极易引入回归），只加两层：
---   0. 发布闸门（§1.1 A）：树上仍有未处理变更包时拒绝推进 tip。
---      例外只给「本次发布会一并记账」的那些包（p_resolving）。
+-- 不重写上面 170 行主体（重写极易引入回归），只加四层：
 --   1. 调用 raw 完成鉴权、校验、写入、推进 updated_at
 --   2. 按库内实际行算指纹并落库到 trees.content_hash
 --   3. 若指纹与推送前完全一致 → 本次推送没改变任何数据，把 updated_at 还原
+--   4. p_resolving 里的包标成 accepted，p_rejecting 里的包标成 rejected
+--
+-- **没有闸门**：树上仍有 pending 包也允许推进正式版。理由：
+--   · 闸门并不能杜绝「多次同步导致协作者反复要合并」，只要在同步之间
+--     还有人提交，就一定存在陈旧包；
+--   · 它换来的是「一个人没审完，owner 什么都推不上去」，退出登录也会被锁；
+--   · 陈旧包本来就由 BASE_STALE + 抽屉的冲突提示兜底，不需要额外一刀切。
+--
+-- 「接受 / 拒绝」都不单独写库：owner 在本机处理完，同步时把两份 id 清单
+-- 一并传进来，由本函数在**同一个事务**里完成「正式版写入」+「包结案」。
+-- 任一步失败整体回滚，所以不会出现「内容已上云、包还是 pending」或
+-- 「包已 accepted、内容没上云」。本机数据丢了也不影响库里的内容一致性：
+-- 未传的包仍是 pending，下次登录照常出现在抽屉里。
 --
 -- 返回类型仍是 timestamptz，前端 / Edge Function / e2e 的调用方式不变。
 CREATE OR REPLACE FUNCTION public.push_tree(
@@ -948,7 +962,8 @@ CREATE OR REPLACE FUNCTION public.push_tree(
   p_members             jsonb,
   p_relationships       jsonb,
   p_expected_updated_at timestamptz DEFAULT NULL,
-  p_resolving           uuid[] DEFAULT NULL
+  p_resolving           uuid[] DEFAULT NULL,
+  p_rejecting           jsonb  DEFAULT NULL
 )
 RETURNS timestamptz
 LANGUAGE plpgsql
@@ -956,42 +971,17 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_tree_id  text := p_tree->>'id';
-  v_uid      uuid := auth.uid();
-  v_owner    uuid;
-  v_blocking integer;
-  v_old_ts   timestamptz;
-  v_old_hash text;
-  v_new_hash text;
-  v_ts       timestamptz;
+  v_tree_id   text := p_tree->>'id';
+  v_uid       uuid := auth.uid();
+  v_owner     uuid;
+  v_old_ts    timestamptz;
+  v_old_hash  text;
+  v_new_hash  text;
+  v_ts        timestamptz;
+  v_unresolved integer;
 BEGIN
-  -- 发布闸门：只约束「能通过鉴权的 owner」。
-  -- 非 owner 交给 raw 抛 42501，避免这里先泄露「该树有未处理提交」。
-  -- 新树（v_owner IS NULL）没有变更包，闸门自然放行。
-  SELECT user_id INTO v_owner FROM public.trees WHERE id = v_tree_id;
-  IF v_owner IS NULL OR v_owner IS NOT DISTINCT FROM v_uid THEN
-    -- 未结案 = pending，或尚未发布的 accepted（resolved_at > trees.updated_at）。
-    --    待发布 accepted 必须拦住：内容只在 owner 本地；若放行其它 push，
-    --    updated_at 一推进就会被「已发布」推导误判，内容静默丢失。
-    --    已发布的 accepted 不再拦，否则第一次协作发布后常规同步会永久 GM425。
-    SELECT count(*)
-      INTO v_blocking
-      FROM public.tree_change_submissions s
-      JOIN public.trees t ON t.id = s.tree_id
-     WHERE s.tree_id = v_tree_id
-       AND (
-         s.status = 'pending'
-         OR (s.status = 'accepted' AND s.resolved_at > t.updated_at)
-       )
-       AND (p_resolving IS NULL OR s.id <> ALL (p_resolving));
-
-    IF v_blocking > 0 THEN
-      RAISE EXCEPTION 'tree has unresolved change submissions'
-        USING ERRCODE = 'GM425',
-              DETAIL  = format('%s change submission(s) still pending', v_blocking),
-              HINT    = '请先处理完所有提交，再发布到云端';
-    END IF;
-  END IF;
+  -- 无闸门：树上仍有 pending 包也照常推进正式版，见函数头注释。
+  -- 未传进来的包保持 pending，下次登录照常出现在审合抽屉里。
 
   -- 推送前快照：旧版本号与旧指纹
   SELECT updated_at, content_hash
@@ -1014,12 +1004,61 @@ BEGIN
     v_ts := v_old_ts;
   END IF;
 
+  -- 结案：接受 / 拒绝都在这里随正式版写入一起落库（同一事务）。
+  --
+  -- 两个清单互斥（同一包不能既接受又拒绝）。任一条已不是 pending
+  -- （别处先处理了，例如另一台设备）就抛 GM426 整体回滚：宁可让用户
+  -- 刷新重来，也不要出现「一半结案、一半还是 pending」的错位。
+  --
+  -- resolved_at 只作审计：accepted 恒等于「内容已在正式版里」，
+  -- 不再由时间推导「已发布 / 待发布」。
+  IF p_resolving IS NOT NULL AND cardinality(p_resolving) > 0 THEN
+    UPDATE public.tree_change_submissions s
+       SET status      = 'accepted',
+           resolved_at = v_ts
+     WHERE s.tree_id = v_tree_id
+       AND s.id      = ANY (p_resolving)
+       AND s.status  = 'pending';
+
+    GET DIAGNOSTICS v_unresolved = ROW_COUNT;
+    IF v_unresolved <> cardinality(p_resolving) THEN
+      RAISE EXCEPTION 'resolving submissions mismatch'
+        USING ERRCODE = 'GM426',
+              DETAIL  = format('%s of %s accepted submission(s) are no longer pending',
+                               cardinality(p_resolving) - v_unresolved,
+                               cardinality(p_resolving)),
+              HINT    = '请刷新变更列表后重试';
+    END IF;
+  END IF;
+
+  IF p_rejecting IS NOT NULL AND jsonb_array_length(p_rejecting) > 0 THEN
+    -- 拒绝原因随包一起落库（可空，≤100 字由表约束兜底）
+    UPDATE public.tree_change_submissions s
+       SET status       = 'rejected',
+           resolved_at  = v_ts,
+           resolve_note = NULLIF(btrim(coalesce(e.note, '')), '')
+      FROM jsonb_to_recordset(p_rejecting) AS e(id uuid, note text)
+     WHERE s.tree_id = v_tree_id
+       AND s.id      = e.id
+       AND s.status  = 'pending';
+
+    GET DIAGNOSTICS v_unresolved = ROW_COUNT;
+    IF v_unresolved <> jsonb_array_length(p_rejecting) THEN
+      RAISE EXCEPTION 'rejecting submissions mismatch'
+        USING ERRCODE = 'GM426',
+              DETAIL  = format('%s of %s rejected submission(s) are no longer pending',
+                               jsonb_array_length(p_rejecting) - v_unresolved,
+                               jsonb_array_length(p_rejecting)),
+              HINT    = '请刷新变更列表后重试';
+    END IF;
+  END IF;
+
   RETURN v_ts;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[]) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[]) TO authenticated;
+REVOKE ALL ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[], jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.push_tree(jsonb, jsonb, jsonb, timestamptz, uuid[], jsonb) TO authenticated;
 
 -- ── 列级权限收敛（PostgREST 层唯一不可绕过的闸门）─────────────
 -- 为什么必须显式 REVOKE：Supabase 的 default privileges 会把新表整表授权给

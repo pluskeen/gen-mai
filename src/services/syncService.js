@@ -94,12 +94,14 @@ function rowToRel(row) {
 
 // ── 推送（本地 → 云端）──────────────────────────────────────
 
+// ── 同步（本机 → 云端）──────────────────────────────────────
+
 /** push_tree 乐观锁未命中时数据库抛出的 SQLSTATE */
 const SYNC_CONFLICT_CODE = 'GM409'
 /** push_tree 服务端结构校验失败时抛出的 SQLSTATE */
 const PAYLOAD_INVALID_CODE = '22023'
-/** push_tree 拒绝在有未处理变更包时推进 tip（§1.1 A）的 SQLSTATE */
-const PUBLISH_QUEUE_CODE = 'GM425'
+/** push_tree 结案清单里有包已被别处处理时抛出的 SQLSTATE */
+const RESOLVE_MISMATCH_CODE = 'GM426'
 
 /** 推送遇到乐观锁冲突时抛出：expectedCloudTs 传入后，云端 trees.updated_at 在检测后已被其他设备改写 */
 export class SyncConflictError extends Error {
@@ -124,12 +126,12 @@ export class TreePayloadInvalidError extends Error {
   }
 }
 
-/** 仍有未处理变更包时，服务端拒绝推进正式版（§1.1 A） */
-export class PublishQueueError extends Error {
-  constructor(openCount = null) {
-    super('请先处理完所有提交')
-    this.code = 'PUBLISH_QUEUE_BLOCKED'
-    this.openCount = openCount
+/** 同步时本机清单里的包已被别处处理（GM426）：整笔回滚，刷新后重试 */
+export class ResolveMismatchError extends Error {
+  constructor(detail = '') {
+    super('变更状态已变化，请刷新后重试')
+    this.code = 'RESOLVE_MISMATCH'
+    this.detail = detail
   }
 }
 
@@ -189,19 +191,22 @@ function pushableRelationships(relationships, memberIdSet) {
 
 /**
  * 把整棵族谱推送到云端（一个事务内完成，见 push_tree）。
+ *
+ * 「同步」= 推送正式树 + 把本机已处理的提交一并结案。两件事在同一事务里，
+ * 所以库里永远不会出现「内容已上云、包还是 pending」或反向的错位。
+ *
  * @param {string|null} expectedCloudTs - 乐观锁基准：仅当云端 trees.updated_at 仍等于此值才允许推送；
  *   null 表示首次同步 / 强制覆盖
- * @param {{ resolvingSubmissionIds?: string[]|null }} [options] - 本次发布要一并记账的变更包。
- *   传了才允许在「仍有开放包」时推进 tip（§1.1 A）；常规同步必须不传。
+ * @param {{ resolvingSubmissionIds?: string[]|null, rejectingSubmissions?: Array<{id: string, note?: string|null}>|null }} [options]
+ *   本次同步要一并结案的变更包：接受的标 accepted，拒绝的标 rejected（可带原因）。
+ *   不传就是「只推正式树」，树上残留的 pending 包原样留下（下次登录仍可见）。
  * @returns {{ updatedAt: string }} 本次写入云端的 updated_at，供调用方记录为新的本地基准时间戳
  */
 export async function pushTree(treeId, treeName, familyData, expectedCloudTs = null, options = {}) {
   const { members, relationships } = familyData
   const memberIdSet = new Set(members.map(m => m.id))
-  // 本次发布会一并记账的变更包（§1.1 A）；为空时按「常规推送」处理
-  const resolving = Array.isArray(options.resolvingSubmissionIds) && options.resolvingSubmissionIds.length
-    ? options.resolvingSubmissionIds
-    : null
+  const resolving = nonEmptyIdList(options.resolvingSubmissionIds)
+  const rejecting = nonEmptyRejections(options.rejectingSubmissions)
   const { data, error } = await supabase.rpc('push_tree', {
     p_tree: {
       id:              treeId,
@@ -214,15 +219,32 @@ export async function pushTree(treeId, treeName, familyData, expectedCloudTs = n
     p_relationships:       pushableRelationships(relationships, memberIdSet).map(relToRow),
     p_expected_updated_at: expectedCloudTs,
     p_resolving:           resolving,
+    p_rejecting:           rejecting,
   })
   if (error) {
     if (error.code === SYNC_CONFLICT_CODE) throw new SyncConflictError()
     if (error.code === PAYLOAD_INVALID_CODE) throw new TreePayloadInvalidError(parsePayloadProblems(error))
-    if (error.code === PUBLISH_QUEUE_CODE) throw new PublishQueueError()
+    if (error.code === RESOLVE_MISMATCH_CODE) throw new ResolveMismatchError(error.details ?? error.message ?? '')
     // 重名：RPC 里抛的类名是 trees_user_name_unique，判据与表更新一致
     throw toReadableTreeError(error, treeName)
   }
   return { updatedAt: data }
+}
+
+/** 空数组等价于「没有要结案的包」，不能变成「结案全部」 */
+function nonEmptyIdList(ids) {
+  return Array.isArray(ids) && ids.length ? ids : null
+}
+
+/** 拒绝清单：`[{ id, note }]`，note 留空就不改名下的原值 */
+function nonEmptyRejections(entries) {
+  const list = (Array.isArray(entries) ? entries : [])
+    .filter(e => e && typeof e.id === 'string' && e.id)
+    .map(e => ({
+      id:   e.id,
+      note: typeof e.note === 'string' && e.note.trim() ? e.note.trim().slice(0, 100) : null,
+    }))
+  return list.length ? list : null
 }
 
 // ── 拉取（云端 → 本地）──────────────────────────────────────
@@ -260,20 +282,6 @@ export async function pullTree(treeId) {
     members:       membersRes.data.map(rowToMember),
     relationships: relsRes.data.map(rowToRel),
   }
-}
-
-/**
- * 读取云端当前内容指纹（轻量：只查一列）。
- * 陈旧判定用它，而不是时间戳 —— 时间戳会被「无变化的推送」推进。
- */
-export async function getCloudContentHash(treeId) {
-  const { data, error } = await supabase
-    .from('trees')
-    .select('content_hash')
-    .eq('id', treeId)
-    .maybeSingle()
-  if (error) return null
-  return data?.content_hash ?? null
 }
 
 // ── 获取用户所有云端族谱列表 ──────────────────────────────────

@@ -49,6 +49,8 @@ describe("treeListStore · 删除到零棵", () => {
     localStorage.setItem(`zu_pu_cloud_hash_${id}`, "hash-1");
     localStorage.setItem(`zu_pu_cloud_dirty_${id}`, "1");
     localStorage.setItem(`zu_pu_rejected_seen_${id}`, JSON.stringify(["s1"]));
+    localStorage.setItem(`zu_pu_accepted_subs_${id}`, JSON.stringify(["s1"]));
+    localStorage.setItem(`zu_pu_rejected_subs_${id}`, JSON.stringify([{ id: "s2", note: null }]));
     localStorage.setItem(
       `zu_pu_submitted_base_${id}`,
       JSON.stringify({ cloudUpdatedAt: "2026-12-15T06:47:31.123456+00:00", members: [] }),
@@ -61,6 +63,8 @@ describe("treeListStore · 删除到零棵", () => {
     expect(localStorage.getItem(`zu_pu_cloud_hash_${id}`)).toBeNull();
     expect(localStorage.getItem(`zu_pu_cloud_dirty_${id}`)).toBeNull();
     expect(localStorage.getItem(`zu_pu_rejected_seen_${id}`)).toBeNull();
+    expect(localStorage.getItem(`zu_pu_accepted_subs_${id}`)).toBeNull();
+    expect(localStorage.getItem(`zu_pu_rejected_subs_${id}`)).toBeNull();
     expect(localStorage.getItem(`zu_pu_submitted_base_${id}`)).toBeNull();
   });
 

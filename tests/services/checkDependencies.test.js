@@ -6,7 +6,7 @@ import { checkDependencies } from '../../supabase/functions/tree-changes/checkDe
  *
  * 刻意不校验「关系端点是否已存在于正式树」：提交是相对基线的全量差集、
  * 提交后基线推进，连续提交时第 2 包的关系可以合法地指向第 1 包新增、
- * 尚未审合的成员。悬空由接受时 planClosure 与发布时 GT001 兜底。
+ * 尚未审合的成员。悬空由接受时 planClosure 与同步时 GT001 兜底。
  */
 
 function memberAdd(id) {

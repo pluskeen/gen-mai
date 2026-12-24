@@ -6,9 +6,9 @@
 
 export const STORAGE_SCHEMA_KEY = "gm_storage_schema_version";
 /** 当前 schema 版本号 */
-export const STORAGE_SCHEMA_VERSION = 6;
+export const STORAGE_SCHEMA_VERSION = 7;
 
-/** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 / 已提交基线 */
+/** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 / 已提交基线 / 本机已处理的提交清单 */
 export const TREE_DATA_PREFIXES = [
   "zu_pu_tree_",
   "zu_pu_history_",
@@ -17,6 +17,8 @@ export const TREE_DATA_PREFIXES = [
   "zu_pu_cloud_dirty_",
   "zu_pu_submitted_base_",
   "zu_pu_rejected_seen_",
+  "zu_pu_accepted_subs_",
+  "zu_pu_rejected_subs_",
 ];
 /** 族谱列表（treeListStore 持久化）及更早版本遗留的 key */
 const OBSOLETE_KEYS = [
@@ -113,6 +115,19 @@ function migrateToV6() {
 }
 
 /**
+ * v7：变更包状态收成两态（pending / accepted）。
+ *
+ * 旧模型里 accepted 只表示「内容写进了某台设备」，还要靠时间推导判断
+ * 是否已上云；现在「接受」只写本机、同步才结案，不存在这种中间态。
+ * 本机只需清掉旧的「已合并待同步」痕迹，族谱内容不动。
+ */
+function migrateToV7() {
+  for (const key of listLocalStorageKeys()) {
+    if (key.startsWith("zu_pu_accepted_subs_")) localStorage.removeItem(key);
+  }
+}
+
+/**
  * 清掉已经不在族谱列表里的本机数据键。
  *
  * 退出登录会按列表删树，但进行中的云端查询回来后仍可能把
@@ -143,6 +158,7 @@ export function ensureStorageSchema() {
   if (current < 4) migrateToV4();
   if (current < 5) migrateToV5();
   if (current < 6) migrateToV6();
+  if (current < 7) migrateToV7();
 
   localStorage.setItem(STORAGE_SCHEMA_KEY, String(STORAGE_SCHEMA_VERSION));
 }

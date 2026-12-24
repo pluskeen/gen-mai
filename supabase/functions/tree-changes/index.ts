@@ -2,19 +2,22 @@
 /**
  * tree-changes：协作变更审合的唯一读写入口。
  *
- * 正式树（trees / members / relationships）只接受 owner 经 push_tree 发布；
+ * 正式树（trees / members / relationships）只接受 owner 经 push_tree 同步；
  * 协作者的改动先提交到这里，由 owner 整包审合，写入 owner 本机后 push。
  *
  * action（全部 POST + { action }）：
  *   submit      editor  提交变更包（校验协作身份 + 基线 + 依赖完整性）
  *   list        owner / editor  列表（owner 按作者分组；editor 仅自己的包）
  *   get         owner / 作者    包头 + 全部条目
- *   resolveAll  owner   整包接受 / 拒绝，当场写状态（§11）
+ *   resolveAll  owner   整包拒绝（接受不写库，见下）
  *
  * 状态只存在提交上，条目不带状态：
- *   pending → accepted（内容已写入 owner 本地）/ rejected
- * 「已发布」不单独存：accepted 且 resolved_at < trees.updated_at 即为已发布。
- * resolveAll 当场写状态；发布闸门把 pending 与 accepted 都算未结案（见 push_tree）。
+ *   pending → rejected（拒绝当场写库；拒绝不改树内容，不存在不同步）
+ *   pending → accepted（只在 push_tree 同步事务里写入）
+ *
+ * 「接受」**不经过这里**：owner 接受时只把内容写进本机，包在服务端仍是
+ * pending；同步时由 push_tree 在写入正式版的同一个事务里把它标成 accepted。
+ * 所以 accepted 恒等于「内容已在正式版」，不需要再靠时间推导「是否已发布」。
  *
  * 错误码（前端按码给文案，不要匹配 message）：
  *   INVALID_PARAMS / UNAUTHORIZED / TREE_NOT_FOUND / NOT_COLLABORATOR
@@ -34,8 +37,13 @@ const corsHeaders = {
 
 /** 单包条目上限：超出由前端分批提交（每批独立 submission） */
 const MAX_ITEMS_PER_SUBMISSION = 500;
-/** 单包请求体上限（字节）：只放差异，不放整树 */
-const MAX_BODY_BYTES = 1024 * 1024;
+/**
+ * 单包请求体上限：只放差异，不放整树。
+ * 按 `rawText.length`（UTF-16 码元数）判定，不是真实字节数——
+ * 中文 JSON 的字节数约为字符数的 1.5–3 倍，故这是一个偏宽松的上限，
+ * 真正的兜底是 `MAX_ITEMS_PER_SUBMISSION` 与 PostgREST 的请求体限制。
+ */
+const MAX_BODY_CHARS = 1024 * 1024;
 
 const ITEM_KINDS = new Set([
   "member_add",
@@ -283,13 +291,13 @@ function normalizeItem(raw: any, index: number): NormalizedItem {
 
 // ── submit ────────────────────────────────────────────────────
 
-async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number) {
+async function handleSubmit(admin: any, user: any, body: any, bodyChars: number) {
   const treeId = trimmed(body?.treeId);
   const basedOn = trimmed(body?.basedOnUpdatedAt);
   const basedOnHash = trimmed(body?.basedOnHash);
   const rawItems = Array.isArray(body?.items) ? body.items : null;
 
-  if (bodyBytes > MAX_BODY_BYTES) {
+  if (bodyChars > MAX_BODY_CHARS) {
     return errorResponse(413, "INVALID_PARAMS", "提交内容过大，请分批提交");
   }
   if (!treeId) return errorResponse(400, "INVALID_PARAMS", "缺少 treeId");
@@ -332,7 +340,7 @@ async function handleSubmit(admin: any, user: any, body: any, bodyBytes: number)
   // 只做包内一致性校验。刻意不查正式树成员：
   // 提交是相对基线的全量差集，连续提交时本包的关系可以合法地指向
   // 前一个包新增、尚未审合的成员 —— 那类悬空由接受时 planClosure
-  // 与发布时 GT001 兜底，不能在提交阶段拦。
+  // 与同步时 GT001 兜底，不能在提交阶段拦。
   const depError = checkDependencies(items);
   if (depError.error) {
     return errorResponse(400, "INVALID_PARAMS", depError.error);
@@ -400,17 +408,14 @@ async function handleList(admin: any, user: any, body: any) {
     query = query.eq("status", statusFilter);
   }
 
-  // owner 侧可见性（§11.2 / §11.4 ②）：
-  //   · pending 一律可见 —— 提交插入与闸门查询不在同一事务，存在极窄竞态
-  //     （包在闸门检查后、push 提交前插入）。若按时间过滤掉，owner 既看不到
-  //     又发不了布，直接死锁。
-  //   · 已结案的，只在「结案时间晚于最近一次发布」时可见 —— 早于发布时刻的
-  //     内容必然已经在正式版里，不需要再处理。
-  // 注意用 resolved_at 而不是 created_at 判定：accepted 但尚未发布的包，
-  // 其 created_at 可能早于 updated_at，按 created_at 会被误隐藏。
+  // owner 侧可见性（§11.2）：
+  //   只有 pending 需要审合。accepted 只在同步事务里写入，因此 accepted
+  //   恒等于「内容已在正式版里」；rejected 已结案。两者都不再进 owner 列表，
+  //   也就不需要拿 resolved_at 和 trees.updated_at 做时间比较。
+  //   pending 也不能按时间过滤：提交插入与闸门查询不在同一事务，存在极窄竞态
+  //   （包在闸门检查后、push 提交前插入），若被滤掉，owner 既看不到又发不了布。
   if (role === "owner") {
-    const publishedAt = tree.updated_at;
-    query = query.or(`status.eq.pending,resolved_at.gt."${publishedAt}"`);
+    query = query.eq("status", "pending");
   }
 
   if (cursor) query = query.lt("created_at", cursor);
@@ -519,20 +524,20 @@ async function handleGet(admin: any, user: any, body: any) {
 // ── resolve（owner 接受 / 拒绝；状态当场写，§11）───────────────
 
 /**
- * 整包结案：直接把状态写到提交上。
+ * 整包拒绝：直接把状态写到提交上。
  *
- * resolved_at 必须取**本次调用时刻**，即「接受动作」发生的时刻。
- * 不能取 push 成功之后——否则 resolved_at 恒大于 trees.updated_at，
- * 每个刚发布的包都会被「已发布」的推导永久判成待发布。
+ * 接受不经过这里 —— 接受只写本机，状态由 push_tree 在同步事务里随正式版一起写入
+ * （见 supabase/migrations 里 push_tree 的 p_resolving 分支）。
+ *
+ * resolved_at 只作审计：新模型不再由时间推导「已发布」。
  */
-async function markResolved(admin: any, submissionId: string, decision: string, note: string | null) {
+async function markResolved(admin: any, submissionId: string, note: string | null) {
   const nowIso = new Date().toISOString();
   const patch: any = {
-    status: decision === "accept" ? "accepted" : "rejected",
+    status: "rejected",
     resolved_at: nowIso,
+    resolve_note: note,
   };
-  // 原因只属于拒绝；接受即使误传 note 也不落库
-  if (decision === "reject") patch.resolve_note = note;
 
   const { error } = await admin
     .from("tree_change_submissions")
@@ -546,7 +551,7 @@ async function markResolved(admin: any, submissionId: string, decision: string, 
 
 /**
  * 同作者审合顺序：必须先结案更早的开放包（pending）。
- * 不同作者互不影响。accept / reject 都检，避免跳号拒绝打乱因果链。
+ * 不同作者互不影响。目前只有 reject 走这条路径（accept 由 push_tree 一次性结案）。
  */
 async function assertAuthorMergeOrder(admin: any, submission: any) {
   const { data, error } = await admin
@@ -576,8 +581,13 @@ async function handleResolveAll(admin: any, user: any, body: any) {
   const decision = trimmed(body?.decision);
 
   if (!submissionId) return errorResponse(400, "INVALID_PARAMS", "缺少 submissionId");
-  if (decision !== "accept" && decision !== "reject") {
-    return errorResponse(400, "INVALID_PARAMS", "decision 只能是 accept 或 reject");
+  // 只接受 reject（历史端点）：前端已不再调用；拒绝也随同步由 push_tree 的 p_rejecting 落库
+  if (decision !== "reject") {
+    return errorResponse(
+      400,
+      "INVALID_PARAMS",
+      "接受不经过此接口：合并到本机后由同步一并结案",
+    );
   }
 
   const submission = await loadSubmission(admin, submissionId);
@@ -608,8 +618,8 @@ async function handleResolveAll(admin: any, user: any, body: any) {
     }
     note = trimmedNote || null;
   }
-  // resolved_at = 本次接受 / 拒绝的时刻
-  const result = await markResolved(admin, submissionId, decision, note);
+  // resolved_at = 本次拒绝的时刻
+  const result = await markResolved(admin, submissionId, note);
 
   return jsonResponse({
     status: result.status,

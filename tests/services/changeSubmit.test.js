@@ -13,10 +13,8 @@ const {
   ChangeSubmitError,
   MAX_ITEMS_PER_SUBMISSION,
   chunkSubmissionItems,
-  getChange,
   isOwnerUnuploadedTreeNotFound,
   listChanges,
-  resolveAllChanges,
   submitChanges,
 } = await import('../../src/services/changeSubmit.js')
 
@@ -146,21 +144,6 @@ describe('各 action 的调用参数', () => {
     })
   })
 
-  it('get 只传 id', async () => {
-    await getChange('s1')
-    expect(mock.invoke.mock.calls[0][1].body).toEqual({ action: 'get', submissionId: 's1' })
-  })
-
-  it('resolveAll 带 appliedUpdatedAt', async () => {
-    await resolveAllChanges({ submissionId: 's1', decision: 'reject' })
-    expect(mock.invoke.mock.calls[0][1].body).toEqual({
-      action: 'resolveAll',
-      submissionId: 's1',
-      decision: 'reject',
-      appliedUpdatedAt: undefined,
-      note: undefined,
-    })
-  })
 })
 
 describe('isOwnerUnuploadedTreeNotFound', () => {
