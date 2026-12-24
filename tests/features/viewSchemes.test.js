@@ -11,11 +11,10 @@ import {
 
 describe("viewSchemes", () => {
   it("具名方案数量与顺序稳定", () => {
-    expect(VIEW_SCHEMES).toHaveLength(5);
+    expect(VIEW_SCHEMES).toHaveLength(4);
     expect(VIEW_SCHEMES.map((s) => s.id)).toEqual([
       "classic-curve",
       "neat-polyline",
-      "genealogy-elbow",
       "airy-scroll",
       "horizontal-elbow",
     ]);
@@ -38,6 +37,7 @@ describe("viewSchemes", () => {
     expect(getViewScheme("seal-roster").id).toBe("classic-curve");
     expect(getViewScheme("danqing-card").id).toBe("classic-curve");
     expect(getViewScheme("relation-color").id).toBe("classic-curve");
+    expect(getViewScheme("genealogy-elbow").id).toBe("classic-curve");
   });
 
   it("疏密度量：海报更大、留白更疏、精简更紧，内容倍率同步", () => {
@@ -60,8 +60,9 @@ describe("viewSchemes", () => {
   });
 
   it("findSchemeIndexById 可循环定位", () => {
-    expect(findSchemeIndexById("genealogy-elbow")).toBe(2);
+    expect(findSchemeIndexById("airy-scroll")).toBe(2);
     expect(findSchemeIndexById("missing")).toBe(-1);
+    expect(findSchemeIndexById("genealogy-elbow")).toBe(-1);
   });
 
   it("横向横卡度量：更宽更矮", () => {
@@ -72,5 +73,6 @@ describe("viewSchemes", () => {
     expect(landscape.cardW).toBeGreaterThan(landscape.cardH);
     expect(landscape.cardW).toBeGreaterThan(portrait.cardW);
     expect(landscape.cardH).toBeLessThan(portrait.cardH);
+    expect(landscape.cardW).toBe(176);
   });
 });

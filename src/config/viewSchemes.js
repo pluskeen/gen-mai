@@ -96,15 +96,6 @@ export const VIEW_SCHEMES = Object.freeze([
     cardStyle: CardStyle.PORTRAIT,
   }),
   Object.freeze({
-    id: "genealogy-elbow",
-    label: "族谱汇流",
-    layoutMode: LayoutMode.VERTICAL,
-    edgeStyle: EdgeStyle.ELBOW,
-    density: Density.DEFAULT,
-    chrome: ChromeMode.FULL,
-    cardStyle: CardStyle.PORTRAIT,
-  }),
-  Object.freeze({
     id: "airy-scroll",
     label: "青笺留白",
     layoutMode: LayoutMode.VERTICAL,
@@ -162,7 +153,7 @@ export function getOrientedCardMetrics(density, { landscape = false } = {}) {
   return {
     ...base,
     landscape: true,
-    cardW: Math.round(152 * s),
+    cardW: Math.round(176 * s),
     cardH: Math.round(64 * s),
     padX: Math.max(6, Math.round(base.padX * 1.1)),
     padY: Math.max(6, Math.round(base.padY * 1.1)),

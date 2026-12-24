@@ -1,35 +1,48 @@
 <template>
-  <div ref="rootRef" class="orbit-stage" aria-hidden="true" inert>
-    <div class="orbit-mask">
-      <svg
-        v-for="ring in rings"
-        :key="ring.id"
-        class="ring"
-        :class="['ring-' + ring.n, ring.font, { 'is-reverse': ring.reverse }]"
-        viewBox="0 0 1000 1000"
-        :style="{ '--dur': ring.dur, '--delay': ring.delay }"
-      >
-        <defs>
-          <path :id="ring.id" :d="circlePath(ring.r)" />
-        </defs>
-
-        <text
-          class="orbit-text"
-          :style="{
-            fontSize: ring.size + 'px',
-            letterSpacing: ring.tracking,
-          }"
+  <div
+    ref="rootRef"
+    class="orbit-stage"
+    :class="{ 'is-awake': awake, 'is-boost': boost }"
+    aria-hidden="true"
+    inert
+  >
+    <div class="orbit-parallax">
+      <div class="orbit-mask">
+        <svg
+          v-for="ring in rings"
+          :key="ring.id"
+          class="ring"
+          :class="['ring-' + ring.n, ring.font, { 'is-reverse': ring.reverse }]"
+          viewBox="0 0 1000 1000"
+          :style="{ '--dur': ring.dur, '--delay': ring.delay }"
         >
-          <textPath :href="'#' + ring.id" :startOffset="ring.start">{{ ring.text }}</textPath>
-        </text>
-      </svg>
+          <defs>
+            <path :id="ring.id" :d="circlePath(ring.r)" />
+          </defs>
+
+          <text
+            class="orbit-text"
+            :style="{
+              fontSize: ring.size + 'px',
+              letterSpacing: ring.tracking,
+            }"
+          >
+            <textPath :href="'#' + ring.id" :startOffset="ring.start">{{ ring.text }}</textPath>
+          </text>
+        </svg>
+      </div>
+      <div class="center-halo"></div>
     </div>
-    <div class="center-halo"></div>
   </div>
 </template>
 
 <script setup>
-import { nextTick, onMounted, ref } from "vue"
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
+
+const props = defineProps({
+  awake: { type: Boolean, default: true },
+  boost: { type: Boolean, default: false },
+})
 
 const POOLS = [
   [
@@ -121,7 +134,7 @@ const rings = ref(
     {
       n: 1,
       id: "orbit-1",
-      r: 214,
+      r: 252,
       size: 13,
       tracking: "0.22em",
       font: "is-wenkai",
@@ -135,7 +148,7 @@ const rings = ref(
     {
       n: 2,
       id: "orbit-2",
-      r: 252,
+      r: 292,
       size: 12.5,
       tracking: "0.18em",
       font: "is-zhuque",
@@ -149,7 +162,7 @@ const rings = ref(
     {
       n: 3,
       id: "orbit-3",
-      r: 318,
+      r: 348,
       size: 12,
       tracking: "0.16em",
       font: "is-huiwen",
@@ -163,7 +176,7 @@ const rings = ref(
     {
       n: 4,
       id: "orbit-4",
-      r: 392,
+      r: 414,
       size: 11.5,
       tracking: "0.14em",
       font: "is-slidefu",
@@ -177,7 +190,7 @@ const rings = ref(
     {
       n: 5,
       id: "orbit-5",
-      r: 458,
+      r: 472,
       size: 11,
       tracking: "0.12em",
       font: "is-wenkai",
@@ -221,10 +234,26 @@ async function fitRings() {
   await nextTick()
 }
 
+function applyBoost(boost) {
+  const root = rootRef.value
+  if (!root) return
+  root.querySelectorAll(".ring").forEach((ring) => {
+    ring.getAnimations().forEach((animation) => {
+      animation.playbackRate = boost ? 2.6 : 1
+    })
+  })
+}
+
+watch(
+  () => props.boost,
+  (boost) => applyBoost(boost),
+)
+
 onMounted(async () => {
   const run = async () => {
     await nextTick()
     await fitRings()
+    applyBoost(props.boost)
   }
 
   try {
@@ -239,6 +268,10 @@ onMounted(async () => {
   window.setTimeout(run, 240)
   window.setTimeout(run, 900)
 })
+
+onBeforeUnmount(() => {
+  applyBoost(false)
+})
 </script>
 
 <style scoped>
@@ -246,11 +279,46 @@ onMounted(async () => {
   --orbit-size: min(146vmax, 1280px);
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: 1;
   display: grid;
   place-items: center;
   overflow: clip;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease-out;
+  -webkit-mask-image: radial-gradient(
+    ellipse at center,
+    #000 0%,
+    #000 58%,
+    rgba(0, 0, 0, 0.55) 78%,
+    rgba(0, 0, 0, 0.18) 90%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse at center,
+    #000 0%,
+    #000 58%,
+    rgba(0, 0, 0, 0.55) 78%,
+    rgba(0, 0, 0, 0.18) 90%,
+    transparent 100%
+  );
+}
+
+.orbit-stage.is-awake {
+  opacity: 1;
+}
+
+.orbit-parallax {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transform: translate3d(
+    calc(var(--orbit-px, 0) * -12px),
+    calc(var(--orbit-py, 0) * -12px),
+    0
+  );
+  will-change: transform;
 }
 
 .orbit-mask {
@@ -261,32 +329,32 @@ onMounted(async () => {
   height: var(--orbit-size);
   pointer-events: none;
   transform: translate(-50%, -50%);
-  animation: orbit-enter 1.15s ease-out both;
+  animation: orbit-enter 0.7s ease-out both;
   -webkit-mask-image: radial-gradient(
     circle at center,
     transparent 0%,
-    transparent 19%,
-    rgba(0, 0, 0, 0.5) 30%,
-    #000 52%,
-    rgba(0, 0, 0, 0.55) 80%,
-    rgba(0, 0, 0, 0.2) 94%,
+    transparent 26%,
+    rgba(0, 0, 0, 0.42) 36%,
+    #000 54%,
+    rgba(0, 0, 0, 0.5) 78%,
+    rgba(0, 0, 0, 0.16) 92%,
     transparent 100%
   );
   mask-image: radial-gradient(
     circle at center,
     transparent 0%,
-    transparent 19%,
-    rgba(0, 0, 0, 0.5) 30%,
-    #000 52%,
-    rgba(0, 0, 0, 0.55) 80%,
-    rgba(0, 0, 0, 0.2) 94%,
+    transparent 26%,
+    rgba(0, 0, 0, 0.42) 36%,
+    #000 54%,
+    rgba(0, 0, 0, 0.5) 78%,
+    rgba(0, 0, 0, 0.16) 92%,
     transparent 100%
   );
 }
 
 .center-halo {
   position: absolute;
-  width: min(68vw, 480px);
+  width: min(74vw, 540px);
   aspect-ratio: 1;
   border-radius: 50%;
   pointer-events: none;
@@ -315,15 +383,15 @@ onMounted(async () => {
   animation-name: spin-ccw;
 }
 
-.ring-1 { opacity: 0.3; }
+.ring-1 { opacity: 0.32; }
 .ring-2 { opacity: 0.24; }
-.ring-3 { opacity: 0.19; }
+.ring-3 { opacity: 0.18; }
 .ring-4 {
-  opacity: 0.14;
+  opacity: 0.12;
   filter: blur(0.4px);
 }
 .ring-5 {
-  opacity: 0.12;
+  opacity: 0.08;
   filter: blur(0.8px);
 }
 
@@ -357,7 +425,7 @@ onMounted(async () => {
 @keyframes orbit-enter {
   from {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.96);
+    transform: translate(-50%, -50%) scale(0.985);
   }
   to {
     opacity: 1;
@@ -367,50 +435,80 @@ onMounted(async () => {
 
 @media (max-width: 640px) {
   .orbit-stage {
-    --orbit-size: 175vmax;
+    --orbit-size: min(176vw, 700px);
+    -webkit-mask-image: radial-gradient(
+      ellipse at center,
+      #000 0%,
+      #000 62%,
+      rgba(0, 0, 0, 0.5) 82%,
+      rgba(0, 0, 0, 0.16) 94%,
+      transparent 100%
+    );
+    mask-image: radial-gradient(
+      ellipse at center,
+      #000 0%,
+      #000 62%,
+      rgba(0, 0, 0, 0.5) 82%,
+      rgba(0, 0, 0, 0.16) 94%,
+      transparent 100%
+    );
   }
 
   .orbit-mask {
     -webkit-mask-image: radial-gradient(
       circle at center,
       transparent 0%,
-      transparent 24%,
-      rgba(0, 0, 0, 0.42) 33%,
-      #000 50%,
-      rgba(0, 0, 0, 0.48) 78%,
-      rgba(0, 0, 0, 0.18) 94%,
+      transparent 28%,
+      rgba(0, 0, 0, 0.42) 38%,
+      #000 52%,
+      rgba(0, 0, 0, 0.55) 78%,
+      rgba(0, 0, 0, 0.18) 92%,
       transparent 100%
     );
     mask-image: radial-gradient(
       circle at center,
       transparent 0%,
-      transparent 24%,
-      rgba(0, 0, 0, 0.42) 33%,
-      #000 50%,
-      rgba(0, 0, 0, 0.48) 78%,
-      rgba(0, 0, 0, 0.18) 94%,
+      transparent 28%,
+      rgba(0, 0, 0, 0.42) 38%,
+      #000 52%,
+      rgba(0, 0, 0, 0.55) 78%,
+      rgba(0, 0, 0, 0.18) 92%,
       transparent 100%
     );
   }
 
   .center-halo {
-    width: min(92vw, 480px);
+    width: min(78vw, 310px);
   }
 
+  .ring-1 { display: none; }
+  .ring-2 { opacity: 0.32; }
+  .ring-3 { opacity: 0.2; }
   .ring-4 {
-    opacity: 0.13;
-    filter: blur(0.6px);
+    opacity: 0.12;
+    filter: blur(0.5px);
   }
   .ring-5 {
-    opacity: 0.12;
-    filter: blur(0.9px);
+    opacity: 0.08;
+    filter: blur(0.8px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .orbit-stage,
+  .orbit-parallax,
   .orbit-mask,
   .ring {
     animation: none;
+    transition: none;
+  }
+
+  .orbit-stage {
+    opacity: 1;
+  }
+
+  .orbit-parallax {
+    transform: none;
   }
 
   .orbit-mask {
