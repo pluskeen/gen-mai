@@ -439,6 +439,9 @@ export function useChangeReview(treeIdRef) {
     treeStore.saveTree(id)
 
     acceptedIds.value = addAcceptedSubmissions(id, [submissionId])
+    // 状态条与抽屉是两个 useChangeReview 实例：本机清单变了必须广播，
+    // 否则状态条上的「N 条已合并，待同步」要等到下一次 refresh 才出现。
+    changeReviewStore.noteLocalDecisionsChanged()
 
     return {
       ok: true,
@@ -580,6 +583,7 @@ export function useChangeReview(treeIdRef) {
       id: submissionId,
       note: trimmed || null,
     }])
+    changeReviewStore.noteLocalDecisionsChanged()
     return { ok: true }
   }
 
@@ -591,6 +595,7 @@ export function useChangeReview(treeIdRef) {
     const id = treeId()
     if (!id) return { ok: false, reason: '缺少族谱' }
     rejectedEntries.value = removeRejectedSubmission(id, submissionId)
+    changeReviewStore.noteLocalDecisionsChanged()
     return { ok: true }
   }
 

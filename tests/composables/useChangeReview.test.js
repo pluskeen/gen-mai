@@ -819,3 +819,48 @@ describe('useChangeReview · editor 视角的「我的提交」', () => {
     expect(review.lastError.value).toMatchObject({ code: 'TREE_NOT_FOUND' })
   })
 })
+
+describe('useChangeReview · 多个实例之间的通知', () => {
+  /**
+   * 状态条与审合抽屉各自 useChangeReview()，是两个独立实例。
+   * 抽屉里接受 / 拒绝后，状态条的 ref 副本必须立刻更新，
+   * 否则「N 条已合并，待同步」要等到下次 20 秒轮询才出现 ——
+   * 用户刚点完接受，状态条却还写着「N 条待合并」。
+   */
+  it('抽屉接受后，状态条实例无需 refresh 就能看到待同步计数', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review: bar } = setup()
+    const drawer = useChangeReview(TREE_ID)
+    await bar.refresh()
+    await drawer.refresh()
+    await nextTick()
+
+    const result = await drawer.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+
+    expect(result.ok).toBe(true)
+    await nextTick()
+    expect(drawer.localResolvedCount.value).toBe(1)
+    expect(bar.localResolvedCount.value).toBe(1)
+  })
+
+  it('抽屉拒绝后状态条立刻看到；撤回拒绝后归零', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review: bar } = setup()
+    const drawer = useChangeReview(TREE_ID)
+    await bar.refresh()
+    await drawer.refresh()
+    await nextTick()
+
+    await drawer.rejectAll({ submissionId: 's1' })
+    await nextTick()
+    expect(bar.localResolvedCount.value).toBe(1)
+
+    drawer.undoReject('s1')
+    await nextTick()
+    expect(bar.localResolvedCount.value).toBe(0)
+  })
+})
