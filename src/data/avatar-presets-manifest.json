@@ -5,8 +5,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/f-adult-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-adult-02",
@@ -14,8 +14,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/f-adult-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-adult-03",
@@ -23,8 +23,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/f-adult-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-adult-04",
@@ -32,8 +32,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/f-adult-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-adult-05",
@@ -41,8 +41,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/f-adult-05.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-child-01",
@@ -50,8 +50,8 @@
     "gender": "f",
     "age": "child",
     "src": "/avatars/presets/ink-cn/f-child-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-child-02",
@@ -59,8 +59,8 @@
     "gender": "f",
     "age": "child",
     "src": "/avatars/presets/ink-cn/f-child-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-elder-01",
@@ -68,8 +68,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/ink-cn/f-elder-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-elder-02",
@@ -77,8 +77,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/ink-cn/f-elder-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-elder-03",
@@ -86,8 +86,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/ink-cn/f-elder-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/f-elder-04",
@@ -95,8 +95,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/ink-cn/f-elder-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-adult-01",
@@ -104,8 +104,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/m-adult-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-adult-02",
@@ -113,8 +113,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/m-adult-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-adult-03",
@@ -122,8 +122,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/m-adult-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-adult-04",
@@ -131,8 +131,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/m-adult-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-adult-05",
@@ -140,8 +140,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/ink-cn/m-adult-05.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-child-01",
@@ -149,8 +149,8 @@
     "gender": "m",
     "age": "child",
     "src": "/avatars/presets/ink-cn/m-child-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-child-02",
@@ -158,8 +158,8 @@
     "gender": "m",
     "age": "child",
     "src": "/avatars/presets/ink-cn/m-child-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-elder-01",
@@ -167,8 +167,8 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/ink-cn/m-elder-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-elder-02",
@@ -176,8 +176,8 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/ink-cn/m-elder-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-elder-03",
@@ -185,8 +185,8 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/ink-cn/m-elder-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "ink-cn/m-elder-04",
@@ -194,8 +194,8 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/ink-cn/m-elder-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-adult-01",
@@ -203,8 +203,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/f-adult-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-adult-02",
@@ -212,8 +212,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/f-adult-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-adult-03",
@@ -221,8 +221,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/f-adult-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-adult-04",
@@ -230,8 +230,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/f-adult-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-adult-05",
@@ -239,8 +239,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/f-adult-05.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-child-01",
@@ -248,8 +248,8 @@
     "gender": "f",
     "age": "child",
     "src": "/avatars/presets/modern-cn/f-child-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-child-02",
@@ -257,8 +257,8 @@
     "gender": "f",
     "age": "child",
     "src": "/avatars/presets/modern-cn/f-child-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-elder-01",
@@ -266,8 +266,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/modern-cn/f-elder-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-elder-02",
@@ -275,8 +275,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/modern-cn/f-elder-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-elder-03",
@@ -284,8 +284,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/modern-cn/f-elder-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/f-elder-04",
@@ -293,8 +293,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/modern-cn/f-elder-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-adult-01",
@@ -302,8 +302,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/m-adult-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-adult-02",
@@ -311,8 +311,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/m-adult-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-adult-03",
@@ -320,8 +320,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/m-adult-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-adult-04",
@@ -329,8 +329,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/m-adult-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-adult-05",
@@ -338,8 +338,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-cn/m-adult-05.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-child-01",
@@ -347,8 +347,8 @@
     "gender": "m",
     "age": "child",
     "src": "/avatars/presets/modern-cn/m-child-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-child-02",
@@ -356,8 +356,8 @@
     "gender": "m",
     "age": "child",
     "src": "/avatars/presets/modern-cn/m-child-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-elder-01",
@@ -365,8 +365,8 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/modern-cn/m-elder-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-elder-02",
@@ -374,8 +374,8 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/modern-cn/m-elder-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-elder-03",
@@ -383,8 +383,8 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/modern-cn/m-elder-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-cn/m-elder-04",
@@ -392,8 +392,8 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/modern-cn/m-elder-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-adult-01",
@@ -401,8 +401,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/f-adult-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-adult-02",
@@ -410,8 +410,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/f-adult-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-adult-03",
@@ -419,8 +419,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/f-adult-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-adult-04",
@@ -428,8 +428,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/f-adult-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-adult-05",
@@ -437,8 +437,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/f-adult-05.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-adult-06",
@@ -446,8 +446,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/f-adult-06.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-adult-07",
@@ -455,8 +455,8 @@
     "gender": "f",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/f-adult-07.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-child-01",
@@ -464,8 +464,8 @@
     "gender": "f",
     "age": "child",
     "src": "/avatars/presets/modern-intl/f-child-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-child-02",
@@ -473,8 +473,8 @@
     "gender": "f",
     "age": "child",
     "src": "/avatars/presets/modern-intl/f-child-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-elder-01",
@@ -482,8 +482,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/modern-intl/f-elder-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/f-elder-02",
@@ -491,8 +491,8 @@
     "gender": "f",
     "age": "elder",
     "src": "/avatars/presets/modern-intl/f-elder-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-adult-01",
@@ -500,8 +500,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/m-adult-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-adult-02",
@@ -509,8 +509,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/m-adult-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-adult-03",
@@ -518,8 +518,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/m-adult-03.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-adult-04",
@@ -527,8 +527,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/m-adult-04.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-adult-05",
@@ -536,8 +536,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/m-adult-05.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-adult-06",
@@ -545,8 +545,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/m-adult-06.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-adult-07",
@@ -554,8 +554,8 @@
     "gender": "m",
     "age": "adult",
     "src": "/avatars/presets/modern-intl/m-adult-07.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-child-01",
@@ -563,8 +563,8 @@
     "gender": "m",
     "age": "child",
     "src": "/avatars/presets/modern-intl/m-child-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-child-02",
@@ -572,8 +572,8 @@
     "gender": "m",
     "age": "child",
     "src": "/avatars/presets/modern-intl/m-child-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-elder-01",
@@ -581,8 +581,8 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/modern-intl/m-elder-01.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   },
   {
     "id": "modern-intl/m-elder-02",
@@ -590,7 +590,7 @@
     "gender": "m",
     "age": "elder",
     "src": "/avatars/presets/modern-intl/m-elder-02.png",
-    "w": 112,
-    "h": 112
+    "w": 448,
+    "h": 448
   }
 ]
