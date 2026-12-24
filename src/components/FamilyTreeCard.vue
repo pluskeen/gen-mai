@@ -12,6 +12,7 @@
         'is-path-node': isPathNode,
         'has-kinship': showKinship,
         'is-landscape': orientation === 'landscape',
+        'is-name-compact': nameCompact,
         'is-tilting': tilting,
         'is-preview': Boolean(previewState),
         'is-preview-added': previewState === 'added',
@@ -39,12 +40,25 @@
         :class="{ 'is-checked': selected }"
         @click.stop="emit('toggle-select', card.id)"
       />
+      <!-- 谱系水印：中文姓氏首字 / 英文首字母，钉在右下角，不随称谓移动 -->
+      <div
+        v-if="nameWatermark"
+        class="ft-name-mark"
+        :class="nameScript === 'en' ? 'is-en' : 'is-zh'"
+        aria-hidden="true"
+      >
+        <span class="ft-name-mark-text">{{ nameWatermark }}</span>
+      </div>
       <div class="ft-avatar">
         <img v-if="card.avatar" :src="card.avatar" class="ft-avatar-img" :alt="card.name" />
-        <span v-else class="ft-avatar-text">{{ card.name?.charAt(0) }}</span>
+        <span v-else class="ft-avatar-text">{{ displayName?.charAt(0) }}</span>
       </div>
       <div class="ft-card-body">
-        <div class="ft-card-name">{{ card.name }}</div>
+        <div
+          ref="nameRef"
+          class="ft-card-name"
+          :class="nameScript === 'en' ? 'is-en' : 'is-zh'"
+        >{{ displayName }}</div>
         <template v-if="chrome !== 'minimal'">
           <div v-if="card.isCurrent" class="ft-card-kinship">本人</div>
           <div v-else-if="kinshipEntry?.title" class="ft-card-kinship">
@@ -89,9 +103,10 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { CardStyle } from "../config/viewSchemes";
 import { formatDateWithLunar } from "../utils/lunarDate";
+import { detectNameScript, toEnglishDisplayName, toNameWatermarkGlyph } from "../utils/nameWatermark";
 
 const props = defineProps({
   card: { type: Object, required: true },
@@ -112,8 +127,12 @@ const props = defineProps({
 const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-select"]);
 
 const cardRef = ref(null);
+const nameRef = ref(null);
+const nameCompact = ref(false);
 const tilting = ref(false);
 const tiltTransform = ref("");
+let nameFitBusy = false;
+let nameResizeObs = null;
 
 /**
  * Yuemiu 鼠标跟随倾斜：https://yuemiu.net/components/3d-card-tilt/
@@ -182,6 +201,32 @@ function cardHitBox(el) {
 const visibleTags = computed(() =>
   (props.kinshipEntry?.tags ?? []).filter((t) => !t.sensitive || props.showSensitiveTags),
 );
+
+/** 主名文字体系，以及右下角水印用字 */
+const nameScript = computed(() => detectNameScript(props.card.name));
+const displayName = computed(() =>
+  nameScript.value === "en" ? toEnglishDisplayName(props.card.name) : String(props.card.name || "").trim(),
+);
+const nameWatermark = computed(() => toNameWatermarkGlyph(props.card.name));
+
+function nameOverflows(el) {
+  return el.scrollWidth > el.clientWidth + 0.5;
+}
+
+/** 放不下时只缩小一档字号，仍超出再走省略号 */
+async function fitCardName() {
+  const el = nameRef.value;
+  if (!el || nameFitBusy) return;
+  nameFitBusy = true;
+  try {
+    nameCompact.value = false;
+    await nextTick();
+    const current = nameRef.value;
+    if (current && nameOverflows(current)) nameCompact.value = true;
+  } finally {
+    nameFitBusy = false;
+  }
+}
 
 /** 是否展示称谓行：无称谓时头像+名字居中，有称谓时上移腾位 */
 const showKinship = computed(() => {
@@ -292,7 +337,23 @@ function kinshipHint(entry) {
   return "暂无叫法";
 }
 
+onMounted(() => {
+  fitCardName();
+  document.fonts?.ready?.then(() => fitCardName());
+  if (typeof ResizeObserver !== "undefined" && cardRef.value) {
+    nameResizeObs = new ResizeObserver(() => fitCardName());
+    nameResizeObs.observe(cardRef.value);
+  }
+});
+
+watch(
+  () => [displayName.value, props.orientation, showKinship.value, props.cardStyle],
+  () => fitCardName(),
+);
+
 onBeforeUnmount(() => {
+  nameResizeObs?.disconnect();
+  nameResizeObs = null;
   clearPress();
   resetTilt();
 });
@@ -430,6 +491,8 @@ onBeforeUnmount(() => {
 
 /* 竖卡正文区：保持原有纵向排版 */
 .ft-card-body {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -488,6 +551,7 @@ onBeforeUnmount(() => {
 .ft-card.is-landscape .ft-card-name {
   margin-top: 0;
   text-align: left;
+  width: 100%;
   max-width: 100%;
 }
 .ft-card.is-landscape .ft-card-kinship {
@@ -609,9 +673,49 @@ onBeforeUnmount(() => {
   transform: rotate(45deg);
 }
 
+/* ── 谱系水印：右下角单字/首字母，跟随侧边条色，低透明裁切 ── */
+.ft-name-mark {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+  border-radius: 7px;
+}
+.ft-name-mark-text {
+  position: absolute;
+  right: -0.14em;
+  bottom: -0.2em;
+  font-family: "Huiwen Mincho", "Songti SC", "Noto Serif SC", serif;
+  font-size: calc(54px * var(--ft-s, 1));
+  font-weight: 400;
+  line-height: 1;
+  color: var(--card-accent, var(--gm-male-accent, #4a6a7c));
+  opacity: 0.08;
+}
+.ft-name-mark.is-en .ft-name-mark-text {
+  font-family: "Cinzel", "Times New Roman", serif;
+  font-size: calc(50px * var(--ft-s, 1));
+  right: -0.08em;
+  bottom: -0.16em;
+}
+.ft-card.is-landscape .ft-name-mark-text {
+  font-size: calc(34px * var(--ft-s, 1));
+  right: -0.2em;
+  bottom: -0.28em;
+}
+.ft-card.is-landscape .ft-name-mark.is-en .ft-name-mark-text {
+  font-size: calc(32px * var(--ft-s, 1));
+}
+.ft-card.is-preview .ft-name-mark {
+  opacity: 0.7;
+}
+
 /* ── 头像 ── */
 .ft-avatar {
   position: relative;
+  z-index: 1;
   width: var(--ft-avatar-size);
   height: var(--ft-avatar-size);
   border-radius: 50%;
@@ -675,10 +779,11 @@ onBeforeUnmount(() => {
 /* ── 名字 ── */
 .ft-card-name {
   margin-top: var(--ft-name-mt, 8px);
-  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-family: "Huiwen Mincho", "Noto Serif SC", "Songti SC", serif;
   font-size: var(--ft-name-size);
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-indent: 0.1em;
   color: var(--name-fill);
   text-align: center;
   max-width: calc(var(--card-w, 88px) - 12px);
@@ -686,6 +791,30 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   transition: font-size var(--ft-card-dur) var(--ft-card-ease);
+}
+.ft-card-name.is-en {
+  font-family: "Cormorant Garamond", "Times New Roman", Georgia, serif;
+  letter-spacing: 0.04em;
+  text-indent: 0;
+}
+.ft-card.is-landscape .ft-card-name.is-zh {
+  text-indent: 0;
+}
+.ft-card.is-landscape .ft-card-name.is-en {
+  letter-spacing: 0.02em;
+}
+/* 姓名只允许缩小一档，避免无限缩小 */
+.ft-card.is-name-compact {
+  --ft-name-size: calc(13px * var(--ft-s));
+}
+.ft-card.has-kinship.is-name-compact {
+  --ft-name-size: calc(11px * var(--ft-s));
+}
+.ft-card.is-landscape.is-name-compact {
+  --ft-name-size: calc(12px * var(--ft-s));
+}
+.ft-card.is-landscape.has-kinship.is-name-compact {
+  --ft-name-size: calc(11px * var(--ft-s));
 }
 .ft-card-kinship {
   margin-top: calc(2px * var(--ft-s, 1));
@@ -905,5 +1034,25 @@ onBeforeUnmount(() => {
     animation: none;
     background: rgba(166, 61, 50, 0.7);
   }
+}
+</style>
+
+<style>
+@font-face {
+  font-family: "Huiwen Mincho";
+  src: url("/fonts/huiwen-mincho.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Cinzel";
+  src: url("/fonts/cinzel.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Cormorant Garamond";
+  src: url("/fonts/cormorant-garamond.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
 }
 </style>

@@ -51,4 +51,19 @@ describe("卡片称谓标签", () => {
     expect(html).not.toContain("弟弟");
     expect(html).not.toContain("同父异母");
   });
+
+  it("姓名区用姓氏首字做底纹，主名保持原文", async () => {
+    const html = await render({});
+    expect(html).toContain("ft-name-mark");
+    expect(html).toContain("张乙");
+    expect(html).toContain(">张</span>");
+    expect(html).not.toContain("張乙");
+  });
+
+  it("英文主名按首字母大写展示", async () => {
+    const html = await render({ card: { ...card, name: "CARSON LEE" } });
+    expect(html).toContain("Carson Lee");
+    expect(html).toContain(">L</span>");
+    expect(html).not.toContain("CARSON LEE");
+  });
 });
