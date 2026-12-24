@@ -32,6 +32,7 @@ import { useChangePreview } from '../../src/composables/useChangePreview.js'
 import { useChangeReview } from '../../src/composables/useChangeReview.js'
 import { useChangeSubmit } from '../../src/composables/useChangeSubmit.js'
 import { resetPreviewGuardForTests, isPreviewActive } from '../../src/services/previewGuard.js'
+import { useChangeReviewStore } from '../../src/stores/changeReviewStore.js'
 import { useTreeStore } from '../../src/stores/treeStore.js'
 import { installLocalStorageMock } from '../helpers/localStorageMock.js'
 
@@ -143,9 +144,9 @@ describe('useChangePreview · 进入与还原', () => {
     expect(result.ok).toBe(true)
     // 幽灵：成员仍在图上，便于看出「将删除谁」
     expect(tree.members.some(m => m.id === 1)).toBe(true)
-    expect(preview.removedMemberIds.value.has(1)).toBe(true)
+    expect(useChangeReviewStore().previewMarks.memberRemoved).toEqual([1])
     // 闭包连带的关系删除也要留幽灵
-    expect(preview.removedRelationIds.value.has(10)).toBe(true)
+    expect(useChangeReviewStore().previewMarks.relationRemoved).toEqual([10])
   })
 
   it('预览修改成员时显示 after 值并打修改标记', async () => {
@@ -164,7 +165,7 @@ describe('useChangePreview · 进入与还原', () => {
 
     await preview.start({ submissionId: SUB_ID, items })
     expect(tree.members.find(m => m.id === 1)?.name).toBe('甲改')
-    expect(preview.changedMemberIds.value.has(1)).toBe(true)
+    expect(useChangeReviewStore().previewMarks.memberChanged).toEqual([1])
   })
 })
 

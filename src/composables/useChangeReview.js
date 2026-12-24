@@ -70,7 +70,6 @@ export function useChangeReview(treeIdRef) {
   const role             = ref(null)
   const updatedAt        = ref(null)
   const loading          = ref(false)
-  const syncing          = ref(false)
   const lastError        = ref(null)
   /** 本机已接受、尚未同步的包 id（与 localStorage 同步；切树时重读） */
   const acceptedIds      = ref([])
@@ -492,7 +491,6 @@ export function useChangeReview(treeIdRef) {
     )
     const count = acceptedCount + rejectedCount
 
-    syncing.value = true
     lastError.value = null
     try {
       const payload = {
@@ -516,8 +514,6 @@ export function useChangeReview(treeIdRef) {
     } catch (e) {
       lastError.value = e
       return { ok: false, reason: e?.message ?? '同步失败，改动仍在本地' }
-    } finally {
-      syncing.value = false
     }
   }
 
@@ -617,7 +613,6 @@ export function useChangeReview(treeIdRef) {
     canReview,
     updatedAt,
     loading,
-    syncing,
     lastError,
     pendingTotal,
     pendingAcceptedCount,

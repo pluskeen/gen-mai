@@ -36,15 +36,7 @@ export function useChangePreview(review, treeIdRef) {
   /** 当前预览的提交 id；未预览时为 null */
   const submissionId = computed(() => preview.value?.submissionId ?? null)
 
-  /** 画布用的预览标记；未预览时为空集合语义 */
-  const marks = computed(() => preview.value?.marks ?? null)
-
   const active = computed(() => Boolean(preview.value))
-
-  /** 幽灵态 / 修改态：成员与「待删除关系」需要按 id 快速判定 */
-  const removedMemberIds = computed(() => new Set(marks.value?.memberRemoved ?? []))
-  const changedMemberIds = computed(() => new Set(marks.value?.memberChanged ?? []))
-  const removedRelationIds = computed(() => new Set(marks.value?.relationRemoved ?? []))
 
   function isPreviewingSubmission(id) {
     return Boolean(id) && submissionId.value === id
@@ -143,12 +135,6 @@ export function useChangePreview(review, treeIdRef) {
   return {
     active,
     submissionId,
-    marks,
-    preview,
-    changedMemberIds,
-    removedMemberIds,
-    removedRelationIds,
-    isPreviewingSubmission,
     start,
     stop,
     stopBeforeFormal,
