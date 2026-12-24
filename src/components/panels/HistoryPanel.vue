@@ -46,7 +46,12 @@
 <script setup>
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, ref, watch } from 'vue'
-import { clearHistory, getSnapshots, pauseHistory, resumeHistory } from '../../services/historyService'
+import {
+  clearHistory,
+  getSnapshots,
+  restoreSnapshotForTree,
+} from '../../services/historyService'
+import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeStore } from '../../stores/treeStore'
 import { useTreeListStore } from '../../stores/treeListStore'
 
@@ -64,6 +69,7 @@ const visible = computed({
 
 const treeStore   = useTreeStore()
 const treeListStore = useTreeListStore()
+const changeReviewStore = useChangeReviewStore()
 
 // 每次打开抽屉时从 localStorage 刷新
 const snapshots = ref([])
@@ -80,6 +86,13 @@ async function restore(index) {
     ElMessage.warning('云端已更新，请先合并后再恢复')
     return
   }
+  const treeId = treeListStore.activeTreeId
+  if (!treeId) return
+  // 快照恢复是「用内存整树覆盖」：内存里装的必须是这棵树（§4.7）
+  if (treeStore.loadedTreeId !== treeId) {
+    ElMessage.warning('请先切换到该族谱再恢复历史')
+    return
+  }
   const snap = snapshots.value[index]
   if (!snap) return
   try {
@@ -88,12 +101,10 @@ async function restore(index) {
       '恢复历史记录',
       { confirmButtonText: '确认恢复', cancelButtonText: '取消', type: 'warning' }
     )
-    pauseHistory()
-    try {
-      treeStore.applyHistorySnapshot(snap)
-    } finally {
-      resumeHistory()
-    }
+    // 回滚是整树覆盖：本机「已接受、待同步」的内容可能已被撤回，
+    // restoreSnapshotForTree 会一并作废清单（否则下次同步会把包标成 accepted，
+    // 而正式版里并没有它们的内容）。
+    restoreSnapshotForTree(treeStore, changeReviewStore, treeId, snap)
     ElMessage.success('已恢复到操作前状态')
     visible.value = false
     emit('restored')

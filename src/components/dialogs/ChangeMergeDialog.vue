@@ -111,6 +111,8 @@ import { getSubmittedBase } from '../../services/changeBase'
 import { describeItem, buildMemberMap, buildRelationMap } from '../../services/changeSummary'
 import { itemTone } from '../../services/changeSummary'
 import { pullTree, setLocalCloudTs } from '../../services/syncService'
+import { dropLocalReviewDecisions } from '../../services/localReviewDecisions'
+import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeStore } from '../../stores/treeStore'
 
 const STEPS = [
@@ -127,6 +129,15 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'merged'])
 
 const treeStore = useTreeStore()
+const changeReviewStore = useChangeReviewStore()
+
+/**
+ * 三方合并直接读写画布内存，而画布只装得下激活树（§4.7）。
+ * 抽屉开着时切了树，就不能再拿这份内存当 treeId 的本地图。
+ */
+function canvasIsThisTree() {
+  return Boolean(props.treeId) && treeStore.loadedTreeId === props.treeId
+}
 
 const stepIndex = ref(0)
 const loading = ref(false)
@@ -176,6 +187,11 @@ const allDecided = computed(() => undecidedCount.value === 0)
 
 async function load() {
   if (!props.treeId) return
+  if (!canvasIsThisTree()) {
+    ElMessage.warning('请先切换到该族谱再合并')
+    emit('update:modelValue', false)
+    return
+  }
   loading.value = true
   stepIndex.value = 0
   decisions.value = {}
@@ -214,6 +230,11 @@ async function load() {
  */
 async function finish() {
   if (!cloudGraph.value) return
+  if (!canvasIsThisTree()) {
+    ElMessage.warning('请先切换到该族谱再合并')
+    emit('update:modelValue', false)
+    return
+  }
   applying.value = true
   try {
     const keep = [
@@ -236,6 +257,10 @@ async function finish() {
     treeStore.titleAliases = { ...merged.titleAliases }
     treeStore.saveTree(props.treeId)
     setLocalCloudTs(props.treeId, cloudGraph.value.updatedAt)
+    // 以云端为底重建本机 = 整树覆盖：本机两份清单（本不该存在，因为三方合并
+    // 只服务协作者）若残留必须一起作废，保住「accepted ⟺ 内容已在正式版里」。
+    dropLocalReviewDecisions(props.treeId)
+    changeReviewStore.noteLocalDecisionsChanged()
 
     // 基线必须换成「刚合并的正式版」：否则 diff(旧基线, 新本机) 会把
     // 云端合进来的内容误判成「待提交」（实测：合并后药丸变成「N 处待提交」）。

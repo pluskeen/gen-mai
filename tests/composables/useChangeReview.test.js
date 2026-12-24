@@ -1,27 +1,30 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 
 /**
- * owner 审合链路（§11 提交级状态机）：
- *   接受 = 写本地 + 状态置 accepted（一次调用，不再等 push）
- *   发布 = push_tree；成功后 updated_at 推进，accepted 包自然变成「已发布」
+ * owner 审合链路（本机优先模型）：
+ *
+ *   接受 = 只写本机（服务端仍是 pending）
+ *   拒绝 = 只记本机（服务端仍是 pending，可撤回）
+ *   同步 = push_tree 在一个事务里「写正式版 + 把两份清单分别标成 accepted / rejected」
  *
  * 关键回归点：
- *   1. resolved_at 取接受时刻 —— 若取 push 之后，每个刚发布的包都会被
- *      永久判成待发布
- *   2. resolveAll 失败必须回滚本地，避免「本地有内容、服务端不知道」
- *   3. 发布闸门把待发布 accepted 也算未结案，publishPending 必须带 resolvingSubmissionIds
+ *   1. 接受/拒绝都不发任何网络写请求 —— 不会出现「包已结案、内容没上云」
+ *   2. 同步要把本机两份清单一起传给服务端
+ *   3. 同步失败 → 本机内容与清单都保留，可重试
  *   4. 依赖闭包：接受删除成员时连带关系删除，避免 GT001
+ *   5. 服务端已结案的包从本机清单剔除，不会把过期 id 传去同步
+ *   6. 没有闸门：还有未合并的包也允许同步
  */
 
 const svc = vi.hoisted(() => ({
   getLocalCloudTs: vi.fn(),
+  getCloudCounts: vi.fn(),
 }))
 
 const api = vi.hoisted(() => ({
   listChanges: vi.fn(),
-  resolveAllChanges: vi.fn(),
 }))
 
 const msg = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), info: vi.fn(), error: vi.fn() }))
@@ -37,7 +40,13 @@ vi.mock('element-plus', () => ({
 }))
 
 import { useChangeReview } from '../../src/composables/useChangeReview.js'
+import {
+  addAcceptedSubmissions,
+  getAcceptedSubmissions,
+  getRejectedSubmissions,
+} from '../../src/services/localReviewDecisions.js'
 import { ChangeSubmitError } from '../../src/services/changeSubmit.js'
+import { useChangeReviewStore } from '../../src/stores/changeReviewStore.js'
 import { useTreeListStore } from '../../src/stores/treeListStore.js'
 import { useTreeStore } from '../../src/stores/treeStore.js'
 import { installLocalStorageMock } from '../helpers/localStorageMock.js'
@@ -47,8 +56,6 @@ installLocalStorageMock()
 const TREE_ID = 'tree-1'
 const CLOUD_TS = '2026-12-15T06:47:31.123456+00:00'
 const NEW_TS = '2026-12-15T07:00:00.654321+00:00'
-/** 接受写入的状态时间戳：必须晚于 CLOUD_TS、早于发布后的 NEW_TS */
-const ACCEPTED_AT = '2026-12-15T06:55:00.000000+00:00'
 
 function seedTree(members = [], relationships = []) {
   localStorage.setItem(
@@ -59,6 +66,10 @@ function seedTree(members = [], relationships = []) {
 
 function setup({ localTs = CLOUD_TS } = {}) {
   setActivePinia(createPinia())
+  // 族谱列表里要有这棵树：放弃本机改动会拒绝把「已不在列表里」的数据写回去
+  const list = useTreeListStore()
+  list.addTreeIfAbsent(TREE_ID, '测试族谱', CLOUD_TS)
+  list.switchTree(TREE_ID)
   const tree = useTreeStore()
   tree.loadTree(TREE_ID)
   svc.getLocalCloudTs.mockReturnValue(localTs)
@@ -85,17 +96,7 @@ const OPEN_SUB = {
   items: [ITEM_ADD],
 }
 
-/** 已接受但尚未发布：内容在 owner 本地 */
-const ACCEPTED_SUB = {
-  ...OPEN_SUB,
-  status: 'accepted',
-  resolvedAt: ACCEPTED_AT,
-}
-
-/**
- * 有状态的列表 mock：resolveAll 会把包状态改掉，
- * 这样 applySelection 内部的 refresh 能读到「已接受」。
- */
+/** 有状态的列表 mock：服务端结案后能把包改成 accepted */
 let currentGroups = []
 
 function setGroups(groups) {
@@ -103,7 +104,6 @@ function setGroups(groups) {
   api.listChanges.mockImplementation(async ({ treeId }) => ({
     role: 'owner',
     updatedAt: CLOUD_TS,
-    // 非本树返回空：保持「别的树没有提交」的语义
     groups: treeId === TREE_ID ? currentGroups : [],
   }))
 }
@@ -112,11 +112,11 @@ function mockOwnerGroups(submissions, { authorId = 'editor-1', authorName = '李
   setGroups([{ authorId, authorName, authorActive: true, submissions }])
 }
 
-/** 模拟服务端接受：把该包标成 accepted 并回写 resolved_at */
-function emulateAccept(submissionId, resolvedAt = ACCEPTED_AT) {
+/** 模拟服务端在同步事务里结案 */
+function emulatePublished(submissionIds, resolvedAt = CLOUD_TS) {
   for (const g of currentGroups) {
     for (const s of g.submissions) {
-      if (s.id !== submissionId) continue
+      if (!submissionIds.includes(s.id)) continue
       s.status = 'accepted'
       s.resolvedAt = resolvedAt
     }
@@ -126,16 +126,11 @@ function emulateAccept(submissionId, resolvedAt = ACCEPTED_AT) {
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
-  // 默认：同作者一笔开放包，满足 applySelection / rejectAll 的顺序校验
   mockOwnerGroups([structuredClone(OPEN_SUB)])
-  api.resolveAllChanges.mockImplementation(async ({ submissionId, decision }) => {
-    if (decision === 'accept') emulateAccept(submissionId)
-    return { status: decision === 'accept' ? 'accepted' : 'rejected', resolvedAt: ACCEPTED_AT }
-  })
 })
 
-describe('useChangeReview · 接受 = 写本地 + 落状态（单阶段）', () => {
-  it('写本地并当场把状态置 accepted，不等 push', async () => {
+describe('useChangeReview · 接受 = 只写本机', () => {
+  it('写本地并记入待同步清单，不发任何服务端写请求', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { tree, review } = setup()
 
@@ -147,14 +142,11 @@ describe('useChangeReview · 接受 = 写本地 + 落状态（单阶段）', () 
 
     expect(result.ok).toBe(true)
     expect(tree.members.map(m => m.id)).toEqual([1, 9])
-    // resolveAll 当场写状态，不传 appliedUpdatedAt
-    expect(api.resolveAllChanges).toHaveBeenCalledWith({
-      submissionId: 's1',
-      decision: 'accept',
-    })
-    // 已接受未发布 → 计入待发布
-    expect(review.hasUnpublished.value).toBe(true)
-    expect(review.unpublishedCount.value).toBe(1)
+    // 服务端状态不动：接受 / 拒绝都不发写请求，只落本机
+    // 本机清单记下这个包
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual(['s1'])
+    expect(review.hasPendingAccepted.value).toBe(true)
+    expect(review.pendingAcceptedCount.value).toBe(1)
   })
 
   it('本机落后于云端时拒绝写入（防止整树回退）', async () => {
@@ -170,7 +162,86 @@ describe('useChangeReview · 接受 = 写本地 + 落状态（单阶段）', () 
     expect(result.ok).toBe(false)
     expect(result.reason).toContain('落后')
     expect(tree.members.map(m => m.id)).toEqual([1])
-    expect(api.resolveAllChanges).not.toHaveBeenCalled()
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual([])
+  })
+
+  it('接受前预检破坏性收缩：写入后比云端少太多 → 不写本机、不记清单', async () => {
+    // 本机只有 1 人，云端已有 40 人（换设备 / 清缓存后本机是残缺数据）
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    svc.getCloudCounts.mockResolvedValue({ members: 40, relationships: 39 })
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('差异过大')
+    expect(tree.members.map(m => m.id)).toEqual([1])
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual([])
+  })
+
+  it('接受前预检：小幅减少放行（正常删改不被误伤）', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    svc.getCloudCounts.mockResolvedValue({ members: 3, relationships: 2 })
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+
+    expect(result.ok).toBe(true)
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+  })
+
+  it('接受前预检：读不到云端计数时不拦（交给 RPC 乐观锁兜底）', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    svc.getCloudCounts.mockRejectedValue(new Error('network'))
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+
+    expect(result.ok).toBe(true)
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+  })
+
+  it('画布装的不是这棵树时拒绝写入（否则内容会写进别的树）', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    // 抽屉停在 TREE_ID，但内存里是另一棵树
+    tree.loadTree('another-tree')
+
+    const result = await review.applySelection({
+      submissionId: 's1',
+      items: [ITEM_ADD],
+      selectedIds: ['i1'],
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('切换')
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual([])
+  })
+
+  it('画布装的不是这棵树时拒绝同步（避免把 A 的内容推到 B 名下）', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+    addAcceptedSubmissions(TREE_ID, ['s1'])
+    tree.loadTree('another-tree')
+
+    const sync = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
+    const result = await review.syncPending(sync)
+
+    expect(result.ok).toBe(false)
+    expect(sync).not.toHaveBeenCalled()
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual(['s1'])
   })
 
   it('依赖闭包：接受删除成员时连带关系删除', async () => {
@@ -195,7 +266,6 @@ describe('useChangeReview · 接受 = 写本地 + 落状态（单阶段）', () 
 
     expect(result.ok).toBe(true)
     expect(tree.members.map(m => m.id)).toEqual([2])
-    // 关系被闭包连带删除，避免推送时 GT001
     expect(tree.relationships).toEqual([])
     expect(result.implied).toHaveLength(1)
   })
@@ -236,12 +306,13 @@ describe('useChangeReview · 接受 = 写本地 + 落状态（单阶段）', () 
     expect(result.ok).toBe(false)
     expect(result.reason).toContain('关系悬空')
     expect(tree.members.map(m => m.id)).toEqual([1])
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual([])
   })
 
   it('接受后的图若姓名为空 → 校验拦住，不写入', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { tree, review } = setup()
-    const { validateFamilyData } = await import('../../src/utils/dataValidator.js')
+    const { validateFamilyData } = await import('../../src/utils/validators/index.js')
 
     const result = await review.applySelection({
       submissionId: 's1',
@@ -256,15 +327,13 @@ describe('useChangeReview · 接受 = 写本地 + 落状态（单阶段）', () 
     expect(result.ok).toBe(false)
     expect(result.reason).toContain('姓名为空')
     expect(tree.members.map(m => m.id)).toEqual([1])
-    expect(api.resolveAllChanges).not.toHaveBeenCalled()
   })
 
-  it('已结案的包不可重复接受', async () => {
+  it('已合并待同步的包不能重复接受', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { review } = setup()
-    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
-    await review.refresh()
 
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
     const again = await review.applySelection({
       submissionId: 's1',
       items: [ITEM_ADD],
@@ -272,93 +341,67 @@ describe('useChangeReview · 接受 = 写本地 + 落状态（单阶段）', () 
     })
 
     expect(again.ok).toBe(false)
-    expect(again.reason).toContain('已处理')
-  })
-
-  it('状态落库失败 → 回滚本地，不留「本地有内容、服务端不知道」', async () => {
-    seedTree([{ id: 1, name: '甲' }])
-    const { tree, review } = setup()
-    api.resolveAllChanges.mockRejectedValue(new Error('network'))
-
-    const result = await review.applySelection({
-      submissionId: 's1',
-      items: [ITEM_ADD],
-      selectedIds: ['i1'],
-    })
-
-    expect(result.ok).toBe(false)
-    expect(result.reason).toContain('network')
-    expect(tree.members.map(m => m.id)).toEqual([1])
-    expect(review.hasUnpublished.value).toBe(false)
+    expect(again.reason).toContain('等待同步')
   })
 })
 
-describe('useChangeReview · 发布', () => {
-  it('发布成功即「已发布」：不再补调 resolveAll', async () => {
+describe('useChangeReview · 同步', () => {
+  it('同步时把本机已接受 / 已拒绝的包一起传给服务端，成功后清空清单', async () => {
     seedTree([{ id: 1, name: '甲' }])
+    const other = {
+      ...OPEN_SUB,
+      id: 's2',
+      authorId: 'editor-2',
+      createdAt: '2026-12-16T11:00:00.000Z',
+      items: [{ ...ITEM_ADD, id: 'i2', targetMemberId: 10, after: { id: 10, name: '另一人', gender: 'male' } }],
+    }
+    setGroups([
+      { authorId: 'editor-1', authorName: '李明', authorActive: true, submissions: [structuredClone(OPEN_SUB)] },
+      { authorId: 'editor-2', authorName: '王芳', authorActive: true, submissions: [structuredClone(other)] },
+    ])
     const { review } = setup()
-    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
+    const sync = vi.fn().mockImplementation(async (_id, options) => {
+      emulatePublished(options.resolvingSubmissionIds ?? [], NEW_TS)
+      return { updatedAt: NEW_TS }
+    })
 
     await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
-    expect(api.resolveAllChanges).toHaveBeenCalledTimes(1)
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual(['s1'])
+    await review.rejectAll({ submissionId: 's2', note: '不合适' })
 
-    // 发布后服务端 updated_at 推进到 NEW_TS；包仍是 accepted，resolved_at 更早 → 已发布
-    const result = await review.publishPending(publish)
+    const result = await review.syncPending(sync)
 
     expect(result.ok).toBe(true)
-    expect(result.count).toBe(1)
-    // 发布方自己从 store 读图，只传 treeId + 豁免清单
-    expect(publish).toHaveBeenCalledWith(TREE_ID, { resolvingSubmissionIds: ['s1'] })
+    expect(result.acceptedCount).toBe(1)
+    expect(sync).toHaveBeenCalledWith(TREE_ID, {
+      resolvingSubmissionIds: ['s1'],
+      rejectingSubmissions: [{ id: 's2', note: '不合适' }],
+    })
+    // 服务端结案后本机两份清单都清空
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual([])
+    expect(getRejectedSubmissions(TREE_ID)).toEqual([])
+    expect(review.hasPendingAccepted.value).toBe(false)
   })
 
-  it('本机未对齐云端时禁止发布', async () => {
+  it('本机未对齐云端时禁止同步', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { review } = setup({ localTs: '2026-12-14T00:00:00.000000+00:00' })
-    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
-    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
-    await review.refresh()
+    const sync = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
 
-    const result = await review.publishPending(publish)
+    const result = await review.syncPending(sync)
     expect(result.ok).toBe(false)
-    expect(result.reason).toContain('尚未对齐')
-    expect(publish).not.toHaveBeenCalled()
+    expect(sync).not.toHaveBeenCalled()
   })
 
-  it('已接受包无法写入本机时禁止发布', async () => {
-    seedTree([{ id: 1, name: '甲' }, { id: 9, name: '另一个新人' }])
-    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
-    const { tree, review } = setup()
-    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
-    await review.refresh()
-
-    const result = await review.publishPending(publish)
-    expect(result.ok).toBe(false)
-    expect(result.reason).toContain('尚未写入本机')
-    expect(publish).not.toHaveBeenCalled()
-    expect(tree.members[1].name).toBe('另一个新人')
-  })
-
-  it('闸门把待发布 accepted 也当未结案：发布必须带上豁免清单', async () => {
-    seedTree([{ id: 1, name: '甲' }])
-    const { review } = setup()
-    const publish = vi.fn().mockResolvedValue({ updatedAt: NEW_TS })
-
-    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
-    await review.publishPending(publish)
-
-    const [, options] = publish.mock.calls[0]
-    expect(options.resolvingSubmissionIds).toContain('s1')
-  })
-
-  it('没有待发布内容时直接返回', async () => {
+  it('没有本机处理结果时直接返回', async () => {
     seedTree()
     const { review } = setup()
-    const result = await review.publishPending(vi.fn())
+    const result = await review.syncPending(vi.fn())
     expect(result.ok).toBe(false)
-    expect(result.reason).toBe('没有待发布的变更')
+    expect(result.reason).toBe('没有待同步的变更')
   })
 
-  it('仍有未处理的 pending 包时禁止立即发布', async () => {
+  it('没有闸门：还有未合并的包也允许同步', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const other = {
       ...OPEN_SUB,
@@ -371,7 +414,6 @@ describe('useChangeReview · 发布', () => {
         after: { id: 10, name: '另一人', gender: 'male' },
       }],
     }
-    // 两位不同作者各一笔：可分别接受，但未处理完不能发布
     setGroups([
       { authorId: 'editor-1', authorName: 'alice@example.com', authorActive: true, submissions: [structuredClone(OPEN_SUB)] },
       { authorId: 'editor-2', authorName: 'bob@example.com', authorActive: true, submissions: [other] },
@@ -381,52 +423,130 @@ describe('useChangeReview · 发布', () => {
 
     await review.refresh()
     await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
-    expect(review.canPublishNow.value).toBe(false)
+    // 仍有别的作者的开放包没处理 —— 不拦同步
 
-    const result = await review.publishPending(publish)
-    expect(result.ok).toBe(false)
-    expect(result.reason).toBe('请先处理完所有提交')
-    expect(publish).not.toHaveBeenCalled()
+    const result = await review.syncPending(publish)
+    expect(result.ok).toBe(true)
+    expect(publish).toHaveBeenCalledTimes(1)
   })
 
-  it('发布被取消 → 不回滚：内容与 accepted 状态都保留，可重试', async () => {
+  it('同步被取消 → 本机内容与清单都保留，可重试', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { tree, review } = setup()
     const publish = vi.fn().mockResolvedValue(null)
 
     await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
-    const result = await review.publishPending(publish)
+    const result = await review.syncPending(publish)
 
     expect(result.ok).toBe(false)
     expect(tree.members.map(m => m.id)).toEqual([1, 9])
-    expect(review.hasUnpublished.value).toBe(true)
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual(['s1'])
+    expect(review.hasPendingAccepted.value).toBe(true)
   })
 
-  it('发布抛错 → 不回滚，仍是待发布', async () => {
+  it('同步抛错 → 清单保留，仍是待同步', async () => {
     seedTree([{ id: 1, name: '甲' }])
     const { tree, review } = setup()
     const publish = vi.fn().mockRejectedValue(new Error('GM409'))
 
     await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
-    const result = await review.publishPending(publish)
+    const result = await review.syncPending(publish)
 
     expect(result.ok).toBe(false)
     expect(tree.members.map(m => m.id)).toEqual([1, 9])
-    expect(review.hasUnpublished.value).toBe(true)
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual(['s1'])
   })
 })
 
 describe('useChangeReview · 拒绝', () => {
-  it('整包拒绝', async () => {
+  it('整包拒绝只记本机，不发网络请求', async () => {
     seedTree()
     const { review } = setup()
     const result = await review.rejectAll({ submissionId: 's1', note: '不合适' })
     expect(result.ok).toBe(true)
-    expect(api.resolveAllChanges).toHaveBeenCalledWith({
-      submissionId: 's1',
-      decision: 'reject',
-      note: '不合适',
+    expect(getRejectedSubmissions(TREE_ID)).toEqual([{ id: 's1', note: '不合适' }])
+    expect(review.hasPendingRejected.value).toBe(true)
+  })
+
+  it('撤回本机拒绝后回到待合并', async () => {
+    seedTree()
+    const { review } = setup()
+    await review.rejectAll({ submissionId: 's1', note: '不合适' })
+    expect(review.isLocalRejected({ id: 's1', status: 'pending' })).toBe(true)
+
+    review.undoReject('s1')
+
+    expect(getRejectedSubmissions(TREE_ID)).toEqual([])
+    expect(review.isLocalRejected({ id: 's1', status: 'pending' })).toBe(false)
+  })
+})
+
+describe('useChangeReview · 本机清单维护', () => {
+  it('服务端已结案的包会从本机清单剔除', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review } = setup()
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual(['s1'])
+
+    // 另一台设备先同步了：服务端已 accepted
+    emulatePublished(['s1'], NEW_TS)
+    await review.refresh()
+
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual([])
+    expect(review.hasPendingAccepted.value).toBe(false)
+  })
+
+  it('放弃本机改动：还原为云端正式版并清空清单', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+
+    const result = await review.discardLocalResolved(async () => ({
+      members: [{ id: 1, name: '甲' }],
+      relationships: [],
+      titleAliases: {},
+    }))
+
+    expect(result.ok).toBe(true)
+    expect(tree.members.map(m => m.id)).toEqual([1])
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual([])
+  })
+
+  it('整树被云端覆盖后清空本机清单，抽屉立即重读（不再拿过期 id 去同步）', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { review } = setup()
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    expect(review.hasPendingAccepted.value).toBe(true)
+
+    // 模拟 useCloudSync.persistPulledTree：清清单 + 通知
+    localStorage.removeItem(`zu_pu_accepted_subs_${TREE_ID}`)
+    useChangeReviewStore().noteLocalDecisionsChanged()
+    await nextTick()
+
+    expect(review.hasPendingAccepted.value).toBe(false)
+    expect(review.hasLocalResolved.value).toBe(false)
+  })
+
+  it('放弃时拉不到云端：本机内容与清单都不动', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, review } = setup()
+
+    await review.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+
+    const result = await review.discardLocalResolved(async () => {
+      throw new Error('网络错误')
     })
+
+    expect(result.ok).toBe(false)
+    // 先拉后清：失败时树与清单都保留，用户可重试或改为同步
+    expect(tree.members.map(m => m.id)).toEqual([1, 9])
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual(['s1'])
+    expect(review.hasPendingAccepted.value).toBe(true)
   })
 })
 
@@ -468,7 +588,7 @@ describe('useChangeReview · 同作者时间正序', () => {
     const result = await review.rejectAll({ submissionId: 's2', note: '跳号' })
     expect(result.ok).toBe(false)
     expect(result.reason).toContain('更早的提交')
-    expect(api.resolveAllChanges).not.toHaveBeenCalled()
+    expect(getRejectedSubmissions(TREE_ID)).toEqual([])
   })
 
   it('最早一笔可写入；不同作者互不影响', async () => {
@@ -501,35 +621,23 @@ describe('useChangeReview · 同作者时间正序', () => {
   })
 })
 
-describe('useChangeReview · 多实例共享', () => {
-  it('同一棵树的多实例看到同一份查询结果；换树后清空', async () => {
+describe('useChangeReview · 多实例与切树', () => {
+  it('换树后清空列表与本机清单视图', async () => {
     seedTree([{ id: 1, name: '甲' }])
     setActivePinia(createPinia())
     const tree = useTreeStore()
     tree.loadTree(TREE_ID)
     svc.getLocalCloudTs.mockReturnValue(CLOUD_TS)
-    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
-
-    const reviewA = useChangeReview(TREE_ID)
-    const reviewB = useChangeReview(TREE_ID)
-    const reviewOther = useChangeReview('tree-2')
-
-    await reviewA.refresh()
-    await reviewB.refresh()
-    // 状态条与抽屉各调一次 composable，各自查询但结论一致
-    expect(reviewA.hasUnpublished.value).toBe(true)
-    expect(reviewB.hasUnpublished.value).toBe(true)
-    expect(reviewA.unpublishedCount.value).toBe(reviewB.unpublishedCount.value)
-
-    await reviewOther.refresh()
-    expect(reviewOther.hasUnpublished.value).toBe(false)
+    mockOwnerGroups([structuredClone(OPEN_SUB)])
 
     const treeIdRef = ref(TREE_ID)
     const reviewSwitch = useChangeReview(treeIdRef)
     await reviewSwitch.refresh()
-    expect(reviewSwitch.hasUnpublished.value).toBe(true)
+    await reviewSwitch.applySelection({ submissionId: 's1', items: [ITEM_ADD], selectedIds: ['i1'] })
+    expect(reviewSwitch.hasPendingAccepted.value).toBe(true)
+
     treeIdRef.value = 'tree-2'
-    expect(reviewSwitch.hasUnpublished.value).toBe(false)
+    expect(reviewSwitch.hasPendingAccepted.value).toBe(false)
     expect(reviewSwitch.groups.value).toEqual([])
   })
 })
@@ -544,108 +652,6 @@ describe('useChangeReview · 对齐判定', () => {
 
     svc.getLocalCloudTs.mockReturnValue('2026-12-14T00:00:00.000000+00:00')
     expect(review.isAligned()).toBe(false)
-  })
-})
-
-describe('useChangeReview · 已发布 / 待发布推导', () => {
-  it('resolved_at 早于 updated_at → 已发布，不再计入待发布', async () => {
-    seedTree([{ id: 1, name: '甲' }])
-    // updatedAt 已推进到 NEW_TS（> resolved_at）→ 已发布
-    currentGroups = [{ authorId: 'editor-1', authorName: '李明', authorActive: true, submissions: [structuredClone(ACCEPTED_SUB)] }]
-    api.listChanges.mockImplementation(async () => ({
-      role: 'owner',
-      updatedAt: NEW_TS,
-      groups: currentGroups,
-    }))
-    const { review } = setup()
-
-    await review.refresh()
-
-    expect(review.hasUnpublished.value).toBe(false)
-    expect(review.unpublishedCount.value).toBe(0)
-    // owner 可见列表不再带已发布包（§11.2）
-    expect(review.publishedCount.value).toBe(0)
-    expect(review.groups.value).toEqual([])
-  })
-
-  it('resolved_at 晚于 updated_at → 待发布', async () => {
-    seedTree([{ id: 1, name: '甲' }])
-    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
-    const { review } = setup()
-
-    await review.refresh()
-
-    expect(review.hasUnpublished.value).toBe(true)
-    expect(review.publishedCount.value).toBe(0)
-  })
-})
-
-describe('useChangeReview · 跨设备物化', () => {
-  it('把已接受未发布的包补写进本机', async () => {
-    // 本机只有 1 号成员；s1 已接受未发布，应被补写上 9 号
-    seedTree([{ id: 1, name: '甲' }])
-    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
-    const { tree, review } = setup()
-
-    await review.refresh()
-    const result = await review.materializeLocal()
-
-    expect(result.applied).toHaveLength(1)
-    expect(tree.members.map(m => m.id)).toEqual([1, 9])
-  })
-
-  it('幂等：重复物化不重复写入', async () => {
-    seedTree([{ id: 1, name: '甲' }])
-    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
-    const { tree, review } = setup()
-
-    await review.refresh()
-    await review.materializeLocal()
-    await review.materializeLocal()
-
-    expect(tree.members.map(m => m.id)).toEqual([1, 9])
-  })
-
-  it('已发布的内容不重复物化（云端版本里已经有了）', async () => {
-    seedTree([{ id: 1, name: '甲' }])
-    currentGroups = [{ authorId: 'editor-1', authorName: '李明', authorActive: true, submissions: [structuredClone(ACCEPTED_SUB)] }]
-    api.listChanges.mockImplementation(async () => ({
-      role: 'owner',
-      updatedAt: NEW_TS, // 已推进 → s1 判为已发布
-      groups: currentGroups,
-    }))
-    const { tree, review } = setup()
-
-    await review.refresh()
-    const result = await review.materializeLocal()
-
-    expect(result.applied).toEqual([])
-    expect(tree.members.map(m => m.id)).toEqual([1])
-  })
-
-  it('真冲突时跳过并报告，不改本机', async () => {
-    seedTree([{ id: 1, name: '甲' }, { id: 9, name: '另一个新人' }])
-    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
-    const { tree, review } = setup()
-
-    await review.refresh()
-    const result = await review.materializeLocal()
-
-    expect(result.applied).toEqual([])
-    expect(result.skipped).toHaveLength(1)
-    expect(tree.members[1].name).toBe('另一个新人')
-  })
-
-  it('commit=false 只预演不写本机', async () => {
-    seedTree([{ id: 1, name: '甲' }])
-    mockOwnerGroups([structuredClone(ACCEPTED_SUB)])
-    const { tree, review } = setup()
-
-    await review.refresh()
-    const result = await review.materializeLocal({ commit: false })
-
-    expect(result.applied).toHaveLength(1)
-    expect(tree.members.map(m => m.id)).toEqual([1])
   })
 })
 
@@ -805,8 +811,7 @@ describe('useChangeReview · editor 视角的「我的提交」', () => {
     seedTree()
     const { review } = setup({ localTs: null })
     const list = useTreeListStore()
-    list.trees.push({ id: TREE_ID, name: '共享谱', myRole: 'editor' })
-    list.activeTreeId = TREE_ID
+    list.setTreeRole(TREE_ID, 'editor')
     api.listChanges.mockRejectedValue(new ChangeSubmitError('TREE_NOT_FOUND'))
 
     await review.refresh()

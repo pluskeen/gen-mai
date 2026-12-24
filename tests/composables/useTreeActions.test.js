@@ -24,8 +24,11 @@ vi.mock("../../src/services/treeDataExportService.js", () => ({
 }));
 
 import { useTreeActions } from "../../src/composables/useTreeActions.js";
+import { isLocalCloudDirty } from "../../src/services/cloudDirty.js";
+import { addAcceptedSubmissions, getAcceptedSubmissions } from "../../src/services/localReviewDecisions.js";
 import { parseImportFile, applyImport } from "../../src/services/treeDataExportService.js";
 import { useTreeListStore } from "../../src/stores/treeListStore.js";
+import { useTreeStore } from "../../src/stores/treeStore.js";
 import { installLocalStorageMock } from "../helpers/localStorageMock.js";
 
 installLocalStorageMock();
@@ -128,5 +131,42 @@ describe("useTreeActions · 导入族谱", () => {
     expect(ids).toBeNull();
     expect(list.activeTreeId).toBeNull();
     expect(ElMessage.success).not.toHaveBeenCalled();
+  });
+
+  /**
+   * 回归（不变量保护）：覆盖导入是整树替换本地内容。
+   * 本机「已接受、待同步」的内容会被冲掉 → 两份清单必须一起作废，
+   * 并标脏让登录同步补推（覆盖不会经过编辑 watcher）。
+   * 若覆盖的正是画布上的树，内存必须重载，否则下一次落盘会把导入数据冲回旧版本。
+   */
+  it("覆盖导入：清空本机清单、标脏，画布上是该树时重载", async () => {
+    const list = useTreeListStore();
+    const treeStore = useTreeStore();
+    const { importFromFile } = useTreeActions();
+
+    const id = list.createTree("旧谱", { ownerUserId: "11111111-1111-1111-1111-111111111111" });
+    list.switchTree(id);
+    treeStore.loadTree(id);
+    addAcceptedSubmissions(id, ["sub-a"]);
+    expect(getAcceptedSubmissions(id)).toEqual(["sub-a"]);
+
+    parseImportFile.mockReturnValue({ toImport: [], conflicts: [{ id, name: "旧谱" }] });
+    ElMessageBox.confirm.mockResolvedValue("confirm");
+    applyImport.mockImplementation((tree) => {
+      // 真实实现在这里整树覆盖 localStorage；用同 id 的树内容模拟
+      localStorage.setItem(
+        `zu_pu_tree_${tree.id}`,
+        JSON.stringify({ members: [{ id: 7, name: "导入的人" }], relationships: [], titleAliases: {} }),
+      );
+      return { id: tree.id, name: tree.name };
+    });
+
+    await importFromFile(mkFile());
+
+    expect(applyImport).toHaveBeenCalledWith(expect.objectContaining({ id }), expect.anything(), "overwrite", expect.anything());
+    expect(getAcceptedSubmissions(id)).toEqual([]);
+    expect(isLocalCloudDirty(id)).toBe(true);
+    // 内存里已是导入后的内容，而不是覆盖前的旧内容
+    expect(treeStore.members.map((m) => m.name)).toEqual(["导入的人"]);
   });
 });

@@ -108,7 +108,8 @@ beforeEach(() => {
     date_calendar: 'solar',
     marriage_policy: 'multi',
     my_role: 'editor',
-    owner_user_id: 'owner-1',
+    // 真实列名是 trees.user_id（fetchCloudTrees 的 listCols）；写成 owner_user_id 会拿到 undefined
+    user_id: 'owner-1',
   }])
   svc.getCloudUpdatedAt.mockResolvedValue(NEW_TS)
   svc.getLocalCloudTs.mockReturnValue(OLD_TS)

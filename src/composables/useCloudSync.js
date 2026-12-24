@@ -1,5 +1,5 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getCurrentScope, onScopeDispose, watch } from 'vue'
+import { getCurrentScope, nextTick, onScopeDispose, watch } from 'vue'
 import { normalizeMarriagePolicy } from '../config/relationTypes'
 import { isCloudUpdatedAtNewer } from '../utils/cloudTimestamp'
 import { isHistoryPaused, localDataSummary, pushSnapshot } from '../services/historyService'
@@ -14,7 +14,6 @@ import {
   setLocalCloudHash,
   setLocalCloudTs,
   SyncConflictError,
-  TreePayloadInvalidError,
   updateTreeMeta,
 } from '../services/syncService'
 import { getSubmittedBase, saveSubmittedBase } from '../services/changeBase'
@@ -24,7 +23,12 @@ import {
   markLocalCloudDirty,
 } from '../services/cloudDirty'
 import { diffGraphs } from '../services/changeDiff'
-import { PUBLISH_QUEUE_REASON } from '../services/changeReviewOrder'
+import {
+  dropLocalReviewDecisions,
+  listTreesWithLocalResolved,
+  localResolvePayload,
+  settleLocalResolved,
+} from '../services/localReviewDecisions'
 import {
   consumePreviewSyncSuppression,
   isPreviewActive,
@@ -38,7 +42,7 @@ import { askSyncConflict } from './askSyncConflict'
 /**
  * 多族谱云同步编排。
  *
- * 角色分工（正式树只能由 owner 发布）：
+ * 角色分工（正式树只能由 owner 同步上云）：
  *   owner  —— 拉取 / 推送 / 元数据对齐；编辑后防抖自动 push
  *   editor —— 只有拉取；改动进「变更包」，由 owner 审合。
  *             编辑后不推送（服务端 42501 会拒绝），由 ChangeStatusBar 提示提交。
@@ -54,9 +58,6 @@ export function useCloudSync({ onTreeChanged } = {}) {
 
   /** 本次会话已确认过「缩减云端」的签名，避免自动同步反复弹窗 */
   const confirmedShrinkSigs = new Set()
-  /** 破坏性收缩阈值：丢失人数下限 与 占云端比例 */
-  const SHRINK_MIN_LOST = 5
-  const SHRINK_RATIO    = 0.3
 
   function roleOf(treeId) {
     const tree = treeListStore.trees.find(t => t.id === treeId)
@@ -74,6 +75,18 @@ export function useCloudSync({ onTreeChanged } = {}) {
 
   function marriagePolicyOf(treeId) {
     return normalizeMarriagePolicy(treeListStore.trees.find(t => t.id === treeId)?.marriagePolicy)
+  }
+
+  /**
+   * 把画布内存落盘到 treeId —— 仅当内存里装的正是这棵树。
+   *
+   * `treeStore.saveTree` 不看 loadedTreeId，直接写当前 members；
+   * 内存还停在别的树时调用它，等于把 A 树的内容覆盖进 B 树（§4.7）。
+   */
+  function saveLoadedTree(treeId) {
+    if (!treeId || treeStore.loadedTreeId !== treeId) return false
+    treeStore.saveTree(treeId)
+    return true
   }
 
   /** 从 localStorage 读出族谱 payload，并补上 trees 表需要的 dateCalendar / marriagePolicy */
@@ -114,6 +127,12 @@ export function useCloudSync({ onTreeChanged } = {}) {
     setLocalCloudTs(treeId, data.updatedAt)
     if (data.contentHash) setLocalCloudHash(treeId, data.contentHash)
     clearLocalCloudDirty(treeId)
+    // 整树被云端覆盖：本机「已接受、待同步」的内容随之消失，两份清单必须一起作废。
+    // 否则下一次同步会把这些包标成 accepted，而正式版里根本没有它们的内容
+    // （破坏「accepted ⟺ 内容已在正式版里」）。包在云端仍是 pending，下次登录重新处理。
+    dropLocalReviewDecisions(treeId)
+    // 抽屉里的 ref 副本要跟着重读，否则会拿着过期 id 去同步
+    changeReviewStore.noteLocalDecisionsChanged()
   }
 
   /** 协作者工作副本相对已提交基线是否还有未交改动 */
@@ -182,8 +201,10 @@ export function useCloudSync({ onTreeChanged } = {}) {
     // 云端有：已存在更新角色；本地无则加入并 pull
     for (const ct of cloudTrees) {
       const myRole = ct.my_role || 'owner'
-      // 云端存在的树一定归属某账号：owner 时归当前账号，协作树时归云端 owner
-      const ownerUserId = myRole === 'owner' ? authStore.userId : (ct.owner_user_id ?? null)
+      // 云端存在的树一定归属某账号：owner 时归当前账号，协作树归云端 owner。
+      // 列名是 `trees.user_id`（fetchCloudTrees 的 listCols 里没有 owner_user_id），
+      // 写成 owner_user_id 会拿到 undefined → 协作树被当成本机草稿。
+      const ownerUserId = myRole === 'owner' ? authStore.userId : (ct.user_id ?? null)
       const existed = treeListStore.trees.some(t => t.id === ct.id)
       if (existed) {
         treeListStore.setTreeRole(ct.id, myRole)
@@ -212,18 +233,6 @@ export function useCloudSync({ onTreeChanged } = {}) {
     }
 
     return { activeNeedsReload }
-  }
-
-  /** 接受邀请后刷新：fetch + 合并列表（供 InviteView 调用） */
-  async function refreshCloudTrees() {
-    if (!authStore.isLoggedIn || !authStore.userId) return
-    const cloudTrees = await fetchCloudTrees(authStore.userId)
-    const { activeNeedsReload } = await mergeCloudTreeList(cloudTrees)
-    if (activeNeedsReload && treeListStore.activeTreeId) {
-      treeStore.loadTree(treeListStore.activeTreeId)
-      onTreeChanged?.()
-    }
-    return cloudTrees
   }
 
   /**
@@ -299,14 +308,14 @@ export function useCloudSync({ onTreeChanged } = {}) {
    * 「本地独有」上传等都直接调用本函数而不过 syncToCloud，若状态只写在
    * syncToCloud 里，这些路径推送成功后左上角仍会停在「未同步」。
    *
-   * 只有 owner 能发布正式树：editor 走变更包，不经过这里。
+   * 只有 owner 能同步正式树：editor 走变更包，不经过这里。
    *
-   * §1.1 A 的发布闸门：前端只在「已确认有未处理提交」时短路，真正的判定
-   * 由服务端 push_tree 承担（GM425）。这样状态条没挂载、请求失败、旧版客户端
-   * 都绕不过；也不会因为多打一个查询而在离线时把正常同步卡死。
+   * 没有闸门：树上残留 pending 包不影响本次推进正式版，它们会原样留在
+   * 云端，下次登录照常出现在审合抽屉里。本次要结案的包通过 options 里的
+   * 两份 id 清单在同一事务里落库。
    *
-   * @param {{ resolvingSubmissionIds?: string[]|null }} [options]
-   * @returns {{ updatedAt: string } | null} 用户取消破坏性推送 / 闸门未过时返回 null
+   * @param {{ resolvingSubmissionIds?: string[]|null, rejectingSubmissions?: Array<{id: string, note?: string|null}>|null }} [options]
+   * @returns {{ updatedAt: string } | null} 用户取消破坏性推送时返回 null
    */
   async function pushGuarded(treeId, treeName, familyData, expectedTs, options = {}) {
     if (!authStore.isLoggedIn) return null
@@ -332,11 +341,6 @@ export function useCloudSync({ onTreeChanged } = {}) {
       console.warn('[sync] refuse to push draft tree', treeId)
       return null
     }
-    // §1.1 A：已确认仍有未处理提交时，前端直接短路（真正的判定在服务端）
-    if (!options.resolvingSubmissionIds?.length && changeReviewStore.isGateBlocked(treeId)) {
-      authStore.setSyncError(PUBLISH_QUEUE_REASON)
-      return null
-    }
     if (!(await confirmDestructiveShrink(treeId, familyData))) {
       authStore.setSyncConflict()
       return null
@@ -344,28 +348,38 @@ export function useCloudSync({ onTreeChanged } = {}) {
     authStore.setSyncing()
     try {
       const wasUnuploaded = !getLocalCloudTs(treeId)
-      const res = await pushTree(treeId, treeName, familyData, expectedTs, {
-        resolvingSubmissionIds: options.resolvingSubmissionIds ?? null,
-      })
+      // 任何一次推送都带上本机已处理的包：内容与包状态的收敛必须同事务，
+      // 否则一次自动防抖推送就可能让「正式版已含这包内容、包却还是 pending」，
+      // 协作者那边就永远处在不一致里。显式传了就以显式清单为准。
+      const local = localResolvePayload(treeId)
+      const sent = {
+        resolvingSubmissionIds: options.resolvingSubmissionIds ?? local.resolvingSubmissionIds,
+        rejectingSubmissions:   options.rejectingSubmissions ?? local.rejectingSubmissions,
+      }
+      const res = await pushTree(treeId, treeName, familyData, expectedTs, sent)
       if (!treeListStore.trees.some(t => t.id === treeId)) return res
       setLocalCloudTs(treeId, res.updatedAt)
       clearLocalCloudDirty(treeId)
+      // 已在服务端结案：只清掉这次真的传上去的那些 id。
+      // 显式清单（抽屉的「同步」）可能只覆盖本机一部分决定，整份清空会让
+      // 其余包永远停在服务端 pending 而在本机消失（内容已随本次整树推送进正式版）。
+      settleLocalResolved(treeId, sent)
       authStore.setSyncSuccess()
       // 新建树首次上云后，状态条才能真正 list；未上云期间的空结果不够
       if (wasUnuploaded) changeReviewStore.noteCloudAligned()
       return res
     } catch (e) {
-      if (e instanceof SyncConflictError) {
+      // 判据优先用 code：instanceof 在模块被替换 / 跨包时不可靠
+      if (e instanceof SyncConflictError || e?.code === 'SYNC_CONFLICT') {
         authStore.setSyncConflict()
         ElMessage.warning('云端已有更新，请点同步按钮选择「拉取云端」')
-      } else if (e?.code === 'PUBLISH_QUEUE_BLOCKED' || e?.code === 'GM425') {
-        // §1.1 A：服务端权威判定；把结论写回闸门，后续推送直接短路
-        changeReviewStore.markGateVerified(treeId, { blocked: true })
-        authStore.setSyncError(PUBLISH_QUEUE_REASON)
-        ElMessage.warning(PUBLISH_QUEUE_REASON)
-      } else if (e instanceof TreePayloadInvalidError) {
-        authStore.setSyncError(e.summary)
-        ElMessage.error(`同步被拒绝：${e.summary}`)
+      } else if (e?.code === 'RESOLVE_MISMATCH') {
+        // 本机清单里的包已被别处处理（例如另一台设备先同步了）：整笔回滚，云端未变
+        authStore.setSyncError(e.message)
+        ElMessage.warning(e.message)
+      } else if (e?.code === 'TREE_PAYLOAD_INVALID') {
+        authStore.setSyncError(e.summary ?? e.message)
+        ElMessage.error(`同步被拒绝：${e.summary ?? e.message}`)
       } else if (e?.code === 'TREE_NAME_TAKEN') {
         // 数据库 trees_user_name_unique 拦截：本地改本地列表不会生效，必须换名
         authStore.setSyncError(e.message)
@@ -380,27 +394,24 @@ export function useCloudSync({ onTreeChanged } = {}) {
   }
 
   // ── 云同步核心函数 ─────────────────────────────────────────
+
   /**
-   * 发布本机正式树（仅 owner）。
-   * @param {boolean} force true = 用本机覆盖云端（丢弃乐观锁基准）
+   * 把本机正式树同步到云端（仅 owner，防抖自动推送专用）。
+   *
+   * 只推当前激活树：画布内存只装得下它（§4.7），且 editor 没有同步通道。
+   * 没有闸门：树上还有 pending 包也照常推进正式版；本机已处理的包由
+   * pushGuarded 自动带上两份清单，在同一事务里结案。
+   * 强制覆盖云端（丢弃乐观锁基准）走 pushGuarded 的显式调用，不在这里。
    */
-  async function syncToCloud(treeId, force = false) {
+  async function syncToCloud(treeId) {
     if (!authStore.isLoggedIn || !treeId) return
+    if (treeId !== treeListStore.activeTreeId || treeStore.loadedTreeId !== treeId) return
     const tree = treeListStore.trees.find(t => t.id === treeId)
     if (!tree) return
     // 草稿从未归属账号，防抖同步不应触发；pushGuarded 仍保留兜底拦截
     if (treeListStore.isDraft(tree)) return
-    // editor 没有发布通道：改动必须走变更包，这里直接返回
+    // editor 没有同步通道：改动必须走变更包，这里直接返回
     if (!isOwner(treeId)) return
-    // §1.1 A：已确认有未处理提交时直接跳过，不发明知会被拒的请求
-    if (changeReviewStore.isGateBlocked(treeId)) return
-    // 状态条确认仍有 pending 或待发布 accepted 时也跳过（无 TTL；接受写入后的自动同步同理）
-    if (
-      changeReviewStore.gateTreeId === treeId &&
-      changeReviewStore.reviewPublishBlocked
-    ) return
-    const localTs = getLocalCloudTs(treeId)
-    const expectedTs = force ? null : localTs
     try {
       // 非强制模式下把本地记录的时间戳作为乐观锁基准传给 pushTree，
       // 由数据库层的条件更新原子判定"检测"与"写入"之间是否被其他设备抢先推送，
@@ -412,7 +423,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
         titleAliases:  treeStore.titleAliases,
         dateCalendar:  dateCalendarOf(treeId),
         marriagePolicy: marriagePolicyOf(treeId),
-      }, expectedTs)
+      }, getLocalCloudTs(treeId))
     } catch {
       /* pushGuarded 已写好 authStore 状态并提示，这里只吞掉异常避免调用方崩溃 */
     }
@@ -439,7 +450,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
   /**
    * 冲突提示文案。
    * 原则：先说「发生了什么」，再说「点哪个会怎样」，最后给「可恢复」的定心丸。
-   * editor 没有发布通道，只提供「用云端」；他的改动走变更包提交。
+   * editor 没有同步通道，只提供「用云端」；他的改动走变更包提交。
    */
   function conflictMessage(treeId, { owner, base }) {
     if (owner) return `${base}\n\n拉取会用云端覆盖本地。`
@@ -450,6 +461,15 @@ export function useCloudSync({ onTreeChanged } = {}) {
     return `${base}\n\n${local}。拉取会用云端覆盖本地。`
   }
 
+  /**
+   * 左上角「同步」：把**本机所有**「我的族谱」一次同步到云端（不止当前激活树）。
+   *
+   * 同步 = 推正式树 + 把本机已接受 / 已拒绝的提交一并结案（同一事务）。
+   * 因此这里先算一遍「哪些树还有本机已处理、尚未同步的内容」，弹框说明现状，
+   * 用户可以选择：继续（连同这些处理一起上云）／先去某棵树的抽屉里处理／取消。
+   *
+   * 说明文案必须能离线算出：本机清单是唯一的判据，不查网络。
+   */
   async function handleManualSync() {
     const treeId = treeListStore.activeTreeId
     if (!treeId) return
@@ -476,8 +496,35 @@ export function useCloudSync({ onTreeChanged } = {}) {
       return
     }
 
-    treeStore.saveTree(treeId)
-    // 冲突检测
+    // 本机已处理、尚未同步的提交：先说明，再决定是否一起上云
+    const pendingLocal = listTreesWithLocalResolved(
+      treeListStore.trees.filter(t =>
+        (t.myRole || 'owner') === 'owner' &&
+        t.ownerUserId === authStore.userId &&
+        !treeListStore.isDraft(t),
+      ),
+    )
+    if (pendingLocal.length > 0) {
+      const choice = await confirmSyncWithLocalResolved(pendingLocal)
+      if (choice === 'drawer') {
+        // 去对应族谱的「变更合并」抽屉里单独同步。
+        //
+        // 必须**同时切换激活树**：merge / 同步读写的是画布内存（treeStore），
+        // 它只装得下一棵树。抽屉看别的树而内存还是当前树时，接受会把内容写进
+        // 错误的树，同步更会把当前树的内容推到另一棵树名下（整树替换）。
+        const target = pendingLocal[0].id
+        if (target !== treeId) {
+          treeListStore.switchTree(target)
+          await nextTick()
+        }
+        changeReviewStore.open(target)
+        return
+      }
+      if (choice !== 'sync') return
+    }
+
+    // 当前这棵树：云端更新时先问方向（用云端还是用本机覆盖）
+    saveLoadedTree(treeId)
     try {
       const cloudTs = await getCloudUpdatedAt(treeId)
       const localTs = getLocalCloudTs(treeId)
@@ -490,32 +537,115 @@ export function useCloudSync({ onTreeChanged } = {}) {
         })
         if (choice === 'pull') {
           await handlePullFromCloud(treeId)
-        } else if (choice === 'push') {
-          await syncToCloud(treeId, true)
+          return
+        }
+        if (choice === 'push') {
+          await syncOwnTrees({ activeTreeId: treeId, forceTsFor: { id: treeId, ts: null } })
           if (authStore.syncStatus === 'success') ElMessage.success('已强制推送到云端')
           else if (authStore.syncStatus === 'error') ElMessage.warning(authStore.syncError ?? '同步失败')
-        } else {
-          authStore.setSyncConflict()
-          ElMessage.info('已取消，可稍后点同步处理')
+          return
         }
+        authStore.setSyncConflict()
+        ElMessage.info('已取消，可稍后点同步处理')
         return
       }
     } catch { /* 网络问题，直接同步 */ }
-    await syncToCloud(treeId, false)
-    if (authStore.syncStatus === 'success') ElMessage.success('已同步到云端')
-    else if (authStore.syncStatus === 'error') ElMessage.error('同步失败：' + authStore.syncError)
-    else if (authStore.syncStatus === 'conflict') {
-      const choice = await askSyncConflict({
-        message: conflictMessage(treeId, { owner, base: '云端又有更新，本次推送未生效。' }),
-        pullText: '拉取云端',
-        pushText: '用本地覆盖',
+
+    const { uploaded, failed } = await syncOwnTrees({ activeTreeId: treeId })
+
+    if (failed.length === 0) {
+      ElMessage.success(`已同步 ${uploaded} 个族谱到云端`)
+      return
+    }
+    if (uploaded > 0) {
+      ElMessage.warning(`${uploaded} 个族谱已同步，「${failed[0].name}」等 ${failed.length} 个未成功`)
+    } else {
+      ElMessage.error(`同步失败：${failed[0].error?.message ?? '未知错误'}`)
+    }
+  }
+
+  /**
+   * 提示：本机已有处理结果、尚未同步。
+   *
+   * 文案只说三件事：哪些树有、点继续会怎样、不想同步怎么办。
+   * 「继续同步」= 连同本机决定一起上云；
+   * 「去抽屉单独同步」= **切到那棵树**再打开抽屉（画布内存只装得下激活树，
+   * 不切过去的话，抽屉里的接受 / 同步会把当前树的内容写到那棵树上）；
+   * 关掉弹窗 = 什么都不做（本机处理仍在，下次还能同步）。
+   *
+   * @returns {Promise<'sync' | 'drawer' | 'cancel'>}
+   */
+  async function confirmSyncWithLocalResolved(pendingLocal) {
+    const lines = pendingLocal
+      .map(t => {
+        const parts = []
+        if (t.accepted) parts.push(`${t.accepted} 个已接受`)
+        if (t.rejected) parts.push(`${t.rejected} 个已拒绝`)
+        return `「${t.name}」${t.accepted + t.rejected} 个提交（${parts.join('、')}）`
       })
-      if (choice === 'pull') await handlePullFromCloud(treeId)
-      else if (choice === 'push') {
-        await syncToCloud(treeId, true)
-        if (authStore.syncStatus === 'success') ElMessage.success('已用本地覆盖云端')
+      .join('\n')
+    const total = pendingLocal.reduce((sum, t) => sum + t.count, 0)
+    const first = pendingLocal[0]
+    const onlyOne = pendingLocal.length === 1
+    try {
+      await ElMessageBox.confirm(
+        `以下族谱有已在本机处理、但还没同步的提交：\n\n${lines}\n\n` +
+        `「继续同步」会把这 ${total} 个提交的决定和所有族谱内容一起写入云端：\n` +
+        `接受的内容成为正式版，拒绝的在提交者那里显示为「已拒绝」。\n\n` +
+        (onlyOne
+          ? `只想先同步这一个族谱，可以到它的「变更合并」抽屉里单独同步。`
+          : `只想先同步某一个族谱，可以到它的「变更合并」抽屉里单独同步。`),
+        '有尚未同步的提交',
+        {
+          confirmButtonText: '继续同步',
+          cancelButtonText: onlyOne ? '去抽屉单独同步' : `去「${first.name}」抽屉同步`,
+          distinguishCancelAndClose: true,
+          type: 'warning',
+        },
+      )
+      return 'sync'
+    } catch (action) {
+      return action === 'cancel' ? 'drawer' : 'cancel'
+    }
+  }
+
+  /**
+   * 同步所有「我的族谱」。
+   *
+   * 逐棵推送，单棵失败不影响其余；全部结束后汇总一句结果。
+   * 没有闸门：某棵树还有没处理完的提交也照常推送正式版，
+   * 那些包留在云端 pending，下次登录仍会在抽屉里。
+   *
+   * @param {{ activeTreeId?: string, forceTsFor?: { id: string, ts: string|null }|null }} [options]
+   *   forceTsFor：这棵树的乐观锁基准强制改用 ts（null = 覆盖云端，丢弃基准）
+   * @returns {Promise<{ uploaded: number, failed: Array<{ id: string, name: string, error: any }> }>}
+   */
+  async function syncOwnTrees({ activeTreeId = null, forceTsFor = null } = {}) {
+    const own = treeListStore.trees.filter(t =>
+      (t.myRole || 'owner') === 'owner' &&
+      t.ownerUserId === authStore.userId &&
+      !treeListStore.isDraft(t),
+    )
+    // 激活树必须先落盘：内存里的最新改动还没写进 localStorage
+    saveLoadedTree(activeTreeId)
+
+    let uploaded = 0
+    const failed = []
+    for (const t of own) {
+      try {
+        const fd = readFamilyData(t.id)
+        const expectedTs = forceTsFor?.id === t.id ? forceTsFor.ts : getLocalCloudTs(t.id)
+        const res = await pushGuarded(t.id, t.name, fd, expectedTs)
+        if (res?.updatedAt) uploaded += 1
+        else if (authStore.syncStatus === 'error') {
+          failed.push({ id: t.id, name: t.name, error: new Error(authStore.syncError ?? '同步失败') })
+        }
+      } catch (e) {
+        console.warn('[sync all] push tree', t.id, e)
+        failed.push({ id: t.id, name: t.name, error: e })
       }
     }
+    return { uploaded, failed }
   }
 
   /** editor 的拉取确认：只有「用云端 / 稍后」两个出口 */
@@ -555,7 +685,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
     (newId, oldId) => {
       // 切树前先取消上一次的待发云同步，否则定时器触发时会去同步「已经切走」的旧树
       cancelPendingSync()
-      if (oldId && treeListStore.trees.some(t => t.id === oldId)) treeStore.saveTree(oldId)
+      if (oldId && treeListStore.trees.some(t => t.id === oldId)) saveLoadedTree(oldId)
       if (!newId) return
       // 已是这棵树就不重读 localStorage，避免冲掉内存里尚未落盘的改动
       if (treeStore.loadedTreeId !== newId) treeStore.loadTree(newId)
@@ -739,11 +869,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
           if (localTs && !isCloudUpdatedAtNewer(ct.updated_at, localTs)) {
             if (!owner) continue
             if (isLocalCloudDirty(ct.id)) {
-              // 闸门 A：开放包未清空时不得推进正式版；脏标记留着，待发布后再补
-              if (
-                changeReviewStore.isGateBlocked(ct.id) ||
-                (changeReviewStore.gateTreeId === ct.id && changeReviewStore.reviewPublishBlocked)
-              ) continue
+              // 登录补传：本机还有没上云的改动就一并推上去。
+              // 没有闸门，同步会同时把本机已处理的提交结案（pushGuarded 自动带上）。
               try {
                 const fd = readFamilyData(ct.id)
                 await pushGuarded(ct.id, treeName, fd, localTs)
@@ -839,7 +966,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
   //              反过来，若把它也塞进防抖，刷新/关页就会丢掉最后一笔编辑。
   //
   //   云同步   → 防抖合并，且仅 owner。editor 每次编辑若都发请求，
-  //              会被服务端以 42501 拒掉（正式树只认 owner 发布）。
+  //              会被服务端以 42501 拒掉（正式树只认 owner 同步）。
   //
   // 早先两者共用一个 500ms 定时器，导致「为了省一次网络请求，把持久化也推迟了」，
   // 并且定时器在页面卸载后仍会触发（跨生命周期泄漏，曾把一个已删除/已换账号的树
@@ -868,8 +995,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
   function saveLocalNow(treeId) {
     if (!treeId) return false
     if (!treeListStore.trees.some(t => t.id === treeId)) return false
-    treeStore.saveTree(treeId)
-    return true
+    // 内存里装的不是这棵树时不能写：saveTree 用的是当前 members（§4.7）
+    return saveLoadedTree(treeId)
   }
 
   /** 延迟合并云同步请求（唯一需要防抖的那一半） */
@@ -880,7 +1007,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
       if (_disposed) return
       // 防抖窗口内树可能被移除，再校验一次，避免把已删除的树推回云端
       if (!treeListStore.trees.some(t => t.id === treeId)) return
-      // editor 没有发布通道：编辑只落本地，等用户点「提交变更」
+      // editor 没有同步通道：编辑只落本地，等用户点「提交变更」
       if (!isOwner(treeId)) return
       if (authStore.isLoggedIn) syncToCloud(treeId)
     }, SYNC_DEBOUNCE_MS)
@@ -976,23 +1103,30 @@ export function useCloudSync({ onTreeChanged } = {}) {
 
   return {
     handleManualSync,
-    refreshCloudTrees,
-    /** 供变更包流程复用：把本机图推成正式版，返回新的云端时间戳 */
-    publishTree: async (treeId, options = {}) => {
+    /**
+     * 供变更包流程复用：把本机图推成正式版，并把本机已处理的提交一并结案。
+     *
+     * 这也是「单独同步某一棵族谱」的唯一入口（抽屉里的同步按钮）。
+     * options 显式传入就按显式清单；否则自动带上本机两份清单。
+     */
+    syncTree: async (treeId, options = {}) => {
       const tree = treeListStore.trees.find(t => t.id === treeId)
       if (!tree) return null
+      // 抽屉看的是 treeId，但画布内存只装得下激活树。不一致就拒绝，
+      // 否则会把 A 树的内容推到 B 树名下（push_tree 是整树替换）。
+      if (treeId !== treeListStore.activeTreeId || treeStore.loadedTreeId !== treeId) {
+        console.warn('[sync] refuse to sync a tree that is not loaded on canvas', treeId)
+        return null
+      }
       return pushGuarded(treeId, tree.name, {
         members:        treeStore.members,
         relationships:  treeStore.relationships,
         titleAliases:   treeStore.titleAliases,
         dateCalendar:   dateCalendarOf(treeId),
         marriagePolicy: marriagePolicyOf(treeId),
-      }, getLocalCloudTs(treeId), {
-        resolvingSubmissionIds: options.resolvingSubmissionIds ?? null,
-      })
+      }, getLocalCloudTs(treeId), options)
     },
     /** 用服务端返回的正式版覆盖本机（合并 / 拉取后） */
     applyCloudData,
-    getLocalCloudTsFor: (treeId) => getLocalCloudTs(treeId),
   }
 }

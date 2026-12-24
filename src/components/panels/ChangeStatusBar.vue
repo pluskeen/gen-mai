@@ -43,7 +43,7 @@
     v-model="reviewVisible"
     :tree-id="reviewStore.treeId ?? activeTreeId"
     :tree-name="reviewTreeName"
-    :publish="publish"
+    :sync-tree="syncTree"
     @reviewed="handleReviewed"
     @previewed="handlePreviewed"
   />
@@ -66,8 +66,8 @@ import ChangeReviewDialog from '../dialogs/ChangeReviewDialog.vue'
 import ChangeSubmitDialog from '../dialogs/ChangeSubmitDialog.vue'
 
 const props = defineProps({
-  /** 发布本机正式树（由 Home 的 useCloudSync 提供，避免第二个同步实例） */
-  publish: { type: Function, required: true },
+  /** 同步本机正式树（由 Home 的 useCloudSync 提供，避免第二个同步实例） */
+  syncTree: { type: Function, required: true },
 })
 
 /** 合并改了本机树之后，Home 需要重跑结构校验并刷新视图 */
@@ -102,9 +102,9 @@ const {
 
 const {
   pendingTotal,
-  hasUnpublished: reviewHasUnpublished,
-  hasUnresolvedOpen,
-  updatedAt: reviewUpdatedAt,
+  localResolvedCount: reviewLocalResolvedCount,
+  acceptedIds: reviewAcceptedIds,
+  rejectedEntries: reviewRejectedEntries,
   groups: reviewGroups,
   lastError: reviewError,
   refresh: refreshReview,
@@ -125,7 +125,7 @@ const reviewVisible = computed({
   set: (v) => reviewStore.setVisible(v),
 })
 
-/** 抽屉标题跟随被打开的那棵树，而不是当前激活树（从列表点非激活树时会不一致） */
+/** 抽屉标题跟随 store 记录的那棵树（正常等于激活树；异常时也不要显示成别的名字） */
 const reviewTreeName = computed(() => {
   const id = reviewStore.treeId
   const tree = id ? treeListStore.trees.find(t => t.id === id) : null
@@ -143,16 +143,13 @@ const isInitialLoading = computed(() => statusLoading.value && !hasLoadedOnce.va
 /** 查询失败：保留可点重试的入口（失败时不能静默变成「没有待合」） */
 const refreshFailed = ref(false)
 
-/** 物化被跳过的提示去重标记（`treeId:submissionIds`） */
-const materializeHinted = ref(null)
-
 const contentVisible = computed(() => {
   if (!activeTreeId.value) return false
   if (refreshFailed.value) return true
   if (role.value === 'editor') return true
   // 预览可能是在抽屉里打开的；抽屉关掉后仍要能从状态条退出预览
   if (previewActive.value) return true
-  return pendingTotal.value > 0 || reviewHasUnpublished.value
+  return pendingTotal.value > 0 || reviewLocalResolvedCount.value > 0
 })
 
 const showBar = computed(() => {
@@ -167,7 +164,7 @@ const canClick = computed(() => hasLoadedOnce.value && contentVisible.value && !
 const liveTone = computed(() => {
   if (refreshFailed.value) return 'warn'
   if (previewActive.value) return 'preview'
-  if (reviewHasUnpublished.value) return 'warn'
+  if (reviewLocalResolvedCount.value > 0) return 'warn'
   if (role.value === 'owner') return 'pending'
   if (isStale.value) return 'warn'
   if (rejectedCount.value > 0) return 'muted'
@@ -181,11 +178,14 @@ const liveLabel = computed(() => {
   if (refreshFailed.value) return '状态查询失败，点击重试'
   // 预览优先：用户刚点了预览，画布是临时态，先告诉他怎么退出
   if (previewActive.value) return '预览中 · 未写入正式流程'
-  if (reviewHasUnpublished.value) {
-    // 部分处理 → 「N 条已合并，M 条待合并」；全部处理 → 「N 条已合并，待发布」
-    return reviewProgressLabel(
-      reviewProgress(allSubmissions.value, reviewUpdatedAt.value),
+  if (role.value === 'owner' && reviewLocalResolvedCount.value > 0) {
+    // 本机已处理、待同步的进度：合并与拒绝分开算，剩下的仍然是「待合并」
+    const progress = reviewProgress(
+      allSubmissions.value,
+      reviewAcceptedIds.value,
+      reviewRejectedEntries.value.map(e => e.id),
     )
+    if (progress.merged + progress.rejected > 0) return reviewProgressLabel(progress)
   }
   if (role.value === 'owner') {
     return pendingTotal.value > 0 ? `${pendingTotal.value} 条待合并` : '与云端一致'
@@ -198,76 +198,24 @@ const liveLabel = computed(() => {
   return parts.length ? parts.join(' · ') : '与云端一致'
 })
 
-/** §1.1：把闸门结论与展示标记同步到 store，供 Home / useCloudSync 使用 */
+/** 把展示标记同步到 store，供 Home / useCloudSync 使用 */
 function syncCollabGate() {
   const id = activeTreeId.value
   if (!id) {
     reviewStore.clearCollabGate()
     return
   }
-  // 查询失败时结论不可信：展示标记清空，闸门交回服务端判定
+  // 查询失败时结论不可信：标记清空，交给服务端判定
   if (refreshFailed.value) {
-    reviewStore.setCollabGate(id, { editorStale: false, reviewPublishBlocked: false })
-    reviewStore.markGateUnknown()
+    reviewStore.setEditorStale(false)
     return
   }
-  reviewStore.setCollabGate(id, {
-    editorStale: role.value === 'editor' && isStale.value,
-    // pending 与待发布 accepted 都要拦常规同步；此标记无 TTL，补上 isGateBlocked 过期后的窗口
-    reviewPublishBlocked: role.value === 'owner' && (hasUnresolvedOpen.value || reviewHasUnpublished.value),
-  })
-  // owner 的实际结论：有待合包或未发布接受，就禁止常规 push
-  if (role.value === 'owner') {
-    reviewStore.markGateVerified(id, {
-      blocked: pendingTotal.value > 0 || reviewHasUnpublished.value,
-      openCount: pendingTotal.value > 0 ? 1 : 0,
-    })
-  } else {
-    reviewStore.markGateUnknown()
-  }
+  reviewStore.setEditorStale(role.value === 'editor' && isStale.value)
 }
 
 function commitDisplay() {
   displayLabel.value = liveLabel.value
   displayTone.value = liveTone.value
-}
-
-/**
- * 跨设备物化（§11.4 ③）：本机可能落后于「已接受未发布」的包。
- *
- * 只在 owner 且已对齐云端时执行 —— 不对齐说明本机有自己的改动，
- * 这时贸然重放会覆盖用户正在编辑的内容，交给用户手动同步。
- * materializeGraph 内部已保证幂等，重复执行不会重复写入。
- */
-async function materializeAccepted() {
-  // 预览中不能动正式图：快照是按预览前的图拍的
-  if (previewActive.value) return
-  if (!reviewState.hasPendingMaterialize.value) {
-    materializeHinted.value = null
-    return
-  }
-  if (!reviewState.isAligned()) {
-    // 本机有未发布的编辑，不能自动补写；提示一次，避免用户完全察觉不到
-    hintMaterializeBlocked()
-    return
-  }
-  const result = await reviewState.materializeLocal()
-  if (result?.applied?.length) {
-    // 物化改变了本机树，通知外层重排 / 重跑校验
-    emit('reviewed')
-  }
-  if (result?.skipped?.length) {
-    ElMessage.warning('有已接受的变更无法写入本地，请打开合并面板查看')
-  }
-}
-
-/** 物化被跳过时提示一次（同一棵树同一批包只提示一次） */
-function hintMaterializeBlocked() {
-  const id = activeTreeId.value
-  const signature = `${id}:${reviewState.pendingMaterialize.value.map(s => s.id).join(',')}`
-  if (materializeHinted.value === signature) return
-  materializeHinted.value = signature
-  ElMessage.info('另有已接受的变更未写入本机，同步后可补齐')
 }
 
 /** 整条可点：按当前状态打开对应面板；查询失败则重试 */
@@ -284,7 +232,7 @@ function handleBarClick() {
     return
   }
 
-  if (reviewHasUnpublished.value) {
+  if (reviewLocalResolvedCount.value > 0 || pendingTotal.value > 0) {
     reviewStore.open(activeTreeId.value)
     return
   }
@@ -340,9 +288,6 @@ async function refreshAll({ silent = false } = {}) {
     // refreshReview 失败时会记录 lastError，但不抛错；两处都要看
     const failed = Boolean(submitError.value) || Boolean(reviewError.value)
     refreshFailed.value = failed
-    if (!failed && role.value === 'owner') {
-      await materializeAccepted()
-    }
     commitDisplay()
   } catch (e) {
     console.warn('[change status] refresh', e)
@@ -398,10 +343,16 @@ watch(
   (vals, oldVals) => {
     const nextId = vals?.[0]
     const prevId = oldVals?.[0]
-    // 切树时预览必须还原（它属于打开它的那棵树）；未发布清单已不存在，
+    // 切树时预览必须还原（它属于打开它的那棵树）；本机待同步清单已不存在，
     // 状态全部按查询结果重算。
     if (prevId !== undefined && nextId !== prevId) {
       previewState.stop({ silent: true })
+      // 抽屉看的那棵树必须跟激活树一致（§4.7）：内存只装得下一棵树，
+      // 抽屉停在旧树上时接受 / 同步都会被复核拦下，不如直接跟着切过去。
+      if (reviewStore.visible) {
+        if (nextId) reviewStore.open(nextId)
+        else reviewStore.close()
+      }
     }
     hasLoadedOnce.value = false
     refreshAll()
@@ -424,8 +375,7 @@ watch(
     role,
     isStale,
     pendingTotal,
-    reviewHasUnpublished,
-    hasUnresolvedOpen,
+    reviewLocalResolvedCount,
     refreshFailed,
   ],
   () => { syncCollabGate() },
@@ -486,8 +436,8 @@ function handleMerged(payload) {
 
 async function handleReviewed() {
   await refreshAll()
-  // 向上转发：本机树已被合并改动，Home 要重跑校验并刷新视图
-  // 未发布状态已由服务端提交状态（accepted + resolved_at > updated_at）驱动，无需再传布尔影子
+  // 向上转发：本机树已被合并改动，Home 要重跑校验并刷新视图。
+  // 「待同步」由本机清单（zu_pu_accepted_subs_*）驱动，不再有 resolved_at 时间推导。
   emit('reviewed')
 }
 
@@ -496,7 +446,6 @@ function handlePreviewed() {
   emit('previewed')
 }
 
-defineExpose({ refreshAll, openReview: () => reviewStore.open(activeTreeId.value) })
 </script>
 
 <style scoped>

@@ -34,6 +34,12 @@ vi.mock('../../src/services/changeSubmit.js', async () => {
 import { useChangeSubmit, CHANGE_STATUS } from '../../src/composables/useChangeSubmit.js'
 import { getSubmittedBase } from '../../src/services/changeBase.js'
 import { ChangeSubmitError } from '../../src/services/changeSubmit.js'
+import {
+  addAcceptedSubmissions,
+  addRejectedSubmissions,
+  getAcceptedSubmissions,
+  getRejectedSubmissions,
+} from '../../src/services/localReviewDecisions.js'
 import { useTreeStore } from '../../src/stores/treeStore.js'
 import { useTreeListStore } from '../../src/stores/treeListStore.js'
 import { installLocalStorageMock } from '../helpers/localStorageMock.js'
@@ -527,7 +533,7 @@ describe('useChangeSubmit · 基线替换', () => {
     const { tree, submit } = setup()
     tree.loadTree(TREE_ID)
     submit.ensureBase()
-    // 模拟云端已前进（owner 发布了别人的合并），本机仍是旧内容
+    // 模拟云端已前进（owner 同步了别人的合并），本机仍是旧内容
     const NEW_TS = '2027-01-01T00:00:00.000000+00:00'
     const NEW_HASH = 'h-after-publish'
     svc.pullTree.mockResolvedValue({
@@ -561,6 +567,34 @@ describe('useChangeSubmit · 基线替换', () => {
 
     await expect(submit.pullCleanCloud()).rejects.toMatchObject({ code: 'INVALID_PARAMS' })
     expect(svc.pullTree).not.toHaveBeenCalled()
+  })
+
+  /**
+   * 回归（不变量保护）：pullCleanCloud 是整树覆盖本机。
+   * 本机「已接受、待同步」的内容会被云端冲掉，清单必须一起作废，
+   * 否则下次同步会把包标成 accepted，而正式版里并没有那些内容。
+   */
+  it('pullCleanCloud 整树覆盖时必须清空本机已处理清单', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+    addAcceptedSubmissions(TREE_ID, ['sub-a'])
+    addRejectedSubmissions(TREE_ID, [{ id: 'sub-b', note: '不合规' }])
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual(['sub-a'])
+
+    svc.pullTree.mockResolvedValue({
+      members: [{ id: 1, name: '甲' }],
+      relationships: [],
+      titleAliases: {},
+      updatedAt: '2027-01-01T00:00:00.000000+00:00',
+      contentHash: 'h2',
+    })
+
+    await submit.pullCleanCloud()
+
+    expect(getAcceptedSubmissions(TREE_ID)).toEqual([])
+    expect(getRejectedSubmissions(TREE_ID)).toEqual([])
   })
 
   it('离开协作时清掉基线', () => {

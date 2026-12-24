@@ -11,7 +11,7 @@
  * 关键：时间戳一律字符串比较。`trees.updated_at` 是微秒精度，
  * 只要经过一次 new Date() 就永久 BASE_STALE。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { applyItems } from '../services/changeApply'
 import { clearSubmittedBase, getSubmittedBase, saveSubmittedBase } from '../services/changeBase'
 import { diffGraphs } from '../services/changeDiff'
@@ -19,11 +19,11 @@ import { listAllChanges } from '../services/changeList'
 import {
   ChangeSubmitError,
   chunkSubmissionItems,
-  getChange,
   isOwnerUnuploadedTreeNotFound,
   submitChanges,
 } from '../services/changeSubmit'
 import { markRejectedSeen, unreadRejectedCount } from '../services/rejectedSeen'
+import { dropLocalReviewDecisions } from '../services/localReviewDecisions'
 import {
   getCloudUpdatedAt,
   getLocalCloudHash,
@@ -32,7 +32,7 @@ import {
   setLocalCloudHash,
   setLocalCloudTs,
 } from '../services/syncService'
-import { validateFamilyData } from '../utils/dataValidator.js'
+import { validateFamilyData } from '../utils/validators/index.js'
 import { useTreeStore } from '../stores/treeStore'
 import { useTreeListStore } from '../stores/treeListStore'
 import { useChangeReviewStore } from '../stores/changeReviewStore'
@@ -383,6 +383,10 @@ export function useChangeSubmit(treeId) {
   async function pullCleanCloud() {
     const id = currentTreeId()
     if (!id) return null
+    // 画布内存只装得上一棵树：装的是别的树时写进去 = 串树（§4.7）
+    if (treeStore.loadedTreeId !== id) {
+      throw new ChangeSubmitError('INVALID_PARAMS', '请先切换到该族谱再合并')
+    }
     if (pendingCount.value > 0) {
       throw new ChangeSubmitError('INVALID_PARAMS', '有未交改动，请先处理合并冲突')
     }
@@ -394,6 +398,10 @@ export function useChangeSubmit(treeId) {
     treeStore.relationships = cloud.relationships ?? []
     treeStore.titleAliases = { ...(cloud.titleAliases ?? {}) }
     treeStore.saveTree(id)
+    // 整树覆盖：本机「已接受、待同步」的内容已被云端冲掉，两份清单必须一起作废，
+    // 否则下一次同步会把那些包标成 accepted 而正式版里没有内容（见 §6.1）。
+    dropLocalReviewDecisions(id)
+    changeReviewStore.noteLocalDecisionsChanged()
     setLocalCloudTs(id, cloud.updatedAt)
     adoptCloudAsBase(
       {
@@ -439,6 +447,5 @@ export function useChangeSubmit(treeId) {
     resetBase,
     ensureBase,
     syncToCurrentTree,
-    getChange,
-  }
+    }
 }

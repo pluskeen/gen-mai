@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  * 关键约束：
  *   1. 预览只改内存展示，不落盘、不进历史、不记账、不推云端
  *   2. 取消预览整图还原到预览前
- *   3. 与接受共用门槛：未对齐 / 锁定 / 冲突 / 有待发布写入 都不能预览
+ *   3. 与接受共用门槛：未对齐 / 锁定 / 冲突 / 本机有待同步的处理 都不能预览
  *   4. 删除保留幽灵标记，关系删除同理（预览要看得出「将删什么」）
  */
 
@@ -15,7 +15,7 @@ const svc = vi.hoisted(() => ({
   getLocalCloudTs: vi.fn(),
   getLocalCloudHash: vi.fn(),
 }))
-const api = vi.hoisted(() => ({ listChanges: vi.fn(), resolveAllChanges: vi.fn() }))
+const api = vi.hoisted(() => ({ listChanges: vi.fn() }))
 const msg = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), info: vi.fn(), error: vi.fn() }))
 
 vi.mock('../../src/services/syncService.js', () => svc)
@@ -248,7 +248,7 @@ describe('useChangePreview · 门槛与互斥', () => {
     expect(tree.members.some(m => m.id === 9)).toBe(false)
   })
 
-  it('已有已接受待发布时不允许预览其它包', async () => {
+  it('已有已合并待同步的内容时不允许预览其它包', async () => {
     const pendingItems = [
       {
         id: 'i-pending',
@@ -268,22 +268,6 @@ describe('useChangePreview · 门槛与互斥', () => {
           authorName: 'alice@example.com',
           submissions: [
             {
-              id: 'sub-accepted',
-              createdAt: '2026-12-17T04:00:00+00:00',
-              status: 'accepted',
-              resolvedAt: '2026-12-17T07:00:00.000000+00:00',
-              counts: { total: 1, pending: 0, conflict: 0 },
-              items: [
-                {
-                  id: 'i-accepted',
-                  kind: 'member_add',
-                  targetMemberId: 8,
-                  before: {},
-                  after: { name: '已接受', gender: 'male', phones: [], attrs: {} },
-                },
-              ],
-            },
-            {
               id: 'sub-pending',
               createdAt: '2026-12-17T05:00:00+00:00',
               status: 'pending',
@@ -296,13 +280,18 @@ describe('useChangePreview · 门槛与互斥', () => {
       updatedAt: CLOUD_TS,
     })
     await review.refresh()
-    expect(review.hasUnpublished.value).toBe(true)
+    // 模拟「已合并到本机、尚未同步」：状态仍是 pending，本机清单记着它
+    await review.applySelection({
+      submissionId: 'sub-pending',
+      items: review.groups.value[0].submissions[0].items,
+      selectedIds: ['i-pending'],
+    })
+    expect(review.hasPendingAccepted.value).toBe(true)
 
     const result = await preview.start({ submissionId: 'sub-pending', items: pendingItems })
     expect(result.ok).toBe(false)
-    expect(result.reason).toBe('需先发布已接受的变更，再预览其它提交')
+    expect(result.reason).toBe('需先同步本机已处理的变更，再预览其它提交')
     expect(preview.active.value).toBe(false)
-    expect(tree.members.some(m => m.id === 9)).toBe(false)
   })
 
   it('存在冲突条目时不允许预览', async () => {
@@ -391,7 +380,7 @@ describe('useChangePreview · 门槛与互斥', () => {
     expect(preview.submissionId.value).toBe('sub-B')
   })
 
-  it('stopBeforeFormal 会退出预览，供接受/发布前调用', async () => {
+  it('stopBeforeFormal 会退出预览，供接受/同步前调用', async () => {
     const items = [
       {
         id: 'i1',
@@ -429,7 +418,7 @@ describe('useChangePreview · 门槛与互斥', () => {
     const baseBefore = localStorage.getItem(`zu_pu_submitted_base_${TREE_ID}`)
 
     await preview.start({ submissionId: SUB_ID, items })
-    expect(review.hasUnpublished.value).toBe(false)
+    expect(review.hasPendingAccepted.value).toBe(false)
     // 预览不落盘：本地数据键仍是预览前内容
     const stored = JSON.parse(localStorage.getItem(`zu_pu_tree_${TREE_ID}`))
     expect(stored.members).toHaveLength(1)

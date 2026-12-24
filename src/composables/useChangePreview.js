@@ -3,14 +3,14 @@
  * owner 侧：把待合提交包临时映到画布，用非正式样式区分，可随时取消（§8.3.1）。
  *
  * 与接受（useChangeReview.applySelection）严格分开：
- *   接受 → 写本地 + 状态置 accepted；再发布才上云
+ *   接受 → 写本地 + 记入本机待同步清单；同步（push_tree）才写状态
  *   预览 → 写本地仅作展示 + 打预览标记；不改云端、不写状态、不推进基线、不进历史
  *
  * 二者共用 useChangeReview.planSelection 的门槛（对齐 / 同作者顺序 / 闭包 / 冲突），
  * 避免「能预览但一接受就失败」这类口径分叉。
  *
- * 与正式写入的快照互斥：已有「已接受待发布」时不允许预览，
- * 否则两套快照纠缠，取消预览可能把已接受的内容一起还原掉。
+ * 与正式写入的快照互斥：已有「已在本机处理、待同步」时不允许预览，
+ * 否则两套快照纠缠，取消预览可能把已合并的内容一起还原掉。
  */
 import { ElMessage } from 'element-plus'
 import { computed, watch } from 'vue'
@@ -41,13 +41,10 @@ export function useChangePreview(review, treeIdRef) {
 
   const active = computed(() => Boolean(preview.value))
 
-  /** 某个条目 / 成员是否处于「待删除」的幽灵态 */
+  /** 幽灵态 / 修改态：成员与「待删除关系」需要按 id 快速判定 */
   const removedMemberIds = computed(() => new Set(marks.value?.memberRemoved ?? []))
   const changedMemberIds = computed(() => new Set(marks.value?.memberChanged ?? []))
-  const addedMemberIds = computed(() => new Set(marks.value?.memberAdded ?? []))
   const removedRelationIds = computed(() => new Set(marks.value?.relationRemoved ?? []))
-  const changedRelationIds = computed(() => new Set(marks.value?.relationChanged ?? []))
-  const addedRelationIds = computed(() => new Set(marks.value?.relationAdded ?? []))
 
   function isPreviewingSubmission(id) {
     return Boolean(id) && submissionId.value === id
@@ -66,9 +63,9 @@ export function useChangePreview(review, treeIdRef) {
     // 已经在预览同一个包：幂等
     if (isPreviewingSubmission(subId)) return { ok: true }
 
-    // 预览与「已接受待发布」互斥，两套快照不能并存
-    if (review.hasUnpublished.value) {
-      return { ok: false, reason: '需先发布已接受的变更，再预览其它提交' }
+    // 预览与「已合并待同步」互斥，两套快照不能并存
+    if (review.hasLocalResolved.value) {
+      return { ok: false, reason: '需先同步本机已处理的变更，再预览其它提交' }
     }
 
     // 换包预览：先还原，再按新包重算
@@ -126,7 +123,7 @@ export function useChangePreview(review, treeIdRef) {
     return { ok: true }
   }
 
-  /** 预览中点了接受 / 拒绝 / 发布：先还原，再让调用方走正式流程 */
+  /** 预览中点了接受 / 拒绝 / 同步：先还原，再让调用方走正式流程 */
   function stopBeforeFormal() {
     if (!active.value) return false
     stop({ silent: true })
@@ -148,11 +145,8 @@ export function useChangePreview(review, treeIdRef) {
     submissionId,
     marks,
     preview,
-    addedMemberIds,
     changedMemberIds,
     removedMemberIds,
-    addedRelationIds,
-    changedRelationIds,
     removedRelationIds,
     isPreviewingSubmission,
     start,

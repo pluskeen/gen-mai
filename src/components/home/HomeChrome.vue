@@ -62,7 +62,7 @@
         @edit-member="emit('edit-issue-member', $event)"
       />
       <ChangeStatusBar
-        :publish="publish"
+        :sync-tree="syncTree"
         @reviewed="emit('reviewed')"
         @previewed="emit('previewed')"
       />
@@ -97,8 +97,8 @@ defineProps({
   warnings: { type: Array, default: () => [] },
   /** 协作者未对齐云端时侧栏编辑入口置灰（§1.1 B） */
   readonly: { type: Boolean, default: false },
-  /** 发布本机正式树（由 Home 的 useCloudSync 提供） */
-  publish: { type: Function, required: true },
+  /** 同步本机正式树（由 Home 的 useCloudSync 提供） */
+  syncTree: { type: Function, required: true },
 });
 
 const emit = defineEmits([

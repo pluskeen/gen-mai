@@ -304,4 +304,48 @@ describe("被移除的协作树 · 本地清理", () => {
     expect(localStorage.getItem(`zu_pu_history_${collabId}`)).toBeNull();
     expect(localStorage.getItem(`zu_pu_submitted_base_${collabId}`)).toBeNull();
   });
+
+  /**
+   * 回归：协作树的归属必须取自 `trees.user_id`。
+   *
+   * 曾经写成 `ct.owner_user_id`（云端列表根本没有这一列）→ 协作树 ownerUserId
+   * 恒为 null → `isDraft()` 为 true → 首次编辑的防抖同步被拦、退出登录也不上传，
+   * 用户看到的是「协作者的树永远同步不上去」。列名必须以 fetchCloudTrees 的
+   * select 列表为准。
+   */
+  it("云端独有的协作树：归属取 user_id，不得被当成本机草稿", async () => {
+    const { auth, list } = setup({ loggedIn: false });
+
+    svc.fetchCloudTrees.mockResolvedValue([
+      {
+        id: "collab-cloud-1",
+        name: "别人的谱",
+        user_id: "owner-1",
+        my_role: "editor",
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-02T00:00:00.000Z",
+        date_calendar: "solar",
+        marriage_policy: "plural",
+      },
+    ]);
+    svc.pullTree.mockResolvedValue({
+      name: "别人的谱",
+      members: TWO_MEMBERS,
+      relationships: [],
+      titleAliases: {},
+      dateCalendar: "solar",
+      marriagePolicy: "plural",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      contentHash: "h1",
+    });
+
+    auth.user = { id: OWNER, email: "o@t.com" };
+    await drain();
+
+    const tree = list.trees.find((t) => t.id === "collab-cloud-1");
+    expect(tree).toBeTruthy();
+    expect(tree.myRole).toBe("editor");
+    expect(tree.ownerUserId).toBe("owner-1");
+    expect(list.isDraft(tree)).toBe(false);
+  });
 });

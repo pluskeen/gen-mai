@@ -36,8 +36,12 @@ vi.mock('../../src/services/historyService.js', () => ({
 
 import { useCloudSync } from '../../src/composables/useCloudSync.js'
 import { isLocalCloudDirty, markLocalCloudDirty } from '../../src/services/cloudDirty.js'
+import {
+  addAcceptedSubmissions,
+  addRejectedSubmissions,
+  getAcceptedSubmissions,
+} from '../../src/services/localReviewDecisions.js'
 import { useAuthStore } from '../../src/stores/authStore.js'
-import { useChangeReviewStore } from '../../src/stores/changeReviewStore.js'
 import { useTreeListStore } from '../../src/stores/treeListStore.js'
 import { useTreeStore } from '../../src/stores/treeStore.js'
 import { installLocalStorageMock } from '../helpers/localStorageMock.js'
@@ -154,15 +158,14 @@ describe('关页未推送 · 登录补传', () => {
     expect(svc.pushTree).not.toHaveBeenCalled()
   })
 
-  it('有开放包时登录不抢先补传，脏标记保留', async () => {
+  it('有本机已处理的提交时登录补传照常进行，并一并结案', async () => {
     const list = useTreeListStore()
     const id = list.createTree('我的谱', { ownerUserId: OWNER })
     seedTree(id, [{ id: 1, name: '甲' }, { id: 2, name: '乙' }])
     list.switchTree(id)
     markLocalCloudDirty(id)
-
-    const review = useChangeReviewStore()
-    review.setCollabGate(id, { reviewPublishBlocked: true })
+    addAcceptedSubmissions(id, ['sub-1'])
+    addRejectedSubmissions(id, [{ id: 'sub-2', note: '重复' }])
 
     svc.fetchCloudTrees.mockResolvedValue([cloudTree(id)])
     const auth = useAuthStore()
@@ -170,7 +173,13 @@ describe('关页未推送 · 登录补传', () => {
     useCloudSync()
     await drain()
 
-    expect(svc.pushTree).not.toHaveBeenCalled()
-    expect(isLocalCloudDirty(id)).toBe(true)
+    expect(svc.pushTree).toHaveBeenCalled()
+    const call = svc.pushTree.mock.calls.find((c) => c[0] === id)
+    expect(call[4]).toMatchObject({
+      resolvingSubmissionIds: ['sub-1'],
+      rejectingSubmissions: [{ id: 'sub-2', note: '重复' }],
+    })
+    expect(isLocalCloudDirty(id)).toBe(false)
+    expect(getAcceptedSubmissions(id)).toEqual([])
   })
 })

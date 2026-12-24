@@ -93,7 +93,7 @@
       @sync="handleManualSync"
       @tree-switch="handleTreeSwitch"
       @export-poster="handleExportPoster"
-      :publish="publishTree"
+      :sync-tree="syncTree"
       @reviewed="handleChangeReviewed"
       @previewed="handlePreviewChanged"
     />
@@ -190,7 +190,7 @@ const dialogs = reactive(
 const { validationResult, runFullValidation } = useDataValidation(treeStore, {
   getMarriagePolicy: () => treeListStore.activeMarriagePolicy,
 });
-const { handleManualSync, publishTree } = useCloudSync({ onTreeChanged: focusFamilyTree });
+const { handleManualSync, syncTree } = useCloudSync({ onTreeChanged: focusFamilyTree });
 const { promptCreateTree, importFromFile } = useTreeActions();
 const { handleLocateIssue, handleEditIssueMember } = useIssueNavigation({
   treeStore,

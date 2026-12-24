@@ -36,6 +36,12 @@ vi.mock('../../src/services/historyService.js', () => ({
 }))
 
 import { useCloudSync } from '../../src/composables/useCloudSync.js'
+import {
+  addAcceptedSubmissions,
+  addRejectedSubmissions,
+  getAcceptedSubmissions,
+  getRejectedSubmissions,
+} from '../../src/services/localReviewDecisions.js'
 import { useAuthStore } from '../../src/stores/authStore.js'
 import { useTreeListStore } from '../../src/stores/treeListStore.js'
 import { useTreeStore } from '../../src/stores/treeStore.js'
@@ -159,5 +165,46 @@ describe('owner 对齐 · 微秒时间戳', () => {
     const messages = ElMessageBox.confirm.mock.calls.map((c) => c[0])
     expect(messages.some((m) => String(m).includes('云端比本地新'))).toBe(true)
     expect(svc.pushTree).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * 整树被云端覆盖时必须清空本机审合清单。
+ *
+ * 不变量：`accepted` ⟺ 那份内容已经在正式版里。
+ * 若「已接受、待同步」的内容被一次拉取 / 合并覆盖掉，包 id 却还留在本机，
+ * 下一次同步就会把包标成 accepted —— 正式版里根本没有那些内容。
+ */
+describe('整树覆盖 · 本机审合清单作废', () => {
+  it('拉取云端覆盖本机后，两份清单一起清空', async () => {
+    const list = useTreeListStore()
+    const treeStore = useTreeStore()
+    const auth = useAuthStore()
+    auth.user = { id: OWNER, email: 'o@t.com' }
+    const id = list.createTree('我的谱', { ownerUserId: OWNER })
+    seedTree(id)
+    list.switchTree(id)
+    treeStore.loadTree(id)
+
+    addAcceptedSubmissions(id, ['sub-accepted'])
+    addRejectedSubmissions(id, [{ id: 'sub-rejected', note: '重复' }])
+
+    svc.getCloudUpdatedAt.mockResolvedValue(CLOUD_TS)
+    svc.getLocalCloudTs.mockReturnValue(LOCAL_TS)
+
+    const sync = useCloudSync()
+    await drain()
+    vi.clearAllMocks()
+
+    await sync.applyCloudData(id, {
+      members: MEMBERS,
+      relationships: [],
+      titleAliases: {},
+      updatedAt: CLOUD_TS,
+      contentHash: 'hash-cloud',
+    })
+
+    expect(getAcceptedSubmissions(id)).toEqual([])
+    expect(getRejectedSubmissions(id)).toEqual([])
   })
 })

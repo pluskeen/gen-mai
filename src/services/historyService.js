@@ -16,6 +16,7 @@
  * 快照结构：
  *   { ts: string, desc: string, members: any[], relationships: any[], titleAliases: Record<string, string> }
  */
+import { dropLocalReviewDecisions } from './localReviewDecisions.js'
 
 const MAX = 10
 
@@ -74,6 +75,36 @@ export function pushSnapshot(treeId, desc, state) {
       : {},
   })
   localStorage.setItem(storageKey(treeId), JSON.stringify(list.slice(0, MAX)))
+}
+
+/**
+ * 快照恢复：把「操作前」的整树写回内存，并作废本机已处理清单。
+ *
+ * 只在内存生效；落盘由调用方决定（HistoryPanel 恢复后走 Home 的保存流程）。
+ * 必须一起作废清单：回滚会把「已接受」的内容撤掉，清单若留着，
+ * 下次同步会把那些包标成 accepted，而正式版里并没有内容
+ * （破坏「accepted ⟺ 内容已在正式版里」）。包在云端仍是 pending，可重新处理。
+ *
+ * @param {Map|object} treeStore treeStore（需有 applyHistorySnapshot / members...）
+ * @param {object} changeReviewStore 需有 noteLocalDecisionsChanged
+ * @param {string} treeId
+ * @param {object} snap 快照
+ * @returns {{ members: number, relationships: number }}
+ */
+export function restoreSnapshotForTree(treeStore, changeReviewStore, treeId, snap) {
+  // 回滚不记史（否则「撤销」本身又变成一条可撤销操作）
+  pauseHistory()
+  try {
+    treeStore.applyHistorySnapshot(snap)
+  } finally {
+    resumeHistory()
+  }
+  dropLocalReviewDecisions(treeId)
+  changeReviewStore?.noteLocalDecisionsChanged?.()
+  return {
+    members: treeStore.members?.length ?? 0,
+    relationships: treeStore.relationships?.length ?? 0,
+  }
 }
 
 /**

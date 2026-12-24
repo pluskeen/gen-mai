@@ -77,6 +77,10 @@ async function refreshAfterAccept(preferredTreeId) {
         dateCalendar: ct.date_calendar === 'lunar' ? 'lunar' : 'solar',
         marriagePolicy: ct.marriage_policy,
         myRole,
+        // 协作树归属邀请方：列名是 `trees.user_id`。
+        // 缺了它就会把协作树当成本机草稿（isDraft 判 ownerUserId 为空），
+        // 与 useCloudSync.mergeCloudTreeList 的口径保持一致。
+        ownerUserId: myRole === 'owner' ? authStore.userId : (ct.user_id ?? null),
         ...(ownerName ? { ownerName } : {}),
       })
       try {
