@@ -7,6 +7,7 @@
       `density-${props.density}`,
       `chrome-${props.chrome}`,
       `card-style-${props.cardStyle}`,
+      { 'is-panning': isPanning },
     ]"
     :style="{
       '--card-w': metrics.cardW + 'px',
@@ -590,11 +591,13 @@ defineExpose({
   cursor: grabbing;
 }
 
-/* ── 平移层：处理 translate，独立合成层提升性能 ── */
+/* ── 平移层：处理 translate；仅拖动时提升合成层，静止时按屏幕像素重绘 ── */
 .ft-pan {
   position: absolute;
   top: 0;
   left: 0;
+}
+.ft-wrap.is-panning .ft-pan {
   will-change: transform;
 }
 /* 缩放层：CSS zoom 让浏览器按目标分辨率重新渲染，避免 transform:scale 的拉伸模糊 */

@@ -14,9 +14,15 @@ export function useViewportPanZoom() {
   let panStart = { mx: 0, my: 0, px: 0, py: 0 };
   let pinchStart = null; // { dist, zoom, cx, cy }
 
+  function snapToDevicePixel(n) {
+    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    return Math.round(n * dpr) / dpr;
+  }
+
   // pan 在屏幕坐标系中平移；zoom 由独立层处理，保证放大时按目标分辨率重新渲染
+  // 平移对齐设备像素，避免亚像素位移把整棵树栅格成发糊的贴图
   const panStyle = computed(() => ({
-    transform: `translate(${pan.x}px, ${pan.y}px)`,
+    transform: `translate(${snapToDevicePixel(pan.x)}px, ${snapToDevicePixel(pan.y)}px)`,
   }));
   const zoomStyle = computed(() => ({ zoom: currentZoom.value }));
 

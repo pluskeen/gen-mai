@@ -112,7 +112,7 @@ const emit = defineEmits(["click", "contextmenu", "hover", "hover-end", "toggle-
 
 const cardRef = ref(null);
 const tilting = ref(false);
-const tiltTransform = ref("perspective(1100px) rotateX(0deg) rotateY(0deg)");
+const tiltTransform = ref("");
 
 /**
  * Yuemiu 鼠标跟随倾斜：https://yuemiu.net/components/3d-card-tilt/
@@ -136,7 +136,7 @@ const cardColorVars = computed(() => ({
 }));
 
 const tiltStyle = computed(() =>
-  reduceMotion ? undefined : { transform: tiltTransform.value },
+  reduceMotion || !tilting.value ? undefined : { transform: tiltTransform.value },
 );
 
 function viewportZoomOf(el) {
@@ -209,9 +209,7 @@ function clearPress() {
 
 function resetTilt() {
   tilting.value = false;
-  const zoom = viewportZoomOf(cardRef.value) || 1;
-  const perspective = Math.round(TILT_PERSPECTIVE / zoom);
-  tiltTransform.value = `perspective(${perspective}px) rotateX(0deg) rotateY(0deg)`;
+  tiltTransform.value = "";
 }
 
 /** Yuemiu mouse-follow tilt：https://yuemiu.net/components/3d-card-tilt/ */
@@ -346,13 +344,15 @@ onBeforeUnmount(() => {
   box-shadow: var(--gm-shadow-sm, 0 1px 6px rgba(50, 42, 30, 0.07));
   /* 透视只放在 transform 里，避免与父级 perspective 叠加重心发飘 */
   transform-origin: 50% 50%;
-  transform-style: preserve-3d;
-  will-change: transform;
   transition:
     box-shadow 0.15s,
     border-color 0.15s,
     padding-top var(--ft-card-dur) var(--ft-card-ease),
     transform 0.12s ease-out;
+}
+.ft-card.is-tilting .ft-card-face {
+  transform-style: preserve-3d;
+  will-change: transform;
 }
 .ft-card.has-kinship {
   --ft-avatar-size: calc(50px * var(--ft-s));
