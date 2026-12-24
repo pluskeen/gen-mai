@@ -99,6 +99,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
    * 操作历史只服务于用户自己的本地撤销。
    */
   function persistPulledTree(treeId, data) {
+    // 拉取返回时树可能已被退出登录清掉，不能把刚删的本地键写回去
+    if (!treeListStore.trees.some(t => t.id === treeId)) return
     localStorage.setItem(`zu_pu_tree_${treeId}`, JSON.stringify({
       members:       data.members,
       relationships: data.relationships,
@@ -345,6 +347,7 @@ export function useCloudSync({ onTreeChanged } = {}) {
       const res = await pushTree(treeId, treeName, familyData, expectedTs, {
         resolvingSubmissionIds: options.resolvingSubmissionIds ?? null,
       })
+      if (!treeListStore.trees.some(t => t.id === treeId)) return res
       setLocalCloudTs(treeId, res.updatedAt)
       clearLocalCloudDirty(treeId)
       authStore.setSyncSuccess()

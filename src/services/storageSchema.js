@@ -9,7 +9,7 @@ export const STORAGE_SCHEMA_KEY = "gm_storage_schema_version";
 export const STORAGE_SCHEMA_VERSION = 6;
 
 /** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 / 已提交基线 */
-const TREE_DATA_PREFIXES = [
+export const TREE_DATA_PREFIXES = [
   "zu_pu_tree_",
   "zu_pu_history_",
   "zu_pu_cloud_ts_",
@@ -109,6 +109,25 @@ function migrateToV6() {
     localStorage.setItem("tree-list", JSON.stringify(parsed));
   } catch {
     localStorage.removeItem("tree-list");
+  }
+}
+
+/**
+ * 清掉已经不在族谱列表里的本机数据键。
+ *
+ * 退出登录会按列表删树，但进行中的云端查询回来后仍可能把
+ * `zu_pu_cloud_hash_*` 等键写回去。按「还留在列表里的树」扫一遍，
+ * 草稿留下，其余孤儿键去掉。
+ *
+ * @param {Iterable<string>} keepTreeIds 仍应保留本机数据的族谱 id
+ */
+export function clearOrphanTreeLocalData(keepTreeIds = []) {
+  if (typeof localStorage === "undefined") return;
+  const keep = new Set(keepTreeIds);
+  for (const key of listLocalStorageKeys()) {
+    const prefix = TREE_DATA_PREFIXES.find((p) => key.startsWith(p));
+    if (!prefix) continue;
+    if (!keep.has(key.slice(prefix.length))) localStorage.removeItem(key);
   }
 }
 

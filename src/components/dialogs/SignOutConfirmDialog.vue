@@ -46,6 +46,7 @@ import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
 import { getLocalCloudTs, getCloudCounts, pushTree, setLocalCloudTs, SyncConflictError } from '../../services/syncService'
 import { evaluateShrink, SHRINK_MIN_LOST, SHRINK_RATIO } from '../../services/syncGuard'
+import { clearOrphanTreeLocalData } from '../../services/storageSchema'
 
 const props = defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])
@@ -212,12 +213,16 @@ async function flushOwnTrees() {
   }
   clearCollaboratorTrees()
   if (!treeListStore.activeTreeId) clearCanvas()
+  // 进行中的状态查询可能在删树之后把指纹写回，这里按剩余列表再扫一遍
+  clearOrphanTreeLocalData(treeListStore.trees.map((t) => t.id))
 
   return { ok: true, uploaded }
 }
 
 async function finishSignOut(uploaded) {
   await authStore.signOut()
+  // signOut 等待期间，退出前发出的查询仍可能把指纹写回
+  clearOrphanTreeLocalData(treeListStore.trees.map((t) => t.id))
   failDialogVisible.value = false
   emit('update:modelValue', false)
   if (uploaded > 0) {
@@ -283,7 +288,9 @@ async function forceSignOut() {
     clearOwnTrees()
     clearCollaboratorTrees()
     if (!treeListStore.activeTreeId) clearCanvas()
+    clearOrphanTreeLocalData(treeListStore.trees.map((t) => t.id))
     await authStore.signOut()
+    clearOrphanTreeLocalData(treeListStore.trees.map((t) => t.id))
     failDialogVisible.value = false
     emit('update:modelValue', false)
     ElMessage.info('已强制退出登录')

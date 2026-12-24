@@ -79,6 +79,13 @@ export function useChangeSubmit(treeId) {
     return raw
   }
 
+  /** 树还在本机：列表里有，或正文键还在。退出登录会把两者一起清掉。 */
+  function treeStillLocal(id) {
+    if (!id) return false
+    if (treeListStore.trees.some(t => t.id === id)) return true
+    return localStorage.getItem(`zu_pu_tree_${id}`) != null
+  }
+
   /**
    * 把 ref 对齐到「当前这棵树」。
    * 切换族谱后必须重算：否则 A 树的基线会被拿去 diff B 树，
@@ -223,7 +230,11 @@ export function useChangeSubmit(treeId) {
       // 云端当前内容指纹：陈旧判定以此为准（tree-changes 两种形状都带）
       if (typeof data?.contentHash === 'string' && data.contentHash) {
         cloudHash.value = data.contentHash
-        setLocalCloudHash(id, data.contentHash)
+        // 退出登录 / 删树可能发生在这次查询返回之前。树已经不在列表里时
+        // 不得把指纹写回 localStorage，否则会留下 zu_pu_cloud_hash_* 孤儿键。
+        if (treeStillLocal(id)) {
+          setLocalCloudHash(id, data.contentHash)
+        }
       }
       // 按角色两种形状：editor 拿到自己的 submissions，owner 拿到按人分组的 groups。
       // 这一段只服务 editor 的状态条，owner 侧由 useChangeReview 负责。
@@ -346,6 +357,7 @@ export function useChangeSubmit(treeId) {
   function adoptCloudAsBase(cloudGraph, cloudTs, cloudContentHash = null) {
     const id = currentTreeId()
     if (!id) return
+    if (!treeStillLocal(id)) return
     const snapshot = {
       cloudUpdatedAt: cloudTs,
       cloudHash:      cloudContentHash ?? null,
@@ -375,6 +387,7 @@ export function useChangeSubmit(treeId) {
       throw new ChangeSubmitError('INVALID_PARAMS', '有未交改动，请先处理合并冲突')
     }
     const cloud = await pullTree(id)
+    if (!treeStillLocal(id)) return null
     // 程序性装载：覆盖本机不等于用户编辑，不记历史、不触发自动同步
     treeStore.programmaticLoad = true
     treeStore.members = cloud.members ?? []

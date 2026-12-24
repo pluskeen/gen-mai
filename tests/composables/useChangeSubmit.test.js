@@ -573,4 +573,30 @@ describe('useChangeSubmit · 基线替换', () => {
     expect(submit.base.value).toBeNull()
     expect(getSubmittedBase(TREE_ID)).toBeNull()
   })
+
+  it('树已从本机删除后，进行中的 refresh 不得把云端指纹写回', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    const list = useTreeListStore()
+    list.trees.push({ id: TREE_ID, name: '谱', myRole: 'owner', ownerUserId: 'u1' })
+    tree.loadTree(TREE_ID)
+
+    let resolveList
+    api.listChanges.mockImplementation(
+      () => new Promise((resolve) => {
+        resolveList = resolve
+      }),
+    )
+
+    const pending = submit.refresh()
+    for (let i = 0; i < 10 && typeof resolveList !== 'function'; i++) {
+      await Promise.resolve()
+    }
+    expect(typeof resolveList).toBe('function')
+    list.deleteTree(TREE_ID)
+    resolveList({ submissions: [], contentHash: CLOUD_HASH })
+    await pending
+
+    expect(svc.setLocalCloudHash).not.toHaveBeenCalled()
+  })
 })

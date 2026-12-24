@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   STORAGE_SCHEMA_KEY,
   STORAGE_SCHEMA_VERSION,
+  clearOrphanTreeLocalData,
   ensureStorageSchema,
 } from "../../src/services/storageSchema.js";
 
@@ -129,5 +130,23 @@ describe("storageSchema", () => {
     localStorage.setItem("zu_pu_tree_t1", "{}");
     ensureStorageSchema();
     expect(localStorage.getItem("zu_pu_tree_t1")).toBe("{}");
+  });
+
+  it("清掉已不在列表中的族谱键，保留草稿与无关项", () => {
+    localStorage.setItem("zu_pu_tree_draft", "{}");
+    localStorage.setItem("zu_pu_cloud_hash_draft", "keep-hash");
+    localStorage.setItem("zu_pu_cloud_hash_gone", "orphan-hash");
+    localStorage.setItem("zu_pu_cloud_ts_gone", "ts");
+    localStorage.setItem("zu_pu_submitted_base_gone", "{}");
+    localStorage.setItem("viewScheme", "{}");
+
+    clearOrphanTreeLocalData(["draft"]);
+
+    expect(localStorage.getItem("zu_pu_tree_draft")).toBe("{}");
+    expect(localStorage.getItem("zu_pu_cloud_hash_draft")).toBe("keep-hash");
+    expect(localStorage.getItem("zu_pu_cloud_hash_gone")).toBeNull();
+    expect(localStorage.getItem("zu_pu_cloud_ts_gone")).toBeNull();
+    expect(localStorage.getItem("zu_pu_submitted_base_gone")).toBeNull();
+    expect(localStorage.getItem("viewScheme")).toBe("{}");
   });
 });
