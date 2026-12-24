@@ -634,3 +634,35 @@ describe('useChangeSubmit · 基线替换', () => {
     expect(svc.setLocalCloudHash).not.toHaveBeenCalled()
   })
 })
+
+describe('useChangeSubmit · 我的提交列表（editor 已读标记用）', () => {
+  /**
+   * §10.3：状态条打开「我的提交」时要按真实拒绝包标记已读。
+   * owner 的列表在 useChangeReview，editor 的只有 useChangeSubmit 查到过；
+   * 不暴露出来就只能按空数组标记，提示 20 秒后又回来。
+   */
+  it('refresh 后暴露本次查到的 submissions', async () => {
+    seedTree([{ id: 1, name: '甲' }])
+    const { tree, submit } = setup()
+    tree.loadTree(TREE_ID)
+    submit.ensureBase()
+
+    const rejected = { id: 's9', status: 'rejected', total: 1, items: [] }
+    api.listChanges.mockResolvedValue({
+      submissions: [rejected],
+      contentHash: CLOUD_HASH,
+    })
+
+    await submit.refresh()
+
+    expect(submit.mySubmissions.value).toEqual([rejected])
+    expect(submit.rejectedCount.value).toBe(1)
+
+    // 标记已读之后计数归零（下次轮询不会再提示）
+    submit.acknowledgeRejected(submit.mySubmissions.value)
+    expect(submit.rejectedCount.value).toBe(0)
+
+    await submit.refresh()
+    expect(submit.rejectedCount.value).toBe(0)
+  })
+})

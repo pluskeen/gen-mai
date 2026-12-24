@@ -404,7 +404,7 @@ treeStore.loadedTreeId === 目标 treeId
 | 有未交改动 | `N 处待提交` | 打开提交确认框 |
 | 云端已更新（无本地未交改动） | `云端已更新，需先合并` | **静默合并**：拉云端覆盖本机并替换基线，不弹向导 |
 | 云端已更新（另有未交改动） | `云端已更新，需先合并` · `N 处待提交` | 打开三方合并向导；画布只读 |
-| 有被拒条目 | `有变更被拒绝` | 打开「我的提交」；本意是打开后把拒绝包 id 写入 `zu_pu_rejected_seen_{treeId}` 不再提示，实际只对状态条手里已有的包生效（§10.3） |
+| 有被拒条目 | `有变更被拒绝` | 打开「我的提交」；打开时把拒绝包 id 写入 `zu_pu_rejected_seen_{treeId}` 不再提示（列表取 `useChangeSubmit.mySubmissions`，见 §10.3） |
 | 已提交、等审合 | `N 条待合并` | 打开「我的提交」 |
 
 - 未对齐时画布只读（不可增删改成员 / 关系 / 别名），提交置灰并带原因，主操作是「先合并」。
@@ -619,11 +619,11 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 链接有效性只看 `expires_at` / `revoked_at`。树在之后出现 error、或正式版被改坏，都不会使已发出的链接失效。
 
-### 10.3 协作者侧的「有变更被拒绝」清不掉
+### 10.3 协作者侧的「有变更被拒绝」清不掉（已修复）
 
-`ChangeStatusBar.refreshAll()` 只在 owner 时刷新审合列表（`useChangeReview`），协作者侧 `groups` 恒为空。打开「我的提交」时 `acknowledgeRejected(allSubmissions.value)` 拿到的是空数组：`rejectedCount` 当场归零（提示消失），但写进 `zu_pu_rejected_seen_{treeId}` 的是 `[]`，不含任何包 id；下一次 20 秒轮询按 `listAllChanges` 重算未读数，这句又回来。
+`useChangeReview` 只装 owner 的分组列表，协作者侧 `groups` 恒空。早先状态条打开「我的提交」时用 `allSubmissions`（= `groups` 展开）标记已读，拿到的是空数组：`rejectedCount` 当场归零（提示消失），但写进 `zu_pu_rejected_seen_{treeId}` 的是 `[]`，不含任何包 id；下一次轮询按 `listAllChanges` 重算未读数，提示又回来。
 
-「我的提交」抽屉用的是另一个 `useChangeReview` 实例，它的列表不会回填给状态条。要修就得让状态条在编辑者侧也拿到自己的 `submissions`（例如让 `useChangeSubmit.refresh` 把列表暴露出来，供打开抽屉时标记已读）。
+现由 `useChangeSubmit.refresh` 把编辑器侧查到的 `submissions` 暴露为 `mySubmissions`，状态条打开「我的提交」时用它标记已读（`acknowledgeRejected(mySubmissions.value)`）。`useChangeReview` 与 `useChangeSubmit` 各查一次 `listAllChanges` 是有意的：前者带分组语义供 owner 审合，后者只算自己的提交与未读拒绝。
 
 ---
 

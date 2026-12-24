@@ -64,6 +64,12 @@ export function useChangeSubmit(treeId) {
    * 这里若显示「与云端一致」是误导 —— 必须能看出「还在等审合」。
    */
   const awaitingCount  = ref(0)
+  /**
+   * 最近的「我的提交」列表（editor 视角，含已结案的）。
+   * 状态条打开「我的提交」时用它标记已读：owner 的列表走 useChangeReview，
+   * editor 的那份只有这里查得到（否则按空数组标记，提示永远清不掉，见 §10.3）。
+   */
+  const mySubmissions = ref([])
   const lastError      = ref(null)
   /**
    * 最近一次提交前校验的结果（errors / warnings / issues）。
@@ -239,6 +245,7 @@ export function useChangeSubmit(treeId) {
       // 按角色两种形状：editor 拿到自己的 submissions，owner 拿到按人分组的 groups。
       // 这一段只服务 editor 的状态条，owner 侧由 useChangeReview 负责。
       const submissions = Array.isArray(data?.submissions) ? data.submissions : []
+      mySubmissions.value = submissions
       rejectedCount.value = unreadRejectedCount(submissions, id)
       awaitingCount.value = countAwaiting(submissions)
     } catch (e) {
@@ -246,9 +253,10 @@ export function useChangeSubmit(treeId) {
       if (isOwnerUnuploadedTreeNotFound(e, {
         myRole: tree?.myRole,
         localCloudTs: getLocalCloudTs(id),
-      })) {
+      })      ) {
         rejectedCount.value = 0
         awaitingCount.value = 0
+        mySubmissions.value = []
         return
       }
       lastError.value = e
@@ -437,6 +445,7 @@ export function useChangeSubmit(treeId) {
     submitting,
     rejectedCount,
     awaitingCount,
+    mySubmissions,
     lastError,
     validationIssues,
     refresh,

@@ -98,6 +98,7 @@ const {
   lastError: submitError,
   refresh: refreshSubmit,
   acknowledgeRejected,
+  mySubmissions,
 } = submitState
 
 const {
@@ -321,7 +322,9 @@ watch(
   () => reviewStore.visible,
   (visible) => {
     if (!visible || role.value !== 'editor') return
-    acknowledgeRejected(allSubmissions.value)
+    // editor 的「我的提交」在 useChangeSubmit 里查（useChangeReview 只装 owner 的
+    // 分组列表，这里是空的）。用空数组标记 = 什么都没记住，提示 20 秒后又回来（§10.3）。
+    acknowledgeRejected(mySubmissions.value)
   },
 )
 
