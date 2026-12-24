@@ -6,7 +6,7 @@ import {
   buildSampleFromPreset,
 } from "../../src/domain/sampleTree.js";
 import { normalizeUnionData, parentChildOf } from "../../src/domain/unionAttrs.js";
-import { validateFamilyData } from "../../src/utils/dataValidator.js";
+import { validateFamilyData } from "../../src/utils/validators/index.js";
 
 const run = (opts, times = 30) =>
   Array.from({ length: times }, (_, i) =>

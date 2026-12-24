@@ -1,7 +1,7 @@
 import { normalizeMarriagePolicy } from '../config/relationTypes'
 import { useTreeStore } from '../stores/treeStore'
 import { useTreeListStore } from '../stores/treeListStore'
-import { validateFamilyData } from '../utils/dataValidator.js'
+import { validateFamilyData } from '../utils/validators/index.js'
 
 /**
  * 按 treeId 校验任意一棵树（不限当前激活树）。

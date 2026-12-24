@@ -1,5 +1,5 @@
 import { ref, watch } from 'vue'
-import { validateFamilyData } from '../utils/dataValidator.js'
+import { validateFamilyData } from '../utils/validators/index.js'
 import { useChangeReviewStore } from '../stores/changeReviewStore'
 
 /** 成员/关系数据规范校验，输入变化后防抖重新校验 */

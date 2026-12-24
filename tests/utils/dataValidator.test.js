@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RULES, validateFamilyData } from "../../src/utils/dataValidator.js";
+import { RULES, validateFamilyData } from "../../src/utils/validators/index.js";
 
 describe("dataValidator registry", () => {
   it("暴露规则注册表", () => {
