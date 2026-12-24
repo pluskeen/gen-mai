@@ -16,6 +16,7 @@ DROP TABLE IF EXISTS public.tree_change_items CASCADE;
 DROP TABLE IF EXISTS public.tree_change_submissions CASCADE;
 DROP TABLE IF EXISTS public.tree_invites CASCADE;
 DROP TABLE IF EXISTS public.tree_collaborators CASCADE;
+DROP TABLE IF EXISTS public.tree_share_settings CASCADE;
 DROP TABLE IF EXISTS public.relationships CASCADE;
 DROP TABLE IF EXISTS public.members CASCADE;
 DROP TABLE IF EXISTS public.trees CASCADE;
@@ -75,7 +76,7 @@ ALTER TABLE public.trees
 -- 为什么独立成表：PostgREST 无法按行限制列，trees 一旦对协作者开放 SELECT，
 -- share_password_hash / share_token 就会一起被读走。拆表后整表 REVOKE，
 -- 仅 Edge Function（service_role）与此处 SECURITY DEFINER RPC 可访问。
-CREATE TABLE IF NOT EXISTS public.tree_share_settings (
+CREATE TABLE public.tree_share_settings (
   tree_id          text        PRIMARY KEY REFERENCES public.trees(id) ON DELETE CASCADE,
   token            text        UNIQUE,
   expires_at       timestamptz,
