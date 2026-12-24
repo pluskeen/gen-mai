@@ -115,8 +115,8 @@ CREATE TABLE public.tree_change_items (
 | `relation_delete` | 删除关系 |
 | `alias_update` | 改称谓别名 |
 
-- 应用顺序由 `changeApply.js` 的 `APPLY_ORDER` 硬编码（`member_add → member_update → relation_add → relation_update → relation_delete → member_delete → alias_update`），不读 `sort_index`。
-- 摘要不入库：渲染时由 `before` / `after` 在前端重建（`changeSummary.js`）。
+- 应用顺序由 `src/services/changeApply.js` 的 `APPLY_ORDER` 硬编码（`member_add → member_update → relation_add → relation_update → relation_delete → member_delete → alias_update`），不读 `sort_index`。
+- 摘要不入库：渲染时由 `before` / `after` 在前端重建（`src/services/changeSummary.js`）。
 - 存储粒度 ≠ 审合粒度：item 按成员 / 关系 / 别名拆行；owner 以 **submission 整包** 为单位审合，不可勾选子集。
 
 ---
@@ -247,7 +247,9 @@ treeStore.loadedTreeId === 目标 treeId
 - **硬前提**：`treeStore.loadedTreeId === 当前树`。`treeStore` 不持久化，页面加载后 `members` 先是 `[]`；装载前建基线会固化成空图，随后整棵树被判成新增。
 - 提交成功 → 基线推进为「提交后的整树」；拉取正式版 / 合并完成 → 基线替换为云端快照（`adoptCloudAsBase`）。
 - 合并后本机若保留了未交改动，它们相对**新基线**继续显示为待提交；云端合入内容不得再进 diff。
-- **一切「整树覆盖本机」的路径都必须同时清空两份本机清单**（`dropLocalReviewDecisions` + `changeReviewStore.noteLocalDecisionsChanged()`）。否则「接受过的内容」已被冲掉、包 id 还留着，下一次同步会把包标成 `accepted`，而正式版里并没有那些内容 —— 破坏「`accepted` ⟺ 内容已在正式版里」这条不变量。包在云端仍是 `pending`，下次登录重新处理即可。清完必须通知 store：抽屉里的清单是 ref 副本，不重读就会拿着过期 id 去同步。
+- **一切「整树覆盖本机」的路径都必须同时清空两份本机清单。** 统一走 `changeReviewStore.dropLocalDecisions(treeId)`：它把「清两份清单」与「广播 `noteLocalDecisionsChanged()`」绑成一个动作，调用方只有一个方法可调，不可能只清盘、忘了通知抽屉。不要直接调 `localReviewDecisions.dropLocalReviewDecisions`（那只是清盘的一半）。
+
+  为什么必须清：否则「接受过的内容」已被冲掉、包 id 还留着，下一次同步会把包标成 `accepted`，而正式版里并没有那些内容 —— 破坏「`accepted` ⟺ 内容已在正式版里」这条不变量。包在云端仍是 `pending`，下次登录重新处理即可。为什么必须广播：抽屉里的清单是 ref 副本，不重读就会拿着过期 id 去同步。
 
   覆盖点清单一览（新增覆盖路径时**必须**登记到这里，否则就是漏洞）：
 
@@ -255,9 +257,10 @@ treeStore.loadedTreeId === 目标 treeId
   |---|---|---|
   | 拉取云端 / 切树拉取 / 登录同步拉取 | `useCloudSync.persistPulledTree` | — |
   | 无未交改动时静默合并 | `useChangeSubmit.pullCleanCloud` | — |
-  | 历史快照恢复 | `HistoryPanel.restore` | 已是本地树，不标脏、不推云 |
+  | 历史快照恢复 | `HistoryPanel.restore` → `historyService.restoreSnapshotForTree` | 已是本地树，不标脏、不推云 |
   | 备份文件「覆盖本地」导入 | `useTreeActions.importFromFile` | `markLocalCloudDirty` + 画布上若是该树则 `loadTree` 重载 |
   | 三方合并完成（`ChangeMergeDialog.finish`） | 以云端为底重建本机 | 随本次合并一并作废 |
+
 
 - 陈旧判据同 §4.1。
 
@@ -404,7 +407,7 @@ treeStore.loadedTreeId === 目标 treeId
 | 有未交改动 | `N 处待提交` | 打开提交确认框 |
 | 云端已更新（无本地未交改动） | `云端已更新，需先合并` | **静默合并**：拉云端覆盖本机并替换基线，不弹向导 |
 | 云端已更新（另有未交改动） | `云端已更新，需先合并` · `N 处待提交` | 打开三方合并向导；画布只读 |
-| 有被拒条目 | `有变更被拒绝` | 打开「我的提交」；打开时把拒绝包 id 写入 `zu_pu_rejected_seen_{treeId}` 不再提示（列表取 `useChangeSubmit.mySubmissions`，见 §10.3） |
+| 有被拒条目 | `有变更被拒绝` | 打开「我的提交」；打开时把拒绝包 id 写入 `zu_pu_rejected_seen_{treeId}` 不再提示 |
 | 已提交、等审合 | `N 条待合并` | 打开「我的提交」 |
 
 - 未对齐时画布只读（不可增删改成员 / 关系 / 别名），提交置灰并带原因，主操作是「先合并」。
@@ -412,6 +415,8 @@ treeStore.loadedTreeId === 目标 treeId
 - editor「我的提交」按状态分段：`待合` / `已接受` / `已拒绝`（空段不渲染）。已拒绝且有原因时，包上展示该原因。
 - 点击优先级：落后 → 本地待提交 → 「我的提交」。落后且无本地未交改动时不得再弹向导（§6.5）。
 - 合并完成后「待提交」只统计相对**新基线**仍保留的本机改动；不得把刚合入的云端内容算进去。
+
+**「有变更被拒绝」的计数来源**：editor 的提交列表在 `useChangeSubmit` 里查（`useChangeReview` 只装 owner 的分组列表，editor 侧 `groups` 恒空），未读数由 `unreadRejectedCount(mySubmissions, treeId)` 算，已读记录存在 `zu_pu_rejected_seen_{treeId}`。状态条打开「我的提交」时调用 `acknowledgeRejectedFresh()`：**先按最新云端结果刷新一次，再把拒绝包 id 标记为已读**。多这一步是必需的——打开抽屉那一刻可能还没跑过轮询、或用户刚提交完包才变 `rejected`，拿旧快照去标记等于什么都没记，提示会在下一轮 20 秒轮询后原样回来。标记时若没有真实的拒绝 id 则直接跳过写盘，不留下空的已读记录键。
 
 **owner**
 
@@ -508,7 +513,7 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 **退出预览**：还原预览快照 → 记一次性「跳过一次同步」标记 → 清 store 状态，三件事成套收在 `exitPreview()`（`src/services/previewSyncSuppression.js`），`useChangePreview.stop`、切树、`Home` 卸载都走它。触发点：点 `取消预览`、切换激活树、点 `接受` / `拒绝`（先还原再走原流程）、开始 `同步`、离开编辑页。同时最多一个预览包。
 
-还原那一次不能标 `programmaticLoad`：watcher 会在「程序性装载」分支提前返回，抑制标记没人消费，反而把**下一次真实编辑**吞掉（静默不同步）。抑制标记在 watcher 里紧随 `previewFor()` 判定消费，一次即失效。
+还原那一次不能标 `programmaticLoad`：watcher 会在「程序性装载」分支提前返回，抑制标记没人消费，反而把**下一次真实编辑**吞掉（静默不同步）。抑制标记在 watcher 里**排在最前**消费（先于「程序性装载」分支与 `previewFor()` 判定），这样无论还原那一轮走哪条分支都不会漏下标记，且一次即失效。
 
 **预览跨抽屉存活**：预览是画布状态，不是抽屉状态。关掉审合抽屉预览继续留在画布上，状态条显示 `预览中 · 未写入正式流程`（虚线勾边），点状态条重新打开抽屉即可 `取消预览`。只有上面的触发点会真正结束预览。
 
@@ -613,27 +618,36 @@ owner 在接受前可把整包变更**临时**映到画布，用非正式样式�
 
 ---
 
-## 10. 已知限制与已修复缺陷
+## 10. 已知限制
 
-下面 §10.1 / §10.2 是**有意接受的限制**，不是待修 bug：修它们要么需要服务端在 `invite-tree` 里读整棵树（把校验复制成两份，还挡住「先邀请再补数据」的合理用法），要么需要树每次变更都去失效一批已发链接（收益低于误伤面）。记在这里是为了审计时不再重复发现、也不再按缺陷排期。
+本节只记录**当前仍然存在、且有意接受**的限制。已修复的问题不写在这里——修完就把「现在是怎么工作的」写进对应章节（§8.2 状态条、§8.3.1 预览、§11.5 回归表）。其它刻意的能力边界见 §9「边界」与 §12「明确不做」。
+
+下面三条都不是待修 bug，是权衡后的取舍：
+
+- §10.1 / §10.2 要修，就得让服务端读整棵树做校验（把规则复制成两份，还挡住「先邀请再补数据」的合理用法），或让每次树变更都去失效一批已发链接（收益低于误伤面）。
+- §10.3 要修，就得另建一条只读渲染路径，与接受的写入路径分叉。
+
+记在这里是为了审计时不再重复「发现」、也不再按缺陷排期。
 
 ### 10.1 邀请前的校验只在前端
 
 `invite-tree` 的 `create` 只判「调用者是 owner」，不读 members / relationships。绕过 UI 直接调 Edge Function 仍可在树含 error 时建出邀请链接。邀请默认 5 天有效。
 
-**为何不修**：真正的防护在写入侧——协作者提交要过 §6.4 校验，owner 审合时还会再复核一次，含 error 的包进不了正式版。邀请链接只是「能不能进来一起改」，进来也改不坏正式树。
+**为何接受**：真正的防护在写入侧——协作者提交要过 §6.4 校验，owner 审合时还会再复核一次，含 error 的包进不了正式版。邀请链接只决定「能不能进来一起改」，进来也改不坏正式树。
 
 ### 10.2 已发出的邀请链接不随树状态失效
 
 链接有效性只看 `expires_at` / `revoked_at`。树在之后出现 error、或正式版被改坏，都不会使已发出的链接失效。
 
-**为何不修**：失效时机与「树状态」绑定会引入一批隐性状态（error 恢复后要不要复活？曾被标记过的链接算不算脏？），而实际风险已经由 §10.1 的写入侧校验兜住。真要收回，走 `revoked_at` 主动撤销是明确动作。
+**为何接受**：把失效时机与「树状态」绑定会引入一批隐性状态（error 恢复后要不要复活？曾被标记过的链接算不算脏？），而实际风险已由 §10.1 的写入侧校验兜住。真要收回，走 `revoked_at` 主动撤销是明确动作。
 
-### 10.3 协作者侧的「有变更被拒绝」清不掉（已修复）
+### 10.3 预览会真的改动内存树
 
-`useChangeReview` 只装 owner 的分组列表，协作者侧 `groups` 恒空。早先状态条打开「我的提交」时用 `allSubmissions`（= `groups` 展开）标记已读，拿到的是空数组：`rejectedCount` 当场归零（提示消失），但写进 `zu_pu_rejected_seen_{treeId}` 的是 `[]`，不含任何包 id；下一次轮询按 `listAllChanges` 重算未读数，提示又回来。
+预览不是「只高亮」的展示层，而是把整包变更**真的写进 `treeStore`** 再打标记。因此预览会让画布重排，取消预览靠还原快照回到原样，大树上会有可感知的布局跳动；预览期间画布只读，且不能同时预览两个包。
 
-现由 `useChangeSubmit.refresh` 把编辑器侧查到的 `submissions` 暴露为 `mySubmissions`，状态条打开「我的提交」时**先按最新云端结果刷一次再标记已读**（`await refreshSubmit()` → `acknowledgeRejected(mySubmissions.value)`）。多这一步是因为打开抽屉那一刻可能还没跑过轮询、或刚提交完包才变 rejected，拿旧快照去标记等于没记。`useChangeReview` 与 `useChangeSubmit` 各查一次 `listAllChanges` 是有意的：前者带分组语义供 owner 审合，后者只算自己的提交与未读拒绝。
+**为何接受**：与接受的写入路径同源（共用 `planClosure` / `detectConflicts` / `applyItems`），才能保证「能预览就能接受」的口径一致。另做一套只读高亮图层等于第二条渲染路径，两边一旦分叉就会出现「预览看着没问题、接受却失败」。要优化应做增量布局，而不是另建图层（§12）。
+
+
 
 ---
 
@@ -690,6 +704,7 @@ query = query.eq('status', 'pending')
 | 静默合并（`pullCleanCloud`）覆盖本机 → 清清单 | `tests/composables/useChangeSubmit.test.js` |
 | 历史快照恢复 → 清清单 + 通知抽屉重读 | `tests/components/historyRestoreDecisions.test.js` |
 | 备份文件「覆盖本地」导入 → 清清单 + 标脏 + 画布重载 + 广播 | `tests/composables/useTreeActions.test.js` |
+| 清盘与广播绑成一个动作：`dropLocalDecisions` 清两份清单并让 `localDecisionsSeq` 前进；无 treeId 不广播 | `tests/stores/changeReviewStore.test.js` |
 | 接受 / 拒绝 / 撤回 / 放弃 / 同步后广播，状态条实例无需轮询即更新 | `tests/composables/useChangeReview.test.js` |
 | 组合式函数 return 的键覆盖调用方解构（防 `undefined.value` 崩渲染） | `tests/components/composableContract.test.js` |
 | 接受前的破坏性收缩预检（与推送拦截同口径） | `tests/composables/useChangeReview.test.js` |
@@ -698,7 +713,7 @@ query = query.eq('status', 'pending')
 | 已应用条目重放 → skipped，不报冲突 | `tests/services/changeApply.test.js` |
 | 合并后换基线 / 无本地改动静默合并 | `tests/composables/useChangeSubmit.test.js` |
 | 列表只取 `pending` | `tests/services/changeList.test.js` |
-| 打开「我的提交」后已读拒绝不再提示（editor 用 `mySubmissions`，不是 owner 的 groups；标记前先按云端刷新一次） | `tests/services/rejectedSeen.test.js`、`tests/composables/useChangeSubmit.test.js` |
+| 打开「我的提交」后已读拒绝不再提示（editor 用 `mySubmissions`，不是 owner 的 groups；标记前先按云端刷新一次；空列表不写盘） | `tests/services/rejectedSeen.test.js`、`tests/composables/useChangeSubmit.test.js` |
 | 超过 500 条分成多包并推进基线 | `tests/services/changeSubmit.test.js`、`tests/composables/useChangeSubmit.test.js` |
 | 接受后姓名为空 → 校验拦住 | `tests/composables/useChangeReview.test.js` |
 | 删树清掉指纹、脏标记、已读拒绝、本机清单 | `tests/stores/treeListStore.deleteTree.test.js` |
@@ -821,7 +836,7 @@ query = query.eq('status', 'pending')
 1. **B** 提交一包。
 2. **A** 整包拒绝，填写可选原因。
 3. **B** 打开「我的提交」。
-4. **期望**：包在「已拒绝」段；能看到拒绝原因；打开前状态条可出现「有变更被拒绝」，打开后这句立刻消失，且之后的轮询不再重新出现（§10.3，已修复）。
+4. **期望**：包在「已拒绝」段；能看到拒绝原因；打开前状态条可出现「有变更被拒绝」，打开后这句立刻消失，且之后的轮询不再重新出现。
 5. **B** 在新基线（必要时先合并）上重新编辑再提交。
 6. **期望**：产生**新包**，旧拒绝包不复活。
 
@@ -965,6 +980,16 @@ query = query.eq('status', 'pending')
 1. 预览中切换激活树，或离开编辑页再回来。
 2. **期望**：预览结束，图已还原为正式本地态；无残留虚线/幽灵。
 
+#### T24b 预览态不落盘、不推云
+
+1. **A** 对齐云端后，对本机树做一次可感知的编辑并等同步完成（确保落盘、上云都已收口）。
+2. 对某个可操作 pending 包点「预览」。
+3. **期望**：`zu_pu_tree_{treeId}` 的内容**不变**（预览不落盘）；云端版本号**不变**（预览不推云）；状态条显示 `预览中 · 未写入正式流程`。
+4. 点「取消预览」。
+5. **期望**：还原这一次也不落盘、不推云——本地文件仍是第 1 步的内容，云端 `updated_at` 未前进。
+6. 随后做一次真实编辑。
+7. **期望**：这次编辑**照常**落盘并推云。若这一步不同步，说明「跳过本次同步」的标记没被消费、残留到了下一次编辑（回归断言见 §11.5）。
+
 #### T25 不可预览的情况
 
 | 条件 | 操作 | 期望 |
@@ -1041,7 +1066,7 @@ query = query.eq('status', 'pending')
 2. T4 → T5 → T8（提交主路径）
 3. T10 → T11 → T13 → T13b → T14 → T14b → T14c → T17（审合 + 同步 + 静默合并）
 4. T18 → T19（脏合并）
-5. T22 → T23 → T26 → T25（预览）
+5. T22 → T23 → T24 → T24b → T26 → T25（预览）
 6. T9 → T16 → T20（拒绝 / 删除连带 / 冲突）
 7. T27、T29、T6/T7（按需抽测）
 

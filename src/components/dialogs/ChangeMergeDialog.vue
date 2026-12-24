@@ -111,7 +111,6 @@ import { getSubmittedBase } from '../../services/changeBase'
 import { describeItem, buildMemberMap, buildRelationMap } from '../../services/changeSummary'
 import { itemTone } from '../../services/changeSummary'
 import { pullTree, setLocalCloudTs } from '../../services/syncService'
-import { dropLocalReviewDecisions } from '../../services/localReviewDecisions'
 import { useChangeReviewStore } from '../../stores/changeReviewStore'
 import { useTreeStore } from '../../stores/treeStore'
 
@@ -259,8 +258,8 @@ async function finish() {
     setLocalCloudTs(props.treeId, cloudGraph.value.updatedAt)
     // 以云端为底重建本机 = 整树覆盖：本机两份清单（本不该存在，因为三方合并
     // 只服务协作者）若残留必须一起作废，保住「accepted ⟺ 内容已在正式版里」。
-    dropLocalReviewDecisions(props.treeId)
-    changeReviewStore.noteLocalDecisionsChanged()
+    // 清盘与广播绑在 store 的 dropLocalDecisions 里。
+    changeReviewStore.dropLocalDecisions(props.treeId)
 
     // 基线必须换成「刚合并的正式版」：否则 diff(旧基线, 新本机) 会把
     // 云端合进来的内容误判成「待提交」（实测：合并后药丸变成「N 处待提交」）。

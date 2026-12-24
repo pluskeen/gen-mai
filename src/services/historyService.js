@@ -86,7 +86,7 @@ export function pushSnapshot(treeId, desc, state) {
  * （破坏「accepted ⟺ 内容已在正式版里」）。包在云端仍是 pending，可重新处理。
  *
  * @param {Map|object} treeStore treeStore（需有 applyHistorySnapshot / members...）
- * @param {object} changeReviewStore 需有 noteLocalDecisionsChanged
+ * @param {object} changeReviewStore 需有 dropLocalDecisions（清盘 + 广播绑在一起）
  * @param {string} treeId
  * @param {object} snap 快照
  * @returns {{ members: number, relationships: number }}
@@ -99,8 +99,13 @@ export function restoreSnapshotForTree(treeStore, changeReviewStore, treeId, sna
   } finally {
     resumeHistory()
   }
-  dropLocalReviewDecisions(treeId)
-  changeReviewStore?.noteLocalDecisionsChanged?.()
+  // 清盘 + 通知抽屉重读绑在 store 的同一个方法里，不在这里拆开写
+  if (typeof changeReviewStore?.dropLocalDecisions === 'function') {
+    changeReviewStore.dropLocalDecisions(treeId)
+  } else {
+    dropLocalReviewDecisions(treeId)
+    changeReviewStore?.noteLocalDecisionsChanged?.()
+  }
   return {
     members: treeStore.members?.length ?? 0,
     relationships: treeStore.relationships?.length ?? 0,

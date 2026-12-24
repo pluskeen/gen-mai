@@ -637,7 +637,7 @@ describe('useChangeSubmit · 基线替换', () => {
 
 describe('useChangeSubmit · 我的提交列表（editor 已读标记用）', () => {
   /**
-   * §10.3：状态条打开「我的提交」时要按真实拒绝包标记已读。
+   * §8.2：状态条打开「我的提交」时要按真实拒绝包标记已读。
    * owner 的列表在 useChangeReview，editor 的只有 useChangeSubmit 查到过；
    * 不暴露出来就只能按空数组标记，提示 20 秒后又回来。
    */

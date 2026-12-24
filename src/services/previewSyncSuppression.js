@@ -17,7 +17,7 @@
 /** 需要跳过一次云同步的树 id；null = 没有待消费的抑制 */
 let suppressSyncId = null
 
-/** 预览结束（还原快照之后调用）：下一次该树的 watcher 只落盘、不同步 */
+/** 预览结束（还原快照之后调用）：下一次该树的 watcher 不落盘、不同步 */
 export function markPreviewEnded(treeId) {
   if (!treeId) return
   suppressSyncId = treeId

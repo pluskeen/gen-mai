@@ -23,7 +23,6 @@ import {
   submitChanges,
 } from '../services/changeSubmit'
 import { markRejectedSeen, unreadRejectedCount } from '../services/rejectedSeen'
-import { dropLocalReviewDecisions } from '../services/localReviewDecisions'
 import {
   getCloudUpdatedAt,
   getLocalCloudHash,
@@ -67,7 +66,7 @@ export function useChangeSubmit(treeId) {
   /**
    * 最近的「我的提交」列表（editor 视角，含已结案的）。
    * 状态条打开「我的提交」时用它标记已读：owner 的列表走 useChangeReview，
-   * editor 的那份只有这里查得到（否则按空数组标记，提示永远清不掉，见 §10.3）。
+   * editor 的那份只有这里查得到（否则按空数组标记，提示永远清不掉，见 §8.2）。
    */
   const mySubmissions = ref([])
   const lastError      = ref(null)
@@ -366,7 +365,7 @@ export function useChangeSubmit(treeId) {
    *
    * 必须先刷再标记：打开抽屉这一刻可能还没跑过轮询，或用户刚提交完才变 rejected，
    * 此时 ref 里的快照是空的或旧的，拿它标记等于什么都没记，提示下一轮原样回来
-   * （§10.3 同类问题的时序版本）。
+   * （§8.2「有变更被拒绝」的计数来源）。
    *
    * @returns {Promise<void>}
    */
@@ -422,8 +421,8 @@ export function useChangeSubmit(treeId) {
     treeStore.saveTree(id)
     // 整树覆盖：本机「已接受、待同步」的内容已被云端冲掉，两份清单必须一起作废，
     // 否则下一次同步会把那些包标成 accepted 而正式版里没有内容（见 §6.1）。
-    dropLocalReviewDecisions(id)
-    changeReviewStore.noteLocalDecisionsChanged()
+    // 清盘与广播绑在 store 的 dropLocalDecisions 里。
+    changeReviewStore.dropLocalDecisions(id)
     setLocalCloudTs(id, cloud.updatedAt)
     adoptCloudAsBase(
       {

@@ -322,7 +322,7 @@ watch(
   async (visible) => {
     if (!visible || role.value !== 'editor') return
     // editor 的「我的提交」在 useChangeSubmit 里查（useChangeReview 只装 owner 的
-    // 分组列表，这里是空的）。用空数组标记 = 什么都没记住，提示 20 秒后又回来（§10.3）。
+    // 分组列表，这里是空的）。用空数组标记 = 什么都没记住，提示 20 秒后又回来（§8.2）。
     // 「先刷新再标已读」的顺序收在 composable 里，避免这里拿到过期快照。
     await acknowledgeRejectedFresh()
   },

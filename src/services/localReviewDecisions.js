@@ -203,6 +203,10 @@ function clearLocalResolved(treeId) {
  * 接受过的内容随拉取被冲掉、包 id 还留着，下一次同步就会把包标成
  * accepted 而正式版里根本没有那些内容。
  * 包在云端仍是 pending，下次登录照常出现在抽屉里，重新处理即可。
+ *
+ * 只做「清盘」。UI 侧的广播必须同时发生，别直接调这里 ——
+ * 用 `changeReviewStore.dropLocalDecisions(treeId)`，它把这个动作和广播绑死，
+ * 避免调用方只清盘、忘了通知抽屉重读，拿着过期 id 去同步。
  */
 export function dropLocalReviewDecisions(treeId) {
   clearLocalResolved(treeId)

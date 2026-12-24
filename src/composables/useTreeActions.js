@@ -1,6 +1,5 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { markLocalCloudDirty } from '../services/cloudDirty'
-import { dropLocalReviewDecisions } from '../services/localReviewDecisions'
 import { applyImport, parseImportFile } from '../services/treeDataExportService'
 import { useAuthStore } from '../stores/authStore'
 import { useChangeReviewStore } from '../stores/changeReviewStore'
@@ -94,8 +93,8 @@ export function useTreeActions() {
           // 覆盖导入 = 整树替换本地内容：本机「已接受、待同步」的内容已被冲掉，
           // 两份清单必须一起作废，否则下次同步会把那些包标成 accepted 而正式版里没有内容。
           // 同时标脏，让登录同步把这棵树补推上云（覆盖不会经过编辑 watcher）。
-          dropLocalReviewDecisions(tree.id)
-          changeReviewStore.noteLocalDecisionsChanged()
+          // 清盘与广播绑在 store 的 dropLocalDecisions 里，不会再漏掉通知抽屉。
+          changeReviewStore.dropLocalDecisions(tree.id)
           markLocalCloudDirty(tree.id)
           // 覆盖的正是画布上的树时，内存还停在旧内容：
           // 不重载的话，下一次落盘会把刚导入的数据整树冲回旧版本。

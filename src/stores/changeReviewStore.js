@@ -16,6 +16,7 @@
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { dropLocalReviewDecisions } from '../services/localReviewDecisions'
 
 export const useChangeReviewStore = defineStore('change-review', () => {
   const visible = ref(false)
@@ -36,6 +37,22 @@ export const useChangeReviewStore = defineStore('change-review', () => {
 
   function noteLocalDecisionsChanged() {
     localDecisionsSeq.value += 1
+  }
+
+  /**
+   * 「整树被覆盖 → 本机两份清单作废 → 通知抽屉重读」的唯一入口。
+   *
+   * 三步必须一起做，拆开调用迟早会漏掉第三步：清单清空后抽屉里的
+   * `acceptedIds` / `rejectedEntries` 还是 ref 副本，不重读就会拿着
+   * 「内容已被冲掉」的包 id 去同步，把包标成 accepted 而正式版里没有内容。
+   * 所以清盘与广播绑死在这里，调用方只需要记住这一个方法。
+   *
+   * @param {string} treeId
+   */
+  function dropLocalDecisions(treeId) {
+    if (!treeId) return
+    dropLocalReviewDecisions(treeId)
+    noteLocalDecisionsChanged()
   }
 
   // ── 提交包预览（§8.3.1）────────────────────────────────────
@@ -134,6 +151,7 @@ export const useChangeReviewStore = defineStore('change-review', () => {
     noteCloudAligned,
     localDecisionsSeq,
     noteLocalDecisionsChanged,
+    dropLocalDecisions,
     isEditorCanvasReadonly,
     setEditorStale,
     clearCollabGate,

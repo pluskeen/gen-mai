@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useChangeReviewStore } from '../../src/stores/changeReviewStore.js'
+import {
+  addAcceptedSubmissions,
+  addRejectedSubmissions,
+  getAcceptedSubmissions,
+  getRejectedSubmissions,
+} from '../../src/services/localReviewDecisions.js'
+import { installLocalStorageMock } from '../helpers/localStorageMock.js'
+
+installLocalStorageMock()
 
 describe('changeReviewStore · 协作者只读标记', () => {
   beforeEach(() => {
@@ -49,5 +58,37 @@ describe('changeReviewStore · 预览态', () => {
     expect(store.previewSubmissionId).toBe(null)
     expect(store.previewMarks).toBe(null)
     expect(store.previewSnapshot).toBe(null)
+  })
+})
+
+/**
+ * 「整树被覆盖 → 本机两份清单作废 → 通知抽屉重读」必须是同一个动作。
+ * 拆成两步调用就会有人只清盘、忘了广播，抽屉拿过期 id 去同步，
+ * 把「内容已被冲掉」的包标成 accepted（破坏 accepted ⟺ 内容已在正式版里）。
+ */
+describe('changeReviewStore · dropLocalDecisions', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+  })
+
+  it('清空两份本机清单并让 localDecisionsSeq 前进', () => {
+    const store = useChangeReviewStore()
+    addAcceptedSubmissions('t1', ['s1'])
+    addRejectedSubmissions('t1', [{ id: 's2', note: '不合' }])
+    const before = store.localDecisionsSeq
+
+    store.dropLocalDecisions('t1')
+
+    expect(getAcceptedSubmissions('t1')).toEqual([])
+    expect(getRejectedSubmissions('t1')).toEqual([])
+    expect(store.localDecisionsSeq).toBe(before + 1)
+  })
+
+  it('无 treeId 时不动任何状态（不广播空事件）', () => {
+    const store = useChangeReviewStore()
+    const before = store.localDecisionsSeq
+    store.dropLocalDecisions(null)
+    expect(store.localDecisionsSeq).toBe(before)
   })
 })

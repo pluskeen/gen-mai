@@ -24,7 +24,6 @@ import {
 } from '../services/cloudDirty'
 import { diffGraphs } from '../services/changeDiff'
 import {
-  dropLocalReviewDecisions,
   listTreesWithLocalResolved,
   localResolvePayload,
   settleLocalResolved,
@@ -127,9 +126,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
     // 整树被云端覆盖：本机「已接受、待同步」的内容随之消失，两份清单必须一起作废。
     // 否则下一次同步会把这些包标成 accepted，而正式版里根本没有它们的内容
     // （破坏「accepted ⟺ 内容已在正式版里」）。包在云端仍是 pending，下次登录重新处理。
-    dropLocalReviewDecisions(treeId)
-    // 抽屉里的 ref 副本要跟着重读，否则会拿着过期 id 去同步
-    changeReviewStore.noteLocalDecisionsChanged()
+    // 清盘 + 通知抽屉重读（ref 副本要跟着重读）都收在 dropLocalDecisions 里。
+    changeReviewStore.dropLocalDecisions(treeId)
   }
 
   /** 协作者工作副本相对已提交基线是否还有未交改动 */
