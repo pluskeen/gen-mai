@@ -230,6 +230,9 @@ import {
     summarizeCriteria,
 } from '../../utils/advancedSearch'
 
+// 高级搜索的模板 / 最近条件：全局键，不按族谱或账号分桶。
+// 存的是查询条件（姓名关键字、生卒年等），不含族谱内容本身；
+// 退出登录不清（下次登录同一设备仍可用），注销账号时随 zu_pu_ 前缀一起清空。
 const TEMPLATE_KEY = 'zu_pu_advanced_search_templates'
 const RECENT_KEY = 'zu_pu_advanced_search_recent'
 const MAX_RECENT = 8

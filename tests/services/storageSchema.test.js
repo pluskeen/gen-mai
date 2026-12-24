@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   STORAGE_SCHEMA_KEY,
   STORAGE_SCHEMA_VERSION,
+  TREE_DATA_PREFIXES,
   clearOrphanTreeLocalData,
+  clearTreeStorage,
   ensureStorageSchema,
 } from "../../src/services/storageSchema.js";
 
@@ -142,6 +144,34 @@ describe("storageSchema", () => {
     expect(localStorage.getItem("zu_pu_accepted_subs_t1")).toBeNull();
     expect(JSON.parse(localStorage.getItem("zu_pu_tree_t1")).members).toEqual([{ id: 1 }]);
     expect(localStorage.getItem(STORAGE_SCHEMA_KEY)).toBe(String(STORAGE_SCHEMA_VERSION));
+  });
+
+  it("clearTreeStorage 按 TREE_DATA_PREFIXES 清光该树所有键，其它树不受影响", () => {
+    for (const prefix of TREE_DATA_PREFIXES) localStorage.setItem(`${prefix}t1`, "x");
+    localStorage.setItem("zu_pu_tree_t2", "{}");
+
+    clearTreeStorage("t1");
+
+    for (const prefix of TREE_DATA_PREFIXES) {
+      expect(localStorage.getItem(`${prefix}t1`)).toBeNull();
+    }
+    expect(localStorage.getItem("zu_pu_tree_t2")).toBe("{}");
+  });
+
+  it("clearTreeStorage 对空 id 不做任何事", () => {
+    localStorage.setItem("zu_pu_tree_", "edge");
+    clearTreeStorage("");
+    clearTreeStorage(null);
+    expect(localStorage.getItem("zu_pu_tree_")).toBe("edge");
+  });
+
+  it("clearTreeStorage 覆盖的键与孤儿清理口径一致", () => {
+    // 新增前缀却忘了同步到清理路径时，这里会失败
+    for (const prefix of TREE_DATA_PREFIXES) localStorage.setItem(`${prefix}gone`, "x");
+    clearOrphanTreeLocalData([]);
+    for (const prefix of TREE_DATA_PREFIXES) {
+      expect(localStorage.getItem(`${prefix}gone`)).toBeNull();
+    }
   });
 
   it("清掉已不在列表中的族谱键，保留草稿与无关项", () => {

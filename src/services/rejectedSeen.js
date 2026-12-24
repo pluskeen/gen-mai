@@ -22,10 +22,12 @@ export function getSeenRejectedIds(treeId) {
 
 export function markRejectedSeen(treeId, submissionIds = []) {
   if (!treeId) return
+  const ids = (submissionIds ?? []).filter(id => typeof id === 'string' && id)
+  // 没有真实拒绝 id 时不写盘：空列表写入会凭空建出一个空 key，
+  // 也会把「从未标记」和「已标记但没东西」混成同一状态。
+  if (!ids.length) return
   const next = getSeenRejectedIds(treeId)
-  for (const id of submissionIds) {
-    if (typeof id === 'string' && id) next.add(id)
-  }
+  for (const id of ids) next.add(id)
   localStorage.setItem(key(treeId), JSON.stringify([...next]))
 }
 

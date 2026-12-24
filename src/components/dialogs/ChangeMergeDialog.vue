@@ -225,8 +225,8 @@ async function load() {
  * 完成合并：以云端为底，叠加「自动保留 + 用户选择保留」的条目，
  * 写入本机并把基线整体替换为合并结果。
  *
- * 合并完成的唯一标志是本机基线等于最新正式版——这里同时把
- * zu_pu_cloud_ts 写成云端时间戳，之后「提交」才能通过基线校验。
+ * 合并完成的唯一标志是本机基线等于最新正式版——这里同时调用
+ * setLocalCloudTs 记下云端时间戳，之后「提交」才能通过基线校验。
  */
 async function finish() {
   if (!cloudGraph.value) return

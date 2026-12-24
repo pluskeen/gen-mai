@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { normalizeMarriagePolicy } from '../config/relationTypes'
+import { clearTreeStorage } from '../services/storageSchema'
 
 export const useTreeListStore = defineStore('tree-list', () => {
   // 族谱元数据列表（不含成员数据，数据分开存在 localStorage）
@@ -134,18 +135,10 @@ export const useTreeListStore = defineStore('tree-list', () => {
   )
 
   /**
-   * 清除族谱本地数据（数据 / 历史 / 云端时间戳 / 已提交基线）
+   * 清除族谱本地数据（族谱内容 / 历史 / 云端基准 / 已提交基线 / 审合痕迹）
    */
   function clearTreeLocalData(id) {
-    localStorage.removeItem(`zu_pu_tree_${id}`)
-    localStorage.removeItem(`zu_pu_history_${id}`)
-    localStorage.removeItem(`zu_pu_cloud_ts_${id}`)
-    localStorage.removeItem(`zu_pu_cloud_hash_${id}`)
-    localStorage.removeItem(`zu_pu_cloud_dirty_${id}`)
-    localStorage.removeItem(`zu_pu_submitted_base_${id}`)
-    localStorage.removeItem(`zu_pu_rejected_seen_${id}`)
-    localStorage.removeItem(`zu_pu_accepted_subs_${id}`)
-    localStorage.removeItem(`zu_pu_rejected_subs_${id}`)
+    clearTreeStorage(id)
   }
 
   /**

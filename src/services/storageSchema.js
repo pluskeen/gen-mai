@@ -8,7 +8,10 @@ export const STORAGE_SCHEMA_KEY = "gm_storage_schema_version";
 /** 当前 schema 版本号 */
 export const STORAGE_SCHEMA_VERSION = 7;
 
-/** 族谱数据相关的 key 前缀：族谱内容 / 历史快照 / 云端同步基准时间戳 / 已提交基线 / 本机已处理的提交清单 */
+/**
+ * 每棵树各自的 localStorage 键前缀（键 = 前缀 + treeId）。
+ * 删除族谱 / 清理孤儿数据都以这份清单为唯一来源，避免两处漏项。
+ */
 export const TREE_DATA_PREFIXES = [
   "zu_pu_tree_",
   "zu_pu_history_",
@@ -119,14 +122,17 @@ function migrateToV6() {
  *
  * 旧模型里 accepted 只表示「内容写进了某台设备」，还要靠时间推导判断
  * 是否已上云；现在「接受」只写本机、同步才结案，不存在这种中间态。
- * 本机只需清掉旧的「已合并待同步」痕迹，族谱内容不动。
+ *
+ * 正常升级路径下这里是空操作：`zu_pu_accepted_subs_*` 这个键与 v7 一起引入，
+ * schema 还标 6 的设备不会有它。保留这段清扫是为了兜住
+ * 「跑过 v7 开发版、schema 戳没更新」的设备——那种残留会被读成
+ * 「已合并待同步」，逼着用户去同步一批本来不存在的决定。
  */
 function migrateToV7() {
   for (const key of listLocalStorageKeys()) {
     if (key.startsWith("zu_pu_accepted_subs_")) localStorage.removeItem(key);
   }
 }
-
 /**
  * 清掉已经不在族谱列表里的本机数据键。
  *
@@ -144,6 +150,16 @@ export function clearOrphanTreeLocalData(keepTreeIds = []) {
     if (!prefix) continue;
     if (!keep.has(key.slice(prefix.length))) localStorage.removeItem(key);
   }
+}
+
+/**
+ * 清除某棵族谱的本机数据（族谱内容 / 历史 / 云端基准 / 已提交基线 / 审合痕迹）。
+ * 键清单取自 TREE_DATA_PREFIXES，保证与「清理孤儿数据」口径一致。
+ * @param {string} treeId
+ */
+export function clearTreeStorage(treeId) {
+  if (typeof localStorage === "undefined" || !treeId) return;
+  for (const prefix of TREE_DATA_PREFIXES) localStorage.removeItem(prefix + treeId);
 }
 
 /**
