@@ -183,3 +183,54 @@ describe('关页未推送 · 登录补传', () => {
     expect(getAcceptedSubmissions(id)).toEqual([])
   })
 })
+
+describe('预览还原后不误推 · suppression 不残留', () => {
+  /**
+   * 取消预览会整图还原，watcher 会再跑一次；那一次要跳过云同步
+   * （否则等于把「内容没变」也推一次，推进云端版本号）。
+   * 但 markLocalCloudDirty 仍应照常记下 —— 同步跳过不代表「没有未推送改动」。
+   *
+   * 回归点：suppression 是一次性的，必须被那一次 watcher 消费掉；
+   * 若残留，之后第一次真实编辑会被误判成「预览还原」，永远不同步。
+   */
+  it('取消预览 → 不推送、但脏标记记下；随后真实编辑能正常同步', async () => {
+    const auth = useAuthStore()
+    const list = useTreeListStore()
+    const tree = useTreeStore()
+    auth.user = { id: OWNER, email: 'o@t.com' }
+
+    const scope = effectScope()
+    scope.run(() => useCloudSync())
+
+    const id = list.createTree('我的谱', { ownerUserId: OWNER })
+    seedTree(id)
+    svc.fetchCloudTrees.mockResolvedValue([cloudTree(id)])
+    list.switchTree(id)
+    tree.loadTree(id)
+    await drain()
+    vi.clearAllMocks()
+    svc.getCloudCounts.mockResolvedValue({ members: 1, relationships: 0 })
+    svc.getCloudUpdatedAt.mockResolvedValue(CLOUD_TS)
+    svc.getLocalCloudTs.mockReturnValue(CLOUD_TS)
+    svc.pushTree.mockResolvedValue({ updatedAt: '2026-12-18T09:00:00.000001+00:00' })
+
+    // 模拟一次预览：临时改内存 → 还原，并标记「这次还原要跳过同步」
+    const { beginPreview, endPreview } = await import('../../src/services/previewGuard.js')
+    beginPreview(id)
+    tree.members = [{ id: 1, name: '甲' }, { id: 9, name: '预览的人' }]
+    await nextTick()
+    tree.members = [{ id: 1, name: '甲' }]
+    endPreview(id)
+    await drain()
+
+    expect(svc.pushTree).not.toHaveBeenCalled()
+
+    // 之后一次真实编辑必须照常推云（预期是方法被调用）
+    tree.members.push({ id: 2, name: '乙' })
+    await drain()
+    await new Promise((r) => setTimeout(r, 900))
+
+    expect(svc.pushTree).toHaveBeenCalled()
+    scope.stop()
+  })
+})

@@ -450,3 +450,28 @@ describe('useChangePreview · 门槛与互斥', () => {
     expect(submit.pendingCount.value).toBe(0)
   })
 })
+
+describe('useChangePreview · 抑制同步标记不泄漏', () => {
+  /**
+   * endPreview 会记下「下一次该树的 watcher 只落盘、不同步」。
+   * useCloudSync 的 watcher 只有在真的发生数据变化时才消费这个标记。
+   * 若预览中途没有引起任何变化（例如预览的包没有任何条目生效，
+   * 或画布已被别的路径还原），标记就一直留着 —— 下一次真实编辑
+   * 会被误判成「预览还原」，跳过云端同步。
+   */
+  it('连续两次预览 / 取消，suppression 只应留下一次', async () => {
+    // 直接检验 previewGuard 的一次性语义：
+    const { endPreview, consumePreviewSyncSuppression, beginPreview } =
+      await import('../../src/services/previewGuard.js')
+    resetPreviewGuardForTests()
+
+    for (let i = 0; i < 2; i++) {
+      beginPreview(TREE_ID)
+      endPreview(TREE_ID)
+    }
+
+    // 只有一次消费机会：第一次拿到 true，第二次必须是 false
+    expect(consumePreviewSyncSuppression(TREE_ID)).toBe(true)
+    expect(consumePreviewSyncSuppression(TREE_ID)).toBe(false)
+  })
+})
