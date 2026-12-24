@@ -58,8 +58,3 @@ export function getDialectRecommendations(code, opts = {}) {
   }
   return out
 }
-
-/** @returns {typeof DIALECTS} */
-export function listDialectSources() {
-  return DIALECTS.map(({ id, label }) => ({ id, label }))
-}

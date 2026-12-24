@@ -5,19 +5,9 @@ export const ANCESTOR_DEPTH = {
   mixed: 4,
 }
 
-/** 旁系向下展开层数（枚举/构建用） */
-export const SIDE_DOWN_DEPTH = 3
-
-/** 直系后代枚举层数（构建用） */
-export const LINE_DOWN_DEPTH = 5
-
-/** 排行上限；超过后用数字 + 词根 */
+/**
+ * 词库排行键上限：只展开 `#1..#RANK_MAX`，更高排行没有键，
+ * 查词时回退到不带排行的词根（`lookup.js` 的 lookupExactLadder）。
+ * 词库 lint 脚本共用本常量，避免两处各写一个 10。
+ */
 export const RANK_MAX = 10
-
-export const ORDINAL = ['大', '二', '三', '四', '五', '六', '七', '八', '九', '十']
-
-export function ordinalLabel(rank) {
-  if (rank < 1) return null
-  if (rank <= RANK_MAX) return ORDINAL[rank - 1]
-  return String(rank)
-}

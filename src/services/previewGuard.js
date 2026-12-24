@@ -28,10 +28,6 @@ export function endPreview(treeId) {
   previewingId = null
 }
 
-export function previewingTreeId() {
-  return previewingId
-}
-
 export function isPreviewActive(treeId) {
   return Boolean(treeId) && previewingId === treeId
 }

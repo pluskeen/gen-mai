@@ -95,9 +95,6 @@ export const SPOUSE_ATOMS = new Set([
   'partner', 'f_partner', 'm_partner',
 ])
 
-export const SIBLING_SPECIFIC = new Set(['ob', 'lb', 'os', 'ls'])
-export const SIBLING_UNKNOWN = new Set(['xb', 'xs'])
-
 export function isExtAtom(atom) {
   return EXT_ATOMS.has(atom)
 }

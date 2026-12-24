@@ -73,11 +73,6 @@ export function classifyStepGrandparent(indexes, viaChildId, grandMember, spMemb
   return { title, tags: base.tags }
 }
 
-/** 配偶的子女（不是基准人所生）称谓：继子 / 继女 */
-export function stepChildTitle(childGender) {
-  return childGender === 'male' ? '继子' : '继女'
-}
-
 /** 同父异母 / 同母异父（仅当双方父母都已确认且恰有一方不同） */
 export function halfSiblingTag(indexes, baseId, targetId) {
   const a = indexes.parentsByChildId.get(baseId)

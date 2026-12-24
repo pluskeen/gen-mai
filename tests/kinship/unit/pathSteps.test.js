@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   atomKind,
   buildPathSteps,
-  buildPathText,
   isDashedAtom,
   pathTypeLabel,
 } from '../../../src/utils/kinship/pathSteps.js'
@@ -125,37 +124,6 @@ describe('pathTypeLabel', () => {
     expect(pathTypeLabel('unresolved')).toBe('无路径')
     expect(pathTypeLabel('weird-type')).toBe('weird-type')
     expect(pathTypeLabel(null)).toBe('—')
-  })
-})
-
-describe('buildPathText（完整关系路径）', () => {
-  const base = { self: 'self', name: '张三' }
-
-  const steps = buildPathSteps({
-    relationCode: 'f,ob,s&o',
-    baseName: base.name,
-    targetName: '张伯山',
-    memberIds: ['dad', 'uncle', 'cousin'],
-    nameOf: (id) => ({ dad: '张老根', uncle: '张老伯', cousin: '张伯山' }[id] ?? null),
-  })
-
-  it('从「自己」起，用 → 串起各段关系词', () => {
-    expect(buildPathText(steps)).toBe('自己 → 爸爸 → 哥哥 → 儿子')
-  })
-
-  it('withNames 时在中段标注真实姓名，无姓名的段只留关系词', () => {
-    expect(buildPathText(steps, { withNames: true })).toBe(
-      '自己 → 爸爸（张老根） → 哥哥（张老伯） → 儿子（张伯山）',
-    )
-  })
-
-  it('selfLabel 可覆盖首段文案', () => {
-    expect(buildPathText(steps, { selfLabel: '本人' })).toBe('本人 → 爸爸 → 哥哥 → 儿子')
-  })
-
-  it('空步骤返回空串', () => {
-    expect(buildPathText([])).toBe('')
-    expect(buildPathText(null)).toBe('')
   })
 })
 

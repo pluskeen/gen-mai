@@ -271,7 +271,9 @@ ex_w,f    → w,f → 岳父    ✗ 离异后姻亲关系解除
 
 ### 5.4 排行
 
-`config.js`：`RANK_MAX = 10`，`ORDINAL = 大/二/…/十`，`ordinalLabel(rank)` 超过 10 返回数字字符串。词库对 388 个排行基全部展开 `#1..#10`，**不存「几」模板**。其中 352 个基十档同值（高代际旁系不排长幼），占 3,520 个键，压缩机会见 §20。
+`config.js`：`RANK_MAX = 10`（lint 脚本也从此处导入）。词库对 388 个排行基全部展开 `#1..#10`，**不存「几」模板**。其中 352 个基十档同值（高代际旁系不排长幼），占 3,520 个键，压缩机会见 §20。
+
+查词遇到 `rank > 10` 时没有排行键，`lookupExactLadder` 回退到不带排行的词根，因此不会出现「十一伯」这类拼接词。
 
 `lookupTitles` 带 rank 的行为实测：
 
@@ -598,7 +600,7 @@ calcTitle(me→gfa)  code 无（不可达）
 | 别名解析唯一入口 | `resolveDisplay(code, rank, aliases, standardTitles)` |
 | 取值优先级 | `alias[code#rank]` → `alias[code]` → `standardTitles[0]` → `null` |
 | 无 `#` 的别名 | 整组覆盖（任意 rank 都显示该别名，不生成「二小叔」） |
-| 排行范围 | `#1..#10`；≥11 由 `ordinalLabel` 退化为数字 + 词根 |
+| 排行范围 | `#1..#10`；> 10 没有键，查词回退词根（不拼「十一伯」） |
 | 方言库 | `dialectRecommend.js` 只在改别名时按同一 code 取推荐；与标准相同则不展示；**不进运行时查词** |
 | 卡片「领」徽标 | 已移除（`FamilyTreeCard.vue` 无 `ft-badge-adopted`） |
 | 领养边样式 | 保留：`buildFamilyEdges.paintEdge(isAdopted)` 给虚/异色边 |
@@ -669,15 +671,15 @@ f,f,f          → ["曾祖父","曾祖","外曾外毑父","太公","太爷","�
 
 ## 18. 深度与排行常量
 
-`src/utils/kinship/config.js`（`pathFinder` 与枚举脚本共用）：
+`src/utils/kinship/config.js`（`pathFinder` 与词库 lint 脚本共用）：
 
 | 常量 | 值 | 消费方 |
 |---|---|---|
 | `ANCESTOR_DEPTH.paternal` | 5 | `pathFinder` 上行（无母系跳转） |
 | `ANCESTOR_DEPTH.mixed` | 4 | `pathFinder` 上行（含母系跳转） |
-| `SIDE_DOWN_DEPTH` | 3 | 枚举/构建 |
-| `LINE_DOWN_DEPTH` | 5 | 枚举/构建 |
-| `RANK_MAX` | 10 | `ordinalLabel` |
+| `RANK_MAX` | 10 | `scripts/kinship-lexicon-lint.mjs` 的排行越界检查 |
+
+旁系 / 直系向下展开的层数（`SIDE_DOWN_DEPTH` / `LINE_DOWN_DEPTH`）与 `ordinalLabel` 已无消费方，已从 `config.js` 删除；现行深度由词库枚举脚本的参数决定，不读这两个常量。
 
 `pathFinder` 的向下 BFS **无深度上限**（`childrenByParentId` 遍历到底），只有上行受限。这也是 §2 中链深可达 16 的原因。
 

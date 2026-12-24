@@ -153,25 +153,6 @@ export function buildPathSteps({
   return steps
 }
 
-/**
- * 完整的关系路径（从自己起），以 → 连接各段关系词。
- * 例：自己 → 爸爸 → 哥哥 → 儿子
- *
- * @param {Array<{ label: string, memberName?: string|null, isBase?: boolean }>} steps
- * @param {{ withNames?: boolean, selfLabel?: string }} [opts]
- * @returns {string}
- */
-export function buildPathText(steps, { withNames = false, selfLabel = '自己' } = {}) {
-  if (!Array.isArray(steps) || steps.length === 0) return ''
-  return steps
-    .map((s, i) => {
-      if (i === 0) return selfLabel
-      const name = withNames ? s.memberName : null
-      return name ? `${s.label}（${name}）` : s.label
-    })
-    .join(' → ')
-}
-
 const PATH_TYPE_LABEL = Object.freeze({
   self: '本人',
   spouse: '配偶',

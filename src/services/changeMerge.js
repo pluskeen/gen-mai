@@ -13,7 +13,7 @@
  *
  * 合并完成的唯一标志：本机基线重新等于最新正式版。
  */
-import { diffGraphs, stableKey } from './changeDiff'
+import { diffGraphs } from './changeDiff'
 
 /** 一条条目「作用点」的稳定标识：同 kind + 同目标 + 同字段集 */
 export function itemAnchor(item) {
@@ -194,11 +194,4 @@ export function buildMergedGraph(cloud, keepItems) {
   }
 
   return graph
-}
-
-/** 云端与本机是否已无差异（用于「合并后可以提交」的判定） */
-export function graphsEqual(a, b) {
-  return stableKey(a?.members ?? []) === stableKey(b?.members ?? []) &&
-    stableKey(a?.relationships ?? []) === stableKey(b?.relationships ?? []) &&
-    stableKey(a?.titleAliases ?? {}) === stableKey(b?.titleAliases ?? {})
 }

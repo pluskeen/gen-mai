@@ -40,11 +40,6 @@ export function itemTone(kind) {
   return 'update'
 }
 
-/** 该条目是否属于「删除」类（危险操作） */
-export function isDeleteItem(item) {
-  return item?.kind === 'member_delete' || item?.kind === 'relation_delete'
-}
-
 /** 成员 id 统一成可比较的 key（避免 number / string 对不上 → 摘要显示 #id） */
 export function memberKey(id) {
   if (id === undefined || id === null || id === '') return null

@@ -5,7 +5,6 @@ import {
   canExpandItem,
   countsText,
   describeItem,
-  isDeleteItem,
   itemDetailRows,
   itemTone,
   summarizeCounts,
@@ -25,12 +24,6 @@ describe('itemTone · 色彩语义', () => {
     expect(itemTone('relation_delete')).toBe('danger')
     expect(itemTone('member_update')).toBe('update')
     expect(itemTone('alias_update')).toBe('update')
-  })
-
-  it('只有两类删除算危险操作', () => {
-    expect(isDeleteItem({ kind: 'member_delete' })).toBe(true)
-    expect(isDeleteItem({ kind: 'relation_delete' })).toBe(true)
-    expect(isDeleteItem({ kind: 'member_update' })).toBe(false)
   })
 })
 

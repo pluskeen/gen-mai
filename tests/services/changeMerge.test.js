@@ -3,7 +3,6 @@ import {
   buildMergedGraph,
   buildMergePlan,
   collides,
-  graphsEqual,
   itemAnchor,
 } from '../../src/services/changeMerge.js'
 
@@ -155,16 +154,5 @@ describe('buildMergedGraph', () => {
       { kind: 'member_update', targetMemberId: 1, before: { name: '甲' }, after: { name: '乙' } },
     ])
     expect(cloud.members[0].name).toBe('甲')
-  })
-})
-
-describe('graphsEqual', () => {
-  it('内容相同（key 顺序不同）判为相等', () => {
-    expect(graphsEqual(graph([m(1, '甲')]), graph([m(1, '甲')]))).toBe(true)
-  })
-
-  it('任一处不同判为不等', () => {
-    expect(graphsEqual(graph([m(1, '甲')]), graph([m(1, '乙')]))).toBe(false)
-    expect(graphsEqual(graph([], [], { a: '1' }), graph([], [], { a: '2' }))).toBe(false)
   })
 })
