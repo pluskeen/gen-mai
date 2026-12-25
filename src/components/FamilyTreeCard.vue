@@ -50,7 +50,17 @@
         <span class="ft-name-mark-text">{{ nameWatermark }}</span>
       </div>
       <div class="ft-avatar">
-        <img v-if="card.avatar" :src="card.avatar" class="ft-avatar-img" :alt="card.name" />
+        <!-- draggable=false + CSS user-drag:none：避免原生图片拖拽生成拖影，
+             也避免按住头像时被浏览器当成选中/拖拽而不是画布平移 -->
+        <img
+          v-if="card.avatar"
+          :src="card.avatar"
+          class="ft-avatar-img"
+          :alt="card.name"
+          draggable="false"
+          @dragstart.prevent
+          @click.stop="onAvatarClick"
+        />
         <span v-else class="ft-avatar-text">{{ displayName?.charAt(0) }}</span>
       </div>
       <div class="ft-card-body">
@@ -99,6 +109,11 @@
         :title="card.deathDate || card.deathDateLunar ? '卒：' + formatDateWithLunar(card.deathDate, { lunarText: card.deathDateLunar }) : '已故'"
       >故</div>
     </div>
+    <FamilyTreeAvatarZoom
+      :src="avatarZoomSrc"
+      :name="displayName"
+      @close="avatarZoomSrc = ''"
+    />
   </div>
 </template>
 
@@ -107,6 +122,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { CardStyle } from "../config/viewSchemes";
 import { formatDateWithLunar } from "../utils/lunarDate";
 import { detectNameScript, toEnglishDisplayName, toNameWatermarkGlyph } from "../utils/nameWatermark";
+import FamilyTreeAvatarZoom from "./FamilyTreeAvatarZoom.vue";
 
 const props = defineProps({
   card: { type: Object, required: true },
@@ -335,6 +351,14 @@ function onClick(e) {
     return;
   }
   emit("click", props.card);
+}
+
+/** 头像放大预览：点头像看大图，不触发卡片选中 */
+const avatarZoomSrc = ref("");
+
+function onAvatarClick() {
+  if (!props.card.avatar) return;
+  avatarZoomSrc.value = props.card.avatar;
 }
 
 function kinshipHint(entry) {
@@ -603,7 +627,6 @@ onBeforeUnmount(() => {
   box-shadow: var(--gm-shadow-md, 0 3px 14px rgba(50, 42, 30, 0.11));
 }
 .ft-card.is-current {
-  --ft-glow-angle: 0deg;
   z-index: 3;
 }
 .ft-card.is-current .ft-card-face {
@@ -613,36 +636,6 @@ onBeforeUnmount(() => {
   box-shadow:
     0 0 0 1px rgba(166, 61, 50, 0.35),
     0 0 10px rgba(166, 61, 50, 0.22);
-  animation: ft-current-halo 2.4s ease-in-out infinite;
-}
-/* 只在边框上跑一圈高光，不铺到卡片正面。
-   注意：-webkit-mask-composite / mask-composite 不被海报导出库（html2canvas）
-   支持，导出时环会被铺满整卡。导出走 posterExportService 的中性卡片渲染，
-   本人卡（含此环、本人印、称谓）本就不进海报，故此处维持屏幕特效。 */
-.ft-card.is-current .ft-card-face::before {
-  content: "";
-  position: absolute;
-  inset: -3px;
-  border-radius: 11px;
-  padding: 2.5px;
-  box-sizing: border-box;
-  background: conic-gradient(
-    from var(--ft-glow-angle),
-    rgba(166, 61, 50, 0.15) 0deg,
-    rgba(166, 61, 50, 0.15) 280deg,
-    rgba(212, 140, 90, 1) 310deg,
-    rgba(255, 220, 180, 0.95) 325deg,
-    rgba(212, 140, 90, 1) 340deg,
-    rgba(166, 61, 50, 0.15) 360deg
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
-  z-index: 4;
-  animation: ft-current-spin 2.2s linear infinite;
 }
 .ft-card.is-selected .ft-card-face {
   outline: 2px solid var(--gm-male, #3f5c6e);
@@ -773,6 +766,17 @@ onBeforeUnmount(() => {
   height: 100%;
   object-fit: cover;
   border-radius: 50%;
+  /* 禁掉原生图片拖拽：否则按住头像会拖出半透明拖影，
+     还会把拖拽手势从画布平移手里抢走 */
+  -webkit-user-drag: none;
+  -khtml-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* 有头像时可点开大图 */
+.ft-avatar:has(.ft-avatar-img) {
+  cursor: zoom-in;
 }
 .ft-avatar-text {
   font-family: "Noto Serif SC", "Songti SC", serif;
@@ -993,26 +997,6 @@ onBeforeUnmount(() => {
   }
 }
 
-@keyframes ft-current-spin {
-  to {
-    --ft-glow-angle: 360deg;
-  }
-}
-
-@keyframes ft-current-halo {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 1px rgba(166, 61, 50, 0.3),
-      0 0 8px rgba(166, 61, 50, 0.18);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1px rgba(166, 61, 50, 0.5),
-      0 0 14px rgba(166, 61, 50, 0.32);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .ft-card {
     will-change: auto;
@@ -1036,10 +1020,6 @@ onBeforeUnmount(() => {
     box-shadow:
       0 0 0 2px rgba(166, 61, 50, 0.5),
       0 0 12px rgba(166, 61, 50, 0.28);
-  }
-  .ft-card.is-current .ft-card-face::before {
-    animation: none;
-    background: rgba(166, 61, 50, 0.7);
   }
 }
 </style>

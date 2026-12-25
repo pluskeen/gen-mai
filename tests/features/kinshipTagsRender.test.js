@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import FamilyTreeCard from "../../src/components/FamilyTreeCard.vue";
@@ -65,5 +66,37 @@ describe("卡片称谓标签", () => {
     expect(html).toContain("Carson Lee");
     expect(html).toContain(">L</span>");
     expect(html).not.toContain("CARSON LEE");
+  });
+
+  it("本人卡不再渲染流光环，只保留静态朱砂描边", async () => {
+    const html = await render({ card: { ...card, isCurrent: true } });
+    expect(html).toContain("is-current");
+    // 光环曾用 conic-gradient + mask-composite 画在 ::before 上并做无限旋转，
+    // 已移除；样式表里不应再出现这两个关键签名。
+    const style = readFileSync(
+      new URL("../../src/components/FamilyTreeCard.vue", import.meta.url),
+      "utf8",
+    );
+    expect(style).not.toContain("ft-current-spin");
+    expect(style).not.toContain("ft-glow-angle");
+    expect(style).not.toContain("mask-composite");
+  });
+
+  it("头像不可原生拖拽，避免拖出拖影 / 抢走画布平移", async () => {
+    const html = await render({ card: { ...card, avatar: "/a.png" } });
+    expect(html).toContain('class="ft-avatar-img"');
+    expect(html).toContain('draggable="false"');
+
+    const style = readFileSync(
+      new URL("../../src/components/FamilyTreeCard.vue", import.meta.url),
+      "utf8",
+    );
+    expect(style).toContain("-webkit-user-drag: none");
+    expect(style).toContain("-webkit-touch-callout: none");
+  });
+
+  it("头像默认不渲染放大预览层，点击后才出现", async () => {
+    const html = await render({ card: { ...card, avatar: "/a.png" } });
+    expect(html).not.toContain("ft-zoom-img");
   });
 });

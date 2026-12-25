@@ -117,7 +117,7 @@ describe("stripPersonalView（海报不导本人标记与称谓）", () => {
     expect(card.styleProps["--card-stroke"]).toBe("#b8b0a2");
   });
 
-  it("移除卡面上的流光环替身，避免整卡被 conic 渐变铺满", () => {
+  it("不做流光环替身处理：本人卡已无 conic 环（改动移除光环后同步删除）", () => {
     const ring = node("___html2canvas___pseudoelement_before", [], {
       tag: "html2canvaspseudoelement",
     });
@@ -126,7 +126,8 @@ describe("stripPersonalView（海报不导本人标记与称谓）", () => {
       "data-stroke-neutral": "#b8b0a2",
     });
     stripPersonalView(node("root", [card]));
-    expect(ring.removed).toBe(true);
+    // 卡面替身不再被主动移除，导出层只处理贴纸类元素
+    expect(ring.removed).toBe(false);
   });
 
   it("本人卡的头像柔光换回性别色，与其它卡统一", () => {

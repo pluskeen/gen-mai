@@ -61,13 +61,6 @@ html, body, #app {
     'Noto Sans', sans-serif;
 }
 
-/* 本人卡片流动光晕用的角度变量 */
-@property --ft-glow-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
 /* 琉璃青·水墨 配色变量 */
 :root {
   --gm-canvas:         #ece7db;
