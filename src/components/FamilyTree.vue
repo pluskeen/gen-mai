@@ -283,8 +283,12 @@ function onBgClick() {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  称呼计算（异步分块，防止大家谱卡顿）
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-const { kinshipTitles, isLoading: isKinshipLoading, recompute: recomputeKinship } =
-  useKinshipTitles();
+const {
+  kinshipTitles,
+  isLoading: isKinshipLoading,
+  recompute: recomputeKinship,
+  flushDeferred: flushDeferredKinship,
+} = useKinshipTitles();
 
 watch(
   [
@@ -294,10 +298,18 @@ watch(
     () => props.titleAliases,
   ],
   ([member, members, relationships, aliases]) => {
-    recomputeKinship(member, members, relationships, aliases ?? {});
+    // 拖动视口期间推迟：算称呼要遍历全图并分块占用主线程，此时算会直接抢走平移的帧
+    recomputeKinship(member, members, relationships, aliases ?? {}, {
+      defer: isPanning.value,
+    });
   },
   { immediate: true, deep: true },
 );
+
+// 松手后把拖动期间积压的那一次补算
+watch(isPanning, (panning) => {
+  if (!panning) flushDeferredKinship();
+});
 
 let _fitTimer = null;
 function scheduleFitView() {
