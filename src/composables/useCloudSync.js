@@ -809,6 +809,8 @@ export function useCloudSync({ onTreeChanged } = {}) {
 
         // c. 草稿：询问加入当前账号，还是从本机删除（删除为次要按钮）
         if (drafts.length > 0) {
+          // 每棵树一行；弹窗正文按 pre-line 渲染（见 App.vue），
+          // 所以这里只写 `\n`、不留行首空格，避免出现悬挂缩进。
           const detail = drafts
             .map(({ tree, summary }) =>
               summary.members > 0
@@ -820,7 +822,9 @@ export function useCloudSync({ onTreeChanged } = {}) {
           let join = false
           try {
             await ElMessageBox.confirm(
-              `以下族谱是在未登录时创建的，不属于任何账号：\n\n${detail}\n\n加入当前账号后会同步到云端；不加入则从本地删除。`,
+              '以下族谱是在未登录时创建的，不属于任何账号：\n' +
+                `${detail}\n` +
+                '加入当前账号后会同步到云端；不加入则从本地删除。',
               '处理本地族谱',
               {
                 confirmButtonText: '加入当前账号',

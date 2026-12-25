@@ -112,6 +112,15 @@ html, body, #app {
   margin-bottom: 5px;
 }
 
+/* ── Element Plus 确认框：保留文案里的换行 ──────────────────────
+   ElMessageBox 把 message 塞进 <p> 且只按纯文本渲染，主题里没有给
+   它设 white-space，于是文案里成段的 `\n\n` 全被折叠成空格 ——
+   多句提示会挤成一长段（如未登录草稿的归属询问、同步前的风险说明）。
+   正文里的换行是作者有意写的分行，按 pre-line 原样保留。 */
+.el-message-box__message p {
+  white-space: pre-line;
+}
+
 /* ── 拖动视口期间（useViewportPanZoom 在 body 上挂 gm-panning）──
    画布外的面板都在背景上做 backdrop-filter: blur()。拖动时背景整棵树在动，
    每个毛玻璃面板每帧都要重新采样模糊，是弱 GPU / 集显上掉帧的常见来源。
