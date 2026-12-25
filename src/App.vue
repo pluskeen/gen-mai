@@ -97,6 +97,7 @@ html, body, #app {
   --gm-line:           #8a939c;
   --gm-marriage-line:  #5f7a86;
   --gm-panel-bg:       rgba(243, 238, 228, 0.94);
+  --gm-panel-bg-solid: rgba(243, 238, 228, 0.98);
   --gm-shadow-sm:      0 1px 6px rgba(50, 42, 30, 0.07);
   --gm-shadow-md:      0 3px 14px rgba(50, 42, 30, 0.11);
   /* 提交包预览（§8.3.1）：虚线 + 降饱和；色相沿用 §8.5（新增绿 / 修改墨青 / 删除红），
@@ -116,6 +117,29 @@ html, body, #app {
 
 .el-drawer__header {
   margin-bottom: 5px;
+}
+
+/* ── 拖动视口期间（useViewportPanZoom 在 body 上挂 gm-panning）──
+   画布外的面板都在背景上做 backdrop-filter: blur()。拖动时背景整棵树在动，
+   每个毛玻璃面板每帧都要重新采样模糊，是弱 GPU / 集显上掉帧的常见来源。
+   拖动期间把这些面板降级为不透明底色，松手立刻恢复，观感几乎无差。 */
+body.gm-panning .side-btn,
+body.gm-panning .ba-btn,
+body.gm-panning .zoom-controls,
+body.gm-panning .change-status-bar,
+body.gm-panning .ft-ctx,
+body.gm-panning .switcher-trigger,
+body.gm-panning .collab-pill,
+body.gm-panning .switcher-panel,
+body.gm-panning .layout-switcher__cycle,
+body.gm-panning .dv-badge,
+body.gm-panning .corner-top-right,
+body.gm-panning .stats-panel,
+body.gm-panning .auth-panel,
+body.gm-panning .share-header {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--gm-panel-bg-solid, rgba(243, 238, 228, 0.98));
 }
 </style>
 

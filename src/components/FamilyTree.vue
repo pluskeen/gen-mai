@@ -600,6 +600,20 @@ defineExpose({
 .ft-wrap.is-panning .ft-pan {
   will-change: transform;
 }
+/* 拖动期间只关布局过渡和倾斜：卡片仍要能接收指针，
+   否则「按下 → 拖动标记生效 → 卡片不再命中 → click 无处可去」，点卡片就选不中人了 */
+.ft-wrap.is-panning .ft-card-face {
+  transition: none !important;
+  /* 拖动开始时鼠标可能正停在卡片上，倾斜会冻结在当前角度，这里直接压回水平 */
+  transform: none !important;
+}
+/* 拖动中不需要 hover 阴影与倾斜，静态观感反而更稳 */
+.ft-wrap.is-panning .ft-card:hover .ft-card-face {
+  box-shadow: var(--gm-shadow-sm, 0 1px 6px rgba(50, 42, 30, 0.07));
+}
+.ft-wrap.is-panning .ft-card-kinship {
+  animation: none;
+}
 /* 缩放层：CSS zoom 让浏览器按目标分辨率重新渲染，避免 transform:scale 的拉伸模糊 */
 .ft-viewport {
   position: relative;

@@ -262,6 +262,13 @@ function resetTilt() {
 function onMouseMoveTilt(e) {
   const el = cardRef.value;
   if (reduceMotion || !el) return;
+  // 拖动视口时鼠标必然扫过卡片：此时既不做倾斜，也不读布局。
+  // cardHitBox 里的 getBoundingClientRect / getComputedStyle 会在每一帧强制回流，
+  // 平移本身又每帧改 transform，两者叠在一起就是「拖起来发黏」的主因。
+  if (el.closest?.(".ft-wrap.is-panning")) {
+    if (tilting.value) resetTilt();
+    return;
+  }
   const box = cardHitBox(el);
   if (!box.width || !box.height) return;
 

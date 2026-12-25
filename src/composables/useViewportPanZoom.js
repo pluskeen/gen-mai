@@ -46,22 +46,68 @@ export function useViewportPanZoom() {
     zoomAt(e.clientX, e.clientY, currentZoom.value * delta);
   }
 
-  function onPanStart(e) {
-    if (e.button !== 0) return;
-    isPanning.value = true;
-    panMoved.value = false;
-    panStart = { mx: e.clientX, my: e.clientY, px: pan.x, py: pan.y };
+  // ── 平移合帧 ──
+  // mousemove / touchmove 密度远高于刷新率，逐条写 pan 会让整棵树一帧内重绘多次。
+  // 这里只记最新坐标，每个动画帧最多落一次 pan；结束前同步补齐，避免松手差最后几个像素。
+  let panRaf = null;
+  let pendingPan = null;
+
+  function setPanning(on) {
+    isPanning.value = on;
+    // 拖动期间给 body 挂标记：面板毛玻璃降级、卡片让出命中盒，全在 CSS 里处理
+    if (typeof document !== "undefined") {
+      document.body.classList.toggle("gm-panning", on);
+    }
   }
-  function onPanMove(e) {
-    if (!isPanning.value) return;
-    const dx = e.clientX - panStart.mx;
-    const dy = e.clientY - panStart.my;
+
+  function flushPan() {
+    if (pendingPan == null) return;
+    const { mx, my } = pendingPan;
+    pendingPan = null;
+    const dx = mx - panStart.mx;
+    const dy = my - panStart.my;
     if (Math.abs(dx) > 3 || Math.abs(dy) > 3) panMoved.value = true;
     pan.x = panStart.px + dx;
     pan.y = panStart.py + dy;
   }
+
+  function schedulePan(mx, my) {
+    pendingPan = { mx, my };
+    if (panRaf != null) return;
+    panRaf = requestAnimationFrame(() => {
+      panRaf = null;
+      flushPan();
+    });
+  }
+
+  function cancelScheduledPan() {
+    if (panRaf != null) {
+      cancelAnimationFrame(panRaf);
+      panRaf = null;
+    }
+    pendingPan = null;
+  }
+
+  function onPanStart(e) {
+    if (e.button !== 0) return;
+    setPanning(true);
+    panMoved.value = false;
+    cancelScheduledPan();
+    panStart = { mx: e.clientX, my: e.clientY, px: pan.x, py: pan.y };
+  }
+  function onPanMove(e) {
+    if (!isPanning.value) return;
+    schedulePan(e.clientX, e.clientY);
+  }
   function onPanEnd() {
-    isPanning.value = false;
+    if (!isPanning.value && pendingPan == null) return;
+    // 松手前把最后一帧落下，避免收尾拖拽的位移被吃掉
+    if (panRaf != null) {
+      cancelAnimationFrame(panRaf);
+      panRaf = null;
+    }
+    flushPan();
+    setPanning(false);
     pinchStart = null;
   }
 
@@ -74,14 +120,15 @@ export function useViewportPanZoom() {
   function onTouchStart(e) {
     if (e.touches.length === 1) {
       const t = e.touches[0];
-      isPanning.value = true;
+      setPanning(true);
       panMoved.value = false;
       pinchStart = null;
+      cancelScheduledPan();
       panStart = { mx: t.clientX, my: t.clientY, px: pan.x, py: pan.y };
       return;
     }
     if (e.touches.length === 2) {
-      isPanning.value = false;
+      setPanning(false);
       const dist = touchDistance(e.touches);
       const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
       const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
@@ -103,11 +150,7 @@ export function useViewportPanZoom() {
     if (!isPanning.value || e.touches.length !== 1) return;
     e.preventDefault();
     const t = e.touches[0];
-    const dx = t.clientX - panStart.mx;
-    const dy = t.clientY - panStart.my;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) panMoved.value = true;
-    pan.x = panStart.px + dx;
-    pan.y = panStart.py + dy;
+    schedulePan(t.clientX, t.clientY);
   }
 
   function onTouchEnd(e) {
@@ -118,8 +161,9 @@ export function useViewportPanZoom() {
     if (e.touches.length === 1) {
       // 双指变单指：继续平移
       const t = e.touches[0];
-      isPanning.value = true;
+      setPanning(true);
       pinchStart = null;
+      cancelScheduledPan();
       panStart = { mx: t.clientX, my: t.clientY, px: pan.x, py: pan.y };
     }
   }
@@ -143,7 +187,14 @@ export function useViewportPanZoom() {
     el.removeEventListener("touchcancel", onTouchEnd);
   }
 
-  onBeforeUnmount(unbindTouchListeners);
+  onBeforeUnmount(() => {
+    unbindTouchListeners();
+    cancelScheduledPan();
+    // 组件被卸载时不能把拖动标记留在 body 上，否则面板会一直是降级样式
+    if (typeof document !== "undefined") {
+      document.body.classList.remove("gm-panning");
+    }
+  });
 
   function zoomIn() {
     currentZoom.value = Math.min(MAX_ZOOM, Math.round(currentZoom.value * 1.1 * 100) / 100);
