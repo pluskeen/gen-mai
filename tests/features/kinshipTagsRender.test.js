@@ -99,4 +99,34 @@ describe("卡片称谓标签", () => {
     const html = await render({ card: { ...card, avatar: "/a.png" } });
     expect(html).not.toContain("ft-zoom-img");
   });
+
+  it("已故标挂在头像内，右下角留给姓名水印", async () => {
+    const html = await render({ card: { ...card, isDeceased: true, deathDate: "2020-01-01" } });
+    const avatarChunk = html.slice(html.indexOf("ft-avatar"), html.indexOf("ft-card-body"));
+    expect(avatarChunk).toContain("ft-badge-deceased");
+    expect(avatarChunk).toContain(">故<");
+    expect(html).toContain("ft-name-mark");
+    expect(html).toContain("卒：");
+  });
+
+  it("本人印挂在头像内；婚次仍在卡片顶栏，精简模式隐藏婚次但保留本人印与故标", async () => {
+    const current = await render({
+      card: { ...card, isCurrent: true, isDeceased: true, spouseBadge: "一婚·离" },
+    });
+    const avatarChunk = current.slice(current.indexOf("ft-avatar"), current.indexOf("ft-card-body"));
+    expect(avatarChunk).toContain("ft-seal");
+    expect(avatarChunk).toContain(">本<");
+    expect(avatarChunk).toContain("ft-badge-deceased");
+    expect(current).toContain("ft-badge-marriage");
+    expect(current).toContain("一婚·离");
+
+    const minimal = await render({
+      card: { ...card, isCurrent: true, isDeceased: true, spouseBadge: "一婚·离" },
+      chrome: "minimal",
+    });
+    expect(minimal).toContain("ft-seal");
+    expect(minimal).toContain("ft-badge-deceased");
+    expect(minimal).not.toContain("ft-badge-marriage");
+    expect(minimal).not.toContain("一婚·离");
+  });
 });

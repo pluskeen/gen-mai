@@ -12,6 +12,7 @@
         'is-path-node': isPathNode,
         'has-kinship': showKinship,
         'is-landscape': orientation === 'landscape',
+        'has-spouse-badge': Boolean(card.spouseBadge) && chrome !== 'minimal',
         'is-name-compact': nameCompact,
         'is-tilting': tilting,
         'is-preview': Boolean(previewState),
@@ -62,6 +63,12 @@
           @click.stop="onAvatarClick"
         />
         <span v-else class="ft-avatar-text">{{ displayName?.charAt(0) }}</span>
+        <div v-if="card.isCurrent" class="ft-seal" title="本人">本</div>
+        <div
+          v-if="card.isDeceased"
+          class="ft-badge ft-badge-deceased"
+          :title="card.deathDate || card.deathDateLunar ? '卒：' + formatDateWithLunar(card.deathDate, { lunarText: card.deathDateLunar }) : '已故'"
+        >故</div>
       </div>
       <div class="ft-card-body">
         <div
@@ -96,18 +103,12 @@
         </template>
         <div v-else-if="card.isCurrent" class="ft-card-kinship">本人</div>
       </div>
-      <!-- 角标：精简模式隐藏婚次，保留本人印 / 领 / 故 -->
-      <div v-if="card.isCurrent" class="ft-seal" title="本人">本</div>
+      <!-- 婚次在顶栏右侧；本人印与故标在头像角，右下角留给水印 -->
       <div
         v-if="card.spouseBadge && chrome !== 'minimal'"
         class="ft-badge ft-badge-marriage"
         :class="{ 'ft-badge-partner': card.isPartner }"
       >{{ card.spouseBadge }}</div>
-      <div
-        v-if="card.isDeceased"
-        class="ft-badge ft-badge-deceased"
-        :title="card.deathDate || card.deathDateLunar ? '卒：' + formatDateWithLunar(card.deathDate, { lunarText: card.deathDateLunar }) : '已故'"
-      >故</div>
     </div>
     <FamilyTreeAvatarZoom
       :src="avatarZoomSrc"
@@ -562,7 +563,10 @@ onBeforeUnmount(() => {
   gap: calc(10px * var(--ft-s));
   padding-top: 0;
   padding-left: calc(8px * var(--ft-s));
-  padding-right: calc(28px * var(--ft-s));
+  padding-right: calc(10px * var(--ft-s));
+}
+.ft-card.is-landscape.has-spouse-badge .ft-card-face {
+  padding-right: calc(32px * var(--ft-s));
 }
 .ft-card.is-landscape.has-kinship {
   --ft-avatar-size: calc(44px * var(--ft-s));
@@ -593,35 +597,10 @@ onBeforeUnmount(() => {
 .ft-card.is-landscape .ft-kinship-tags {
   white-space: nowrap;
 }
-/* 横卡徽章：婚次右上；本/故右下竖排感 */
+/* 横卡：婚次仍在顶栏右侧 */
 .ft-card.is-landscape .ft-badge-marriage {
-  top: calc(4px * var(--ft-s));
+  top: calc(3px * var(--ft-s));
   right: calc(4px * var(--ft-s));
-}
-.ft-card.is-landscape .ft-seal {
-  top: 50%;
-  bottom: auto;
-  right: calc(4px * var(--ft-s));
-  transform: translateY(-50%);
-}
-.ft-card.is-landscape .ft-badge-deceased {
-  top: auto;
-  bottom: calc(4px * var(--ft-s));
-  right: calc(4px * var(--ft-s));
-}
-/* 本人横卡：「本」印右上，「故」右下，婚次给印让位 */
-.ft-card.is-landscape.is-current .ft-seal {
-  top: calc(4px * var(--ft-s));
-  bottom: auto;
-  transform: none;
-}
-.ft-card.is-landscape.is-current .ft-badge-marriage {
-  right: calc(8px * var(--ft-s) + var(--ft-seal-size, 16px));
-}
-.ft-card.is-landscape.is-current .ft-badge-deceased {
-  right: calc(4px * var(--ft-s));
-  bottom: calc(4px * var(--ft-s));
-  height: auto;
 }
 .ft-card:hover .ft-card-face {
   box-shadow: var(--gm-shadow-md, 0 3px 14px rgba(50, 42, 30, 0.11));
@@ -774,8 +753,11 @@ onBeforeUnmount(() => {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-/* 有头像时可点开大图 */
+/* 有头像时不留底色环与内描边：两者都会在半透明羽化外再糊一圈；
+   顺带把光标换成可点开大图 */
 .ft-avatar:has(.ft-avatar-img) {
+  background: transparent;
+  border-color: transparent;
   cursor: zoom-in;
 }
 .ft-avatar-text {
@@ -919,11 +901,11 @@ onBeforeUnmount(() => {
 }
 /* 性别色条占用 ::before，tooltip 箭头改用 filter 阴影即可，不再画三角 */
 
-/* ── 朱砂「本」印（右下角；与「故」同排，本人又已故时「故」在其左侧） ── */
+/* ── 朱砂「本」印：头像左上角，避开右下角水印 ── */
 .ft-seal {
   position: absolute;
-  bottom: calc(4px * var(--ft-s, 1));
-  right: calc(4px * var(--ft-s, 1));
+  top: calc(-2px * var(--ft-s, 1));
+  left: calc(-3px * var(--ft-s, 1));
   width: var(--ft-seal-size, 16px);
   height: var(--ft-seal-size, 16px);
   border: 1px solid var(--gm-cinnabar, #a63d32);
@@ -961,24 +943,27 @@ onBeforeUnmount(() => {
   border-color: #b9ad94;
   color: #6b5d3d;
 }
-.ft-card.is-current .ft-badge-deceased {
-  right: calc(7px + var(--ft-seal-size, 16px));
-  height: var(--ft-seal-size, 16px);
+.ft-badge-deceased {
+  top: auto;
+  right: -3px;
+  bottom: -2px;
+  left: auto;
+  min-width: calc(14px * var(--ft-s, 1));
+  height: calc(14px * var(--ft-s, 1));
+  padding: 0 calc(2px * var(--ft-s, 1));
   box-sizing: border-box;
   display: flex;
   align-items: center;
-}
-.ft-badge-deceased {
-  bottom: calc(4px * var(--ft-s, 1));
-  right: calc(4px * var(--ft-s, 1));
+  justify-content: center;
   background: #ebe6dc;
-  border: 1px solid #b0aaa0;
+  border: 1px solid #f3eee4;
   color: #6a6560;
   font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: var(--ft-seal-font, 10px);
-  padding: calc(2px * var(--ft-s, 1)) calc(4px * var(--ft-s, 1));
+  font-size: calc(9px * var(--ft-s, 1));
+  line-height: 1;
   pointer-events: auto;
   cursor: default;
+  z-index: 3;
 }
 
 
