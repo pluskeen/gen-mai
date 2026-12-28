@@ -91,6 +91,33 @@ export function solarToLunarText(solarYmd) {
   return solarToLunarParts(solarYmd)?.text ?? "";
 }
 
+const LUNAR_ORIGIN_PREFIX = /^(?:农历)?\s*/;
+
+/** 去掉「农历」前缀后的原文；用于只有农历原文、没有公历的兜底展示 */
+export function lunarRawText(value) {
+  const raw = String(value ?? "").trim();
+  return raw ? raw.replace(LUNAR_ORIGIN_PREFIX, "").trim() : "";
+}
+
+/**
+ * 把成员生卒年折成单行（只用于开启「生卒年」的世系图导出，不显示月日）。
+ * - 有公历日期时取公历年份；
+ * - 无公历即有农历原文时保留农历原文（不反推公历年份）；
+ * - 只有 isDeceased 时卒年记「卒」。
+ * @param {{ birthDate?: string, deathDate?: string, birthDateLunar?: string, deathDateLunar?: string, isDeceased?: boolean }} member
+ * @returns {string}
+ */
+export function formatLifeSpanYears(member) {
+  if (!member) return "";
+  const birth = String(member.birthDate ?? "").slice(0, 4) || lunarRawText(member.birthDateLunar);
+  const death = String(member.deathDate ?? "").slice(0, 4)
+    || lunarRawText(member.deathDateLunar)
+    || (member.isDeceased ? "卒" : "");
+  if (birth && death) return `${birth}–${death}`;
+  if (birth) return `生 ${birth}`;
+  return death || "";
+}
+
 export function getLunarMonthOptions(year) {
   try {
     return LunarYear.fromYear(year)

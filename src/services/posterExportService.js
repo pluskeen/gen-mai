@@ -8,46 +8,9 @@ import {
   composePosterCanvas,
   posterUnscaledSize,
 } from '../utils/posterChrome'
+import { buildExportFileName } from '../utils/exportFileName'
+import { canvasToPngBlob, downloadBlob } from '../utils/exportDownload'
 import html2canvas from 'html2canvas-pro'
-
-const ILLEGAL_FILENAME_CHARS = /[\\/:*?"<>|]/g
-
-/**
- * 转义文件名片段：非法字符替换为下划线，合并连续下划线，超长截断。
- * @param {string} str
- * @param {number} maxLen
- */
-export function sanitizeFileNamePart(str, maxLen = 20) {
-  const safe = (str ?? '')
-    .replace(ILLEGAL_FILENAME_CHARS, '_')
-    .replace(/_+/g, '_')
-    .trim()
-  if (safe.length <= maxLen) return safe || '未命名'
-  return safe.slice(0, maxLen) + '…'
-}
-
-function pad2(n) {
-  return String(n).padStart(2, '0')
-}
-
-function formatTimestamp(date) {
-  return (
-    date.getFullYear() +
-    pad2(date.getMonth() + 1) +
-    pad2(date.getDate()) +
-    '_' +
-    pad2(date.getHours()) +
-    pad2(date.getMinutes()) +
-    pad2(date.getSeconds())
-  )
-}
-
-/**
- * 生成导出文件名：{安全树名}_{导出类型}_{yyyyMMdd_HHmmss}.{ext}
- */
-export function buildExportFileName(treeName, exportType, ext = 'png', date = new Date()) {
-  return `${sanitizeFileNamePart(treeName)}_${exportType}_${formatTimestamp(date)}.${ext}`
-}
 
 const POSTER_EXPORT_SCALE = 3
 
@@ -100,11 +63,7 @@ function normalizePosterClone(clonedRoot) {
 }
 
 function triggerDownload(canvas, fileName) {
-  const dataUrl = canvas.toDataURL('image/png')
-  const a = document.createElement('a')
-  a.href = dataUrl
-  a.download = fileName
-  a.click()
+  return canvasToPngBlob(canvas).then((blob) => downloadBlob(blob, fileName))
 }
 
 /**
@@ -165,7 +124,7 @@ export async function exportPosterPng({
   })
 
   const fileName = buildExportFileName(treeName, '海报', 'png', generatedAt)
-  triggerDownload(posterCanvas, fileName)
+  await triggerDownload(posterCanvas, fileName)
 
   return { fileName, width: posterCanvas.width, height: posterCanvas.height }
 }

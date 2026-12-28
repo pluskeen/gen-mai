@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildLineageTitle,
   buildPosterTitle,
   formatPosterEditDate,
   measurePosterChrome,
@@ -7,17 +8,46 @@ import {
 } from "../../src/utils/posterChrome.js";
 
 describe("buildPosterTitle", () => {
+  it("空名回落为族谱 · 谱图", () => {
+    expect(buildPosterTitle("")).toBe("族谱 · 谱图");
+    expect(buildPosterTitle("   ")).toBe("族谱 · 谱图");
+  });
+
+  it("普通谱名补上谱图题签", () => {
+    expect(buildPosterTitle("魏氏家谱")).toBe("魏氏家谱 · 谱图");
+  });
+
+  it("已含谱图时不重复拼接", () => {
+    expect(buildPosterTitle("魏氏谱图")).toBe("魏氏谱图");
+  });
+
+  it("交叉谱名仍补上自身后缀，避免两类重名", () => {
+    expect(buildPosterTitle("魏氏世系图")).toBe("魏氏世系图 · 谱图");
+  });
+});
+
+describe("buildLineageTitle", () => {
   it("空名回落为族谱 · 世系图", () => {
-    expect(buildPosterTitle("")).toBe("族谱 · 世系图");
-    expect(buildPosterTitle("   ")).toBe("族谱 · 世系图");
+    expect(buildLineageTitle("")).toBe("族谱 · 世系图");
+    expect(buildLineageTitle("   ")).toBe("族谱 · 世系图");
   });
 
   it("普通谱名补上世系图题签", () => {
-    expect(buildPosterTitle("魏氏家谱")).toBe("魏氏家谱 · 世系图");
+    expect(buildLineageTitle("魏氏家谱")).toBe("魏氏家谱 · 世系图");
   });
 
   it("已含世系图时不重复拼接", () => {
-    expect(buildPosterTitle("魏氏世系图")).toBe("魏氏世系图");
+    expect(buildLineageTitle("魏氏世系图")).toBe("魏氏世系图");
+  });
+
+  it("交叉谱名仍补上自身后缀，避免两类重名", () => {
+    expect(buildLineageTitle("魏氏谱图")).toBe("魏氏谱图 · 世系图");
+  });
+
+  it("与海报题签区分开", () => {
+    expect(buildPosterTitle("魏氏家谱")).not.toBe(buildLineageTitle("魏氏家谱"));
+    expect(buildPosterTitle("魏氏谱图")).not.toBe(buildLineageTitle("魏氏谱图"));
+    expect(buildPosterTitle("魏氏世系图")).not.toBe(buildLineageTitle("魏氏世系图"));
   });
 });
 

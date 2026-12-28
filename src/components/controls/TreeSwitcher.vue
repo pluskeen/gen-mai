@@ -219,12 +219,15 @@ import {
 } from "../../services/syncService";
 import { MarriagePolicy, normalizeMarriagePolicy } from "../../config/relationTypes";
 import { useAuthStore } from "../../stores/authStore";
+import { useChangeReviewStore } from "../../stores/changeReviewStore";
 import { useTreeListStore } from "../../stores/treeListStore";
 import { useTreeStore } from "../../stores/treeStore";
+import { resolveExportGraph } from "../../utils/treeDataSource";
 
 const treeListStore = useTreeListStore();
 const treeStore = useTreeStore();
 const authStore = useAuthStore();
+const changeReviewStore = useChangeReviewStore();
 const { promptCreateTree, importFromFile } = useTreeActions();
 
 const trees = computed(() => treeListStore.trees);
@@ -521,16 +524,13 @@ const exportingIsEmpty = ref(false);
 
 function countTreeMembers(treeId) {
   if (!treeId) return 0;
-  if (treeId === treeListStore.activeTreeId) {
-    return treeStore.members.length;
-  }
-  try {
-    const raw = localStorage.getItem(`zu_pu_tree_${treeId}`);
-    const fd = raw ? JSON.parse(raw) : null;
-    return Array.isArray(fd?.members) ? fd.members.length : 0;
-  } catch {
-    return 0;
-  }
+  return resolveExportGraph({
+    treeId,
+    loadedTreeId: treeStore.loadedTreeId,
+    memoryMembers: treeStore.members,
+    memoryRelationships: treeStore.relationships,
+    previewing: Boolean(changeReviewStore.previewFor(treeId)),
+  }).members.length;
 }
 
 function openExportDialog(treeId, treeName) {

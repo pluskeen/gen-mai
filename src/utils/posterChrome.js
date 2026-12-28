@@ -24,10 +24,25 @@ export const POSTER_HEADER_HEIGHT =
 const TITLE_FONT = '"Huiwen Mincho", "Songti SC", "Noto Serif SC", serif'
 const BODY_FONT = '"Songti SC", "Noto Serif SC", "Huiwen Mincho", serif'
 
-export function buildPosterTitle(treeName) {
+// 两类导出只识别自身后缀：海报认「谱图」，世系图认「世系图」。
+// 交叉名称（如谱名「魏氏谱图」）仍会补上另一类后缀，避免两者重名。
+const POSTER_TITLE_SUFFIX = '谱图'
+const LINEAGE_TITLE_SUFFIX = '世系图'
+
+function buildExportTitle(treeName, suffix) {
   const name = String(treeName ?? '').trim() || '族谱'
-  if (name.endsWith('世系图')) return name
-  return `${name} · 世系图`
+  if (name.endsWith(suffix)) return name
+  return `${name} · ${suffix}`
+}
+
+/** 海报题签：轻量世系图另占「世系图」这个名字，海报统一叫「谱图」 */
+export function buildPosterTitle(treeName) {
+  return buildExportTitle(treeName, POSTER_TITLE_SUFFIX)
+}
+
+/** 世系图页眉，见 docs/lineage-export.md §4 */
+export function buildLineageTitle(treeName) {
+  return buildExportTitle(treeName, LINEAGE_TITLE_SUFFIX)
 }
 
 export function formatPosterEditDate(date) {
