@@ -6,8 +6,14 @@ export function collectUnitLinks(layoutUnits, relationships) {
   const unitMap = new Map(layoutUnits.map((u) => [u.id, u]));
   const memberToUnit = new Map();
 
+  // 主位落在自己的单元；共享配偶多次出现时，默认取第一次出现的单元
   for (const u of layoutUnits) {
-    for (const c of u.cards) memberToUnit.set(c.id, u.id);
+    memberToUnit.set(u.id, u.id);
+  }
+  for (const u of layoutUnits) {
+    for (const c of u.cards) {
+      if (!memberToUnit.has(c.id)) memberToUnit.set(c.id, u.id);
+    }
   }
 
   const links = [];

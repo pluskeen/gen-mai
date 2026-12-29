@@ -7,7 +7,7 @@
  * - 亲子边：仅族人侧保留，attrs.otherParentId 指向外来另一方（或不详 null）
  * - 结合边：经 normalizeUnionData 补齐双方 orderBy；divorced 可带 divorceDate
  */
-import { CHILD_TYPES, Gender, RelationType } from '../config/relationTypes'
+import { CHILD_TYPES, Gender, RelationType, UNION_TYPES } from '../config/relationTypes'
 import {
   ANCESTOR_BIRTH,
   ANCESTOR_BIRTH_DEFAULT,
@@ -450,6 +450,31 @@ export function buildSampleData(generations, targetCount, { includeFolk = false,
     !(CHILD_TYPES.has(r.relationType) && smIds.has(r.memberId))
   )
 
+  // 复杂婚姻示例固定放入一组共享配偶，便于在画布上看到同一个人出现在两家
+  if (includeFolk) {
+    injectSharedSpouseDemo({
+      members,
+      rels: cleanedRels,
+      memberById,
+      ancestorId,
+      ancestorWifeId,
+      ancestorBirth,
+      surname,
+      makeMember,
+      makeSpouseName,
+      addRel: (memberId, relatedId, relationType, attrs) => {
+        cleanedRels.push({
+          id: nextId(),
+          memberId,
+          relatedId,
+          relationType,
+          attrs: attrs ? { ...attrs } : {},
+          createdAt: new Date().toISOString(),
+        })
+      },
+    })
+  }
+
   // 结合边补齐 orderBy，并清掉已废弃 attrs（与 bulkImport 归一化一致）
   cleanedRels = normalizeUnionData(cleanedRels).relationships
 
@@ -472,6 +497,79 @@ export function buildSampleData(generations, targetCount, { includeFolk = false,
   }
 
   return { members, rels: cleanedRels }
+}
+
+/**
+ * 在始祖下放入「两位族人兄弟共用一位外来配偶」的示例结构。
+ * 只在复杂婚姻示例中调用；经典 / 一夫一妻示例不注入，避免触发多段存续婚姻错误。
+ */
+function injectSharedSpouseDemo({
+  rels,
+  memberById,
+  ancestorId,
+  ancestorWifeId,
+  ancestorBirth,
+  surname,
+  makeMember,
+  makeSpouseName,
+  addRel,
+}) {
+  const unionsOf = (id) =>
+    rels.filter((r) => UNION_TYPES.has(r.relationType) && (r.memberId === id || r.relatedId === id))
+  const childrenOf = (id) =>
+    rels
+      .filter((r) => CHILD_TYPES.has(r.relationType) && r.memberId === id)
+      .map((r) => memberById.get(r.relatedId))
+      .filter(Boolean)
+
+  const sons = childrenOf(ancestorId).filter((m) => m.gender === Gender.MALE && !m.isSpouseMember)
+  const parentFloor = [memberById.get(ancestorId)?.birthDate, memberById.get(ancestorWifeId)?.birthDate]
+    .filter(Boolean)
+    .sort()
+    .at(-1)
+
+  const ensureSon = (slot) => {
+    if (sons[slot]) return sons[slot]
+    const birthYear = ancestorBirth + 24 + slot * 3
+    const id = makeMember(Gender.MALE, 1, birthYear, {
+      customSurname: surname,
+      notBefore: parentFloor,
+    })
+    addRel(ancestorId, id, RelationType.CHILD, { otherParentId: ancestorWifeId ?? null })
+    const created = memberById.get(id)
+    sons[slot] = created
+    return created
+  }
+
+  let h1 = sons.find((s) => unionsOf(s.id).length > 0) ?? ensureSon(0)
+  let h2 = sons.find((s) => s.id !== h1.id && unionsOf(s.id).length === 0)
+  if (!h2) h2 = ensureSon(sons.length)
+
+  let wifeId = unionsOf(h1.id).map((r) => (r.memberId === h1.id ? r.relatedId : r.memberId))[0]
+  if (!wifeId) {
+    const wifeBirth = Number(String(h1.birthDate ?? '').slice(0, 4)) || ancestorBirth + 24
+    wifeId = makeMember(Gender.FEMALE, 1, wifeBirth, {
+      customName: makeSpouseName(Gender.FEMALE, 1, surname),
+      isSpouseMember: true,
+    })
+    addRel(h1.id, wifeId, RelationType.SPOUSE)
+  }
+
+  const wife = memberById.get(wifeId)
+  if (wife) {
+    wife.isSpouseMember = true
+    wife.notes = '示例：共享配偶，同时与两位族人结合'
+  }
+
+  addRel(h2.id, wifeId, RelationType.SPOUSE)
+
+  const h2Birth = Number(String(h2.birthDate ?? '').slice(0, 4)) || ancestorBirth + 27
+  const childBirth = Math.min(h2Birth + 26, new Date().getFullYear())
+  const childId = makeMember(Gender.MALE, 2, childBirth, {
+    customSurname: surname,
+    notBefore: [h2.birthDate, wife?.birthDate].filter(Boolean).sort().at(-1) || parentFloor,
+  })
+  addRel(h2.id, childId, RelationType.CHILD, { otherParentId: wifeId })
 }
 
 /** 按预设生成；folk 预设在不允许民间情形时自动关闭 includeFolk */

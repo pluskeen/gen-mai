@@ -31,12 +31,13 @@ export function findHighlightedPath({
   members,
   currentMemberId,
   hoveredMemberId,
+  hoveredUnitId = null,
 }) {
   if (!currentMemberId || !hoveredMemberId) return null;
 
   const { adj, memberToUnit } = buildUnitAdjacency({ layoutUnits, relationships });
   const fromUnitId = memberToUnit.get(currentMemberId);
-  const toUnitId = memberToUnit.get(hoveredMemberId);
+  const toUnitId = hoveredUnitId ?? memberToUnit.get(hoveredMemberId);
   if (!fromUnitId || !toUnitId) return null;
 
   if (fromUnitId === toUnitId) {

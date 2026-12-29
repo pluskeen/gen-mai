@@ -157,6 +157,43 @@ describe("buildSampleData（示例族谱生成）", () => {
     }
   });
 
+  it("复杂婚姻示例含共享配偶：同一外来配偶与两位族人结合，并各有子女", () => {
+    const { members, rels } = buildSampleFromPreset("folk", { folkAllowed: true });
+    const spouseIds = new Set(members.filter((m) => m.isSpouseMember).map((m) => m.id));
+    const unionsBySpouse = new Map();
+    for (const r of rels) {
+      if (!UNION_TYPES.has(r.relationType)) continue;
+      for (const id of [r.memberId, r.relatedId]) {
+        if (!spouseIds.has(id)) continue;
+        unionsBySpouse.set(id, (unionsBySpouse.get(id) ?? 0) + 1);
+      }
+    }
+    const shared = [...unionsBySpouse.entries()].filter(([, n]) => n > 1);
+    expect(shared.length).toBeGreaterThan(0);
+    const wifeId = shared[0][0];
+    const husbands = rels
+      .filter((r) => UNION_TYPES.has(r.relationType) && (r.memberId === wifeId || r.relatedId === wifeId))
+      .map((r) => (r.memberId === wifeId ? r.relatedId : r.memberId));
+    expect(new Set(husbands).size).toBeGreaterThan(1);
+    expect(
+      rels.some((r) => CHILD_TYPES.has(r.relationType) && r.attrs?.otherParentId === wifeId),
+    ).toBe(true);
+  });
+
+  it("经典示例不含共享配偶", () => {
+    const { members, rels } = buildSampleFromPreset("classic", { folkAllowed: true });
+    const spouseIds = new Set(members.filter((m) => m.isSpouseMember).map((m) => m.id));
+    const unionsBySpouse = new Map();
+    for (const r of rels) {
+      if (!UNION_TYPES.has(r.relationType)) continue;
+      for (const id of [r.memberId, r.relatedId]) {
+        if (!spouseIds.has(id)) continue;
+        unionsBySpouse.set(id, (unionsBySpouse.get(id) ?? 0) + 1);
+      }
+    }
+    expect([...unionsBySpouse.values()].every((n) => n <= 1)).toBe(true);
+  });
+
   it("民间预设在一夫一妻族谱上自动关闭 folk", () => {
     const { rels, preset } = buildSampleFromPreset("folk", { folkAllowed: false });
     expect(preset.includeFolk).toBe(true);

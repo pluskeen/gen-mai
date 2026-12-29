@@ -1,48 +1,78 @@
 import { CHILD_TYPES, UNION_TYPES } from "../../config/relationTypes";
 import { attrsOf, listUnionRelations, parentChildOf } from "../../domain/unionAttrs";
 
+/**
+ * 单宗族模型（docs/clan-model.md）：家庭单元先以本谱族人为主位，
+ * 外来配偶只在没有本谱族人可作主位时才单独成单元，避免配偶排在前面时把同一族人的其他婚姻拆出去。
+ */
 function buildRawUnits(members, relationships) {
   const assigned = new Set();
   const rawUnits = [];
+  const ordered = [
+    ...members.filter((m) => !m.isSpouseMember),
+    ...members.filter((m) => m.isSpouseMember),
+  ];
 
-  for (const m of members) {
+  for (const m of ordered) {
     if (assigned.has(m.id)) continue;
     // 婚姻与非婚伴侣都并入同一家庭单元，按婚序排列
     const spRels = listUnionRelations(m.id, relationships, UNION_TYPES);
     const allSpouseEntries = [];
-    // 配偶已排进别的家庭单元（如一妻多夫）：本单元不重复画卡片，记下来以芯片提示
-    const sharedSpouseEntries = [];
+    const seenSpouse = new Set();
     for (const r of spRels) {
       const oid = r.memberId === m.id ? r.relatedId : r.memberId;
-      if (assigned.has(oid)) {
-        sharedSpouseEntries.push({ id: oid, relType: r.relationType });
-        continue;
-      }
+      if (seenSpouse.has(oid) || oid === m.id) continue;
+      seenSpouse.add(oid);
+      // 共享配偶（如一妻多夫）已在别的单元出现过：本单元仍画一张同等卡片，便于就地查看与操作
       allSpouseEntries.push({ id: oid, relType: r.relationType });
     }
     assigned.add(m.id);
     allSpouseEntries.forEach(({ id }) => assigned.add(id));
-    rawUnits.push({ mainId: m.id, allSpouseEntries, sharedSpouseEntries });
+    rawUnits.push({ mainId: m.id, allSpouseEntries });
   }
 
   return rawUnits;
 }
 
+/** 每位成员在家庭单元中作为卡片出现的次数（共享配偶会大于 1） */
+export function countMemberAppearances(rawUnits) {
+  const counts = new Map();
+  for (const u of rawUnits ?? []) {
+    counts.set(u.mainId, (counts.get(u.mainId) ?? 0) + 1);
+    for (const e of u.allSpouseEntries ?? []) {
+      counts.set(e.id, (counts.get(e.id) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 function buildUnitParentChildDag(rawUnits, relationships) {
   const idToUnit = new Map();
+  // 主位优先落在自己的单元；共享配偶取第一次出现的单元，供子女挂靠
   rawUnits.forEach((u, idx) => {
     idToUnit.set(u.mainId, idx);
-    u.allSpouseEntries.forEach(({ id }) => idToUnit.set(id, idx));
+  });
+  rawUnits.forEach((u, idx) => {
+    u.allSpouseEntries.forEach(({ id }) => {
+      if (!idToUnit.has(id)) idToUnit.set(id, idx);
+    });
+  });
+
+  const membersInUnit = rawUnits.map((u) => {
+    const ids = new Set([u.mainId]);
+    u.allSpouseEntries.forEach(({ id }) => ids.add(id));
+    return ids;
   });
 
   const unitChildren = rawUnits.map(() => new Set());
   const unitParents = rawUnits.map(() => new Set());
 
-  // 单元内成员 -> 卡片序号（0 为主成员，其后为配偶/伴侣）
-  const cardIndexOf = new Map();
-  rawUnits.forEach((u) => {
-    cardIndexOf.set(u.mainId, 0);
-    u.allSpouseEntries.forEach(({ id }, i) => cardIndexOf.set(id, i + 1));
+  // 单元内成员 -> 卡片序号（0 为主成员，其后为配偶/伴侣）；按单元分开记，避免共享配偶互相覆盖
+  const cardIndexByUnit = rawUnits.map((u) => {
+    const map = new Map();
+    map.set(u.mainId, 0);
+    u.allSpouseEntries.forEach(({ id }, i) => map.set(id, i + 1));
+    return map;
   });
   // 子女单元按「属于哪一对夫妻」分组排序的键：另一方的卡片序号；未标注 / 不详排在已标注之后
   const coupleKey = rawUnits.map(() => new Map());
@@ -58,7 +88,8 @@ function buildUnitParentChildDag(rawUnits, relationships) {
     unitParents[cu].add(pu);
 
     const otherId = attrsOf(r).otherParentId;
-    if (otherId != null && idToUnit.get(otherId) === pu) {
+    if (otherId != null && membersInUnit[pu].has(otherId)) {
+      const cardIndexOf = cardIndexByUnit[pu];
       const key = Math.max(cardIndexOf.get(parentMId) ?? 0, cardIndexOf.get(otherId) ?? 0);
       const prev = coupleKey[pu].get(cu);
       if (prev === undefined || key < prev) coupleKey[pu].set(cu, key);

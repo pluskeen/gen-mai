@@ -10,6 +10,8 @@
         'is-current': card.isCurrent,
         'is-selected': selectMode && selected,
         'is-path-node': isPathNode,
+        'is-repeated': (card.appearCount ?? 1) > 1,
+        'is-same-person': isSamePerson,
         'has-kinship': showKinship,
         'is-landscape': orientation === 'landscape',
         'has-spouse-badge': Boolean(card.spouseBadge) && chrome !== 'minimal',
@@ -22,6 +24,7 @@
       },
     ]"
     :style="cardColorVars"
+    :title="repeatTitle"
     @click.stop="onClick"
     @contextmenu.prevent="emit('contextmenu', $event, card)"
     @pointerdown="onPointerDown"
@@ -109,6 +112,11 @@
         class="ft-badge ft-badge-marriage"
         :class="{ 'ft-badge-partner': card.isPartner }"
       >{{ card.spouseBadge }}</div>
+      <div
+        v-if="(card.appearCount ?? 1) > 1"
+        class="ft-badge ft-badge-repeat"
+        :title="repeatTitle"
+      >{{ card.appearCount }}处</div>
     </div>
     <FamilyTreeAvatarZoom
       :src="avatarZoomSrc"
@@ -130,6 +138,8 @@ const props = defineProps({
   selectMode: { type: Boolean, default: false },
   selected: { type: Boolean, default: false },
   isPathNode: { type: Boolean, default: false },
+  /** 同一个人的其他卡片正在被悬停 / 路径高亮 */
+  isSamePerson: { type: Boolean, default: false },
   kinshipEntry: { type: Object, default: null },
   isKinshipLoading: { type: Boolean, default: false },
   chrome: { type: String, default: "full" },
@@ -244,6 +254,12 @@ async function fitCardName() {
     nameFitBusy = false;
   }
 }
+
+const repeatTitle = computed(() => {
+  const n = props.card.appearCount ?? 1;
+  if (n <= 1) return undefined;
+  return `同一人出现在 ${n} 个家庭单元`;
+});
 
 /** 是否展示称谓行：无称谓时头像+名字居中，有称谓时上移腾位 */
 const showKinship = computed(() => {
@@ -443,6 +459,15 @@ onBeforeUnmount(() => {
     border-color 0.15s,
     padding-top var(--ft-card-dur) var(--ft-card-ease),
     transform 0.12s ease-out;
+}
+.ft-card.is-repeated .ft-card-face {
+  border-style: dashed;
+  border-left-style: solid;
+}
+.ft-card.is-same-person .ft-card-face {
+  box-shadow:
+    0 0 0 2px rgba(154, 107, 63, 0.45),
+    var(--gm-shadow-sm, 0 1px 6px rgba(50, 42, 30, 0.07));
 }
 .ft-card.is-tilting .ft-card-face {
   transform-style: preserve-3d;
@@ -942,6 +967,13 @@ onBeforeUnmount(() => {
 .ft-badge-partner {
   border-color: #b9ad94;
   color: #6b5d3d;
+}
+.ft-badge-repeat {
+  top: 4px;
+  left: 4px;
+  background: rgba(243, 238, 228, 0.95);
+  border: 1px dashed #8a7a62;
+  color: #5c5346;
 }
 .ft-badge-deceased {
   top: auto;

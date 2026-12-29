@@ -218,12 +218,18 @@ export function useViewportPanZoom() {
     pan.y = (ch - canvas.h * scale) / 2;
   }
 
-  function focusMember(memberId, layoutUnits, canvas, cardMetrics) {
+  function focusMember(memberId, layoutUnits, canvas, cardMetrics, preferredUnitId = null) {
     if (!containerRef.value || memberId == null) return;
     const { cardW, cardH, padX, padY, spouseGap, landscape } = cardMetrics;
 
     let targetCard = null;
-    for (const unit of layoutUnits) {
+    const units = preferredUnitId
+      ? [
+          ...layoutUnits.filter((u) => u.id === preferredUnitId),
+          ...layoutUnits.filter((u) => u.id !== preferredUnitId),
+        ]
+      : layoutUnits;
+    for (const unit of units) {
       const card = unit.cards.find((c) => c.id === memberId);
       if (card) {
         // 竖卡：配偶横向并排；横卡：配偶纵向叠放

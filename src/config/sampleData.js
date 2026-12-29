@@ -32,7 +32,7 @@ export const SAMPLE_PRESETS = Object.freeze([
     id: 'folk',
     kind: 'seed',
     label: '复杂婚姻',
-    description: '含再婚、多段存续婚姻与非婚伴侣及其子女',
+    description: '含再婚、多段存续婚姻、非婚伴侣，以及两位族人共用一位配偶',
     seed: 1039,
     generations: 4,
     targetCount: 36,

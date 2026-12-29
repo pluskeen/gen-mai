@@ -40,7 +40,7 @@ function spouseBadge({ relType, marriageNum, totalMarriages }) {
   return divorced ? `${marriageOrdinalText(marriageNum)}·离` : marriageOrdinalText(marriageNum);
 }
 
-function makeCard(member, cardIndex, currentMemberId, entry, marriageNum, totalMarriages) {
+function makeCard(member, cardIndex, currentMemberId, entry, marriageNum, totalMarriages, appearCount = 1) {
   const relType = entry.relType;
   const isDeceased = !!member.isDeceased || !!member.deathDate;
   const isCurrent = member.id === currentMemberId;
@@ -74,6 +74,8 @@ function makeCard(member, cardIndex, currentMemberId, entry, marriageNum, totalM
     deathDate: member.deathDate || null,
     deathDateLunar: member.deathDateLunar || "",
     rawMember: member,
+    /** 同一人在画布上出现的次数；大于 1 时卡片标「N处」 */
+    appearCount,
   };
 }
 
@@ -82,7 +84,16 @@ function buildParentChips(members, relationships, rawUnits) {
   const idToUnit = new Map();
   rawUnits.forEach((u, idx) => {
     idToUnit.set(u.mainId, idx);
-    u.allSpouseEntries.forEach(({ id }) => idToUnit.set(id, idx));
+  });
+  rawUnits.forEach((u, idx) => {
+    u.allSpouseEntries.forEach(({ id }) => {
+      if (!idToUnit.has(id)) idToUnit.set(id, idx);
+    });
+  });
+  const membersInUnit = rawUnits.map((u) => {
+    const ids = new Set([u.mainId]);
+    u.allSpouseEntries.forEach(({ id }) => ids.add(id));
+    return ids;
   });
 
   const chips = rawUnits.map(() => []);
@@ -103,11 +114,12 @@ function buildParentChips(members, relationships, rawUnits) {
     const other = memberMap.get(attrs.otherParentId);
     if (!other?.isSpouseMember) continue;
     if (memberMap.get(pc.parentId)?.isSpouseMember) continue;
-    // 父/母只有一段结合且另一方就在其单元里时无歧义，不标；
-    // 另一方不在父/母的单元里（一妻多夫等）则必须标
+    // 父/母只有一段结合且另一方就在其单元里时无歧义，不标
+    const parentUnit = idToUnit.get(pc.parentId);
     if (
       (unionCount.get(pc.parentId) ?? 0) <= 1 &&
-      idToUnit.get(other.id) === idToUnit.get(pc.parentId)
+      parentUnit !== undefined &&
+      membersInUnit[parentUnit].has(other.id)
     ) continue;
     const cu = idToUnit.get(pc.childId);
     if (cu === undefined || pc.childId !== rawUnits[cu].mainId) continue;
@@ -126,6 +138,13 @@ function buildParentChips(members, relationships, rawUnits) {
 
 export function buildUnitCards({ members, relationships, rawUnits, currentMemberId }) {
   const memberMap = new Map(members.map((m) => [m.id, m]));
+  const appearCount = new Map();
+  rawUnits.forEach((u) => {
+    appearCount.set(u.mainId, (appearCount.get(u.mainId) ?? 0) + 1);
+    u.allSpouseEntries.forEach(({ id }) => {
+      appearCount.set(id, (appearCount.get(id) ?? 0) + 1);
+    });
+  });
 
   const cardsByUnit = rawUnits.map((u) => {
     // 婚次只统计婚姻，非婚伴侣不占婚次
@@ -144,7 +163,15 @@ export function buildUnitCards({ members, relationships, rawUnits, currentMember
       const m = memberMap.get(entry.id);
       if (!m) return;
       cards.push(
-        makeCard(m, cardIndex, currentMemberId, entry, marriageNum, totalMarriages),
+        makeCard(
+          m,
+          cardIndex,
+          currentMemberId,
+          entry,
+          marriageNum,
+          totalMarriages,
+          appearCount.get(entry.id) ?? 1,
+        ),
       );
     });
     return cards;
@@ -152,21 +179,5 @@ export function buildUnitCards({ members, relationships, rawUnits, currentMember
 
   const parentChipsByUnit = buildParentChips(members, relationships, rawUnits);
 
-  // 配偶在别的单元的提示芯片（一妻多夫时，后几位丈夫的单元里不重复画妻子卡片）
-  const sharedSpousesByUnit = rawUnits.map((u) =>
-    (u.sharedSpouseEntries ?? [])
-      .map((e) => {
-        const sp = memberMap.get(e.id);
-        if (!sp) return null;
-        return {
-          id: sp.id,
-          name: sp.name,
-          gender: sp.gender || "female",
-          label: e.relType === RelationType.PARTNER ? "伴侣" : "配偶",
-        };
-      })
-      .filter(Boolean),
-  );
-
-  return { cardsByUnit, parentChipsByUnit, sharedSpousesByUnit };
+  return { cardsByUnit, parentChipsByUnit };
 }

@@ -1,5 +1,6 @@
 import { ElMessage, ElMessageBox } from "element-plus";
 import { ref } from "vue";
+import { buildFamilyUnitGraph, countMemberAppearances } from "../diagram/layouts/familyUnits";
 import { siblingsLeftParentless } from "../domain/siblingTreeLink";
 import { useQuickAdd } from "./useQuickAdd";
 
@@ -92,10 +93,19 @@ export function useHomeDialogs(treeStore, { onAfterSample } = {}) {
     }
   }
 
+  function sharedAppearanceWarning(memberId) {
+    const { rawUnits } = buildFamilyUnitGraph({
+      members: treeStore.members,
+      relationships: treeStore.relationships,
+    });
+    const n = countMemberAppearances(rawUnits).get(memberId) ?? 1;
+    return n > 1 ? `\n⚠ 「${treeStore.memberMap.get(memberId)?.name ?? "该成员"}」出现在 ${n} 个家庭单元，删除后这些位置都会移除。` : "";
+  }
+
   async function handleDeleteMember(member) {
     try {
       await ElMessageBox.confirm(
-        `确定要删除「${member.name}」吗？相关关系数据也将一并删除。${parentlessWarning(treeStore, [member.id])}`,
+        `确定要删除「${member.name}」吗？相关关系数据也将一并删除。${parentlessWarning(treeStore, [member.id])}${sharedAppearanceWarning(member.id)}`,
         "删除成员",
         {
           confirmButtonText: "确认删除",

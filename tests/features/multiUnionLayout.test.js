@@ -158,14 +158,22 @@ describe("一妻多夫布局", () => {
   const units = buildFamilyTreeLayout({ members, relationships, currentMemberId: null, direction: "vertical" });
   const unit = (id) => units.find((u) => u.id === id);
 
-  it("妻子只画一张卡片，另一位丈夫的单元用芯片提示配偶", () => {
-    expect(units.flatMap((u) => u.cards.map((c) => c.id)).filter((id) => id === "w")).toHaveLength(1);
-    expect(unit("h1").sharedSpouses).toEqual([]);
-    expect(unit("h2").sharedSpouses.map((s) => [s.name, s.label])).toEqual([["妻", "配偶"]]);
+  it("妻子在两位丈夫的单元里各画一张同等卡片，并标记出现次数", () => {
+    expect(units.flatMap((u) => u.cards.map((c) => c.id)).filter((id) => id === "w")).toHaveLength(2);
+    expect(unit("h1").cards.map((c) => c.id)).toEqual(["h1", "w"]);
+    expect(unit("h2").cards.map((c) => c.id)).toEqual(["h2", "w"]);
+    expect(unit("h1").cards.find((c) => c.id === "w").appearCount).toBe(2);
+    expect(unit("h2").cards.find((c) => c.id === "w").appearCount).toBe(2);
+    expect(unit("h1").cards.find((c) => c.id === "h1").appearCount).toBe(1);
   });
 
-  it("子女卡标出母亲：妻子不在该父亲单元时必须标，同单元单段婚姻不标", () => {
-    expect(unit("k2").parentChips.map((c) => c.name)).toEqual(["妻"]);
+  it("母亲已出现在父亲单元时，子女卡不再重复贴父母芯片", () => {
+    expect(unit("k2").parentChips.map((c) => c.name)).toEqual([]);
     expect(unit("k1").parentChips).toEqual([]);
+  });
+
+  it("第二位丈夫单元的宽度计入共享配偶卡片", () => {
+    expect(unit("h2").cards).toHaveLength(2);
+    expect(unit("h2").w).toBe(unit("h1").w);
   });
 });

@@ -14,7 +14,6 @@ function materializeUnits({
   level,
   cardsByUnit,
   parentChipsByUnit,
-  sharedSpousesByUnit,
   options,
   isVertical,
   visibleSet,
@@ -111,7 +110,6 @@ function materializeUnits({
       h: box.h,
       cards: cardsByUnit[idx],
       parentChips: parentChipsByUnit[idx],
-      sharedSpouses: sharedSpousesByUnit[idx],
       mainCX: PAD_X + CARD_W / 2,
       mainCY: PAD_Y + CARD_H / 2,
       coupleCX,
@@ -154,7 +152,7 @@ export function buildFamilyTreeLayout({
     members,
     relationships,
   });
-  const { cardsByUnit, parentChipsByUnit, sharedSpousesByUnit } = buildUnitCards({
+  const { cardsByUnit, parentChipsByUnit } = buildUnitCards({
     members,
     relationships,
     rawUnits,
@@ -175,7 +173,6 @@ export function buildFamilyTreeLayout({
     level,
     cardsByUnit,
     parentChipsByUnit,
-    sharedSpousesByUnit,
     options,
     isVertical,
     visibleSet,

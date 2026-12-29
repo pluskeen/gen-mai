@@ -8,11 +8,16 @@ import { collectUnitLinks } from "./unitAdjacency";
  * 只点亮属于这位配偶的子女，其余线由卡片层的 dimmed 逻辑淡化。
  * 非配偶卡（主人本人或不在任何单元中）返回 null。
  */
-export function findSpouseChildHighlight({ layoutUnits, relationships, hoveredMemberId }) {
+export function findSpouseChildHighlight({
+  layoutUnits,
+  relationships,
+  hoveredMemberId,
+  hoveredUnitId = null,
+}) {
   if (!hoveredMemberId) return null;
 
   const { memberToUnit } = collectUnitLinks(layoutUnits ?? [], relationships ?? []);
-  const unitId = memberToUnit.get(hoveredMemberId);
+  const unitId = hoveredUnitId ?? memberToUnit.get(hoveredMemberId);
   if (!unitId || unitId === hoveredMemberId) return null;
 
   const edgeKeys = new Set();

@@ -53,22 +53,8 @@
               <span class="ft-chip-name">{{ chip.name }}</span>
             </div>
           </div>
-          <!-- 配偶在别的单元（一妻多夫等）的提示芯片（右上角） -->
-          <div v-if="u.sharedSpouses?.length && props.chrome !== 'minimal'" class="ft-spouse-chips">
-            <div
-              v-for="sp in u.sharedSpouses"
-              :key="sp.id"
-              class="ft-parent-chip ft-spouse-chip"
-              :class="sp.gender === 'female' ? 'ft-parent-chip--female' : 'ft-parent-chip--male'"
-              :title="`${sp.label}：${sp.name}（见另一家庭单元）`"
-            >
-              <span class="ft-chip-role">{{ sp.label }}</span>
-              <span class="ft-chip-sep">·</span>
-              <span class="ft-chip-name">{{ sp.name }}</span>
-            </div>
-          </div>
           <!-- 成员卡片 + 配偶间婚姻短线 -->
-          <template v-for="(card, cardIdx) in u.cards" :key="card.id">
+          <template v-for="(card, cardIdx) in u.cards" :key="`${u.id}:${card.id}:${cardIdx}`">
             <div
               v-if="cardIdx > 0"
               class="ft-marriage-link"
@@ -85,6 +71,7 @@
               :select-mode="selectMode"
               :selected="selectedIds.has(card.id)"
               :is-path-node="!!(hoveredPathInfo && hoveredPathInfo.pathMemberIds.has(card.id) && !card.isCurrent)"
+              :is-same-person="isSamePersonHighlight(card)"
               :kinship-entry="kinshipTitles.get(card.id) ?? null"
               :is-kinship-loading="isKinshipLoading"
               :chrome="props.chrome"
@@ -92,9 +79,9 @@
               :show-sensitive-tags="props.showSensitiveTags"
               :orientation="useLandscapeCard ? 'landscape' : 'portrait'"
               :preview-state="previewStateOf(card.id)"
-              @click="onCardClick"
+              @click="(c) => onCardClick(c, u.id)"
               @contextmenu="onCardCtx"
-              @hover="onCardHover"
+              @hover="(id) => onCardHover(id, u.id)"
               @hover-end="onCardHoverEnd"
               @toggle-select="(id) => emit('toggle-select', id)"
             />
@@ -215,9 +202,7 @@ function toggleBranch(unitMainId) {
 function clearCurrentIfHidden() {
   const cur = props.currentMember?.id;
   if (cur == null) return;
-  const visible = layoutUnits.value.some(
-    (u) => u.id === cur || u.cards?.some((c) => c.id === cur),
-  );
+  const visible = layoutUnits.value.some((u) => u.cards?.some((c) => c.id === cur));
   if (!visible) emit("member-click", null);
 }
 
@@ -418,6 +403,8 @@ const canvas = computed(() => {
 //  Hover 路径高亮
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const hoveredMemberId = ref(null);
+const hoveredUnitId = ref(null);
+const lastClickedUnitId = ref(null);
 let _hoverTimer = null;
 
 // 当前 hover 高亮信息（为 null 表示无可高亮内容）：路径高亮 + 悬停配偶时其子女线。
@@ -431,24 +418,34 @@ const hoveredPathInfo = computed(() =>
       members: props.members,
       currentMemberId: props.currentMember?.id ?? null,
       hoveredMemberId: hoveredMemberId.value,
+      hoveredUnitId: hoveredUnitId.value,
     }),
     spouseInfo: findSpouseChildHighlight({
       layoutUnits: layoutUnits.value,
       relationships: props.relationships,
       hoveredMemberId: hoveredMemberId.value,
+      hoveredUnitId: hoveredUnitId.value,
     }),
   }),
 );
 
-function onCardHover(cardId) {
+function onCardHover(cardId, unitId) {
   if (isPanning.value || props.selectMode) return;
   clearTimeout(_hoverTimer);
   hoveredMemberId.value = cardId;
+  hoveredUnitId.value = unitId ?? null;
 }
 function onCardHoverEnd() {
   _hoverTimer = setTimeout(() => {
     hoveredMemberId.value = null;
+    hoveredUnitId.value = null;
   }, 60);
+}
+
+function isSamePersonHighlight(card) {
+  if (!card || (card.appearCount ?? 1) <= 1) return false;
+  if (hoveredMemberId.value && hoveredMemberId.value === card.id) return true;
+  return Boolean(hoveredPathInfo.value?.pathMemberIds.has(card.id));
 }
 
 /** 婚姻短线两端都在路径上时高亮（含同单元夫妻） */
@@ -545,8 +542,9 @@ function doDelete() {
   emit("delete-member", ctx.member);
 }
 
-function onCardClick(card) {
+function onCardClick(card, unitId) {
   closeCtx();
+  lastClickedUnitId.value = unitId ?? null;
   if (props.selectMode) {
     emit("toggle-select", card.id);
     return;
@@ -567,7 +565,14 @@ function fitViewWrapped() {
   fitView(canvas.value);
 }
 function focusMemberWrapped(memberId) {
-  focusMember(memberId, layoutUnits.value, canvas.value, cardMetrics.value);
+  const preferred =
+    lastClickedUnitId.value &&
+    layoutUnits.value.some(
+      (u) => u.id === lastClickedUnitId.value && u.cards?.some((c) => c.id === memberId),
+    )
+      ? lastClickedUnitId.value
+      : null;
+  focusMember(memberId, layoutUnits.value, canvas.value, cardMetrics.value, preferred);
 }
 
 function getExportTarget() {
@@ -713,20 +718,6 @@ defineExpose({
   gap: 4px;
   z-index: 10;
   pointer-events: none;
-}
-.ft-spouse-chips {
-  position: absolute;
-  top: 4px;
-  right: 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  z-index: 10;
-  pointer-events: none;
-}
-.ft-spouse-chip {
-  border-style: dashed;
 }
 .ft-parent-chip {
   display: flex;
