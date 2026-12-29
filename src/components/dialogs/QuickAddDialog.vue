@@ -144,6 +144,23 @@
           <el-form-item label="姓名" prop="name">
             <el-input v-model="form.name" placeholder="请输入姓名" />
           </el-form-item>
+          <el-form-item v-if="creatingExternalParent" label="本谱血脉">
+            <el-radio-group v-model="form.newParentIsClan">
+              <el-radio-button :value="true" :disabled="!canPickMainline">是</el-radio-button>
+              <el-radio-button :value="false">否</el-radio-button>
+            </el-radio-group>
+            <div class="qa-field-hint">
+              请确认本次添加的「{{ parentRole === AddRole.FATHER ? '爸爸' : '妈妈' }}」是本族谱内的血脉还是外来配偶。
+              <template v-if="canPickMainline">
+                <br />
+                选「是」：新建的这位成为本谱血脉，原「{{ existingCoParent?.name }}」转为外来配偶；选「否」：新建的这位是外来配偶。
+              </template>
+              <template v-else>
+                <br />
+                「{{ existingCoParent?.name }}」在本谱已有父母、兄弟姐妹或其他婚姻，本次添加的「{{ parentRole === AddRole.FATHER ? '爸爸' : '妈妈' }}」只能是外来配偶。
+              </template>
+            </div>
+          </el-form-item>
           <el-form-item label="出生日期">
             <CalendarDateField v-model="form.birthDate" v-model:lunar-text="form.birthDateLunar" :default-calendar="dateCalendar" placeholder="选择出生日期" />
           </el-form-item>
@@ -236,6 +253,8 @@ const {
   existingCoParent,
   parentCandidates,
   isExistingParentPick,
+  creatingExternalParent,
+  canPickMainline,
   Gender,
   affiliationOptions,
   needSelectOtherParent,

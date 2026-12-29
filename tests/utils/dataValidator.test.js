@@ -138,6 +138,47 @@ describe("婚姻制度相关校验", () => {
   });
 });
 
+describe("单宗族模型校验（W8–W10，只报 warning）", () => {
+  const members = [
+    { id: "h", name: "族人", gender: "male" },
+    { id: "w", name: "外来配偶", gender: "female", isSpouseMember: true },
+    { id: "w2", name: "另一位配偶", gender: "female", isSpouseMember: true },
+    { id: "c", name: "子女", gender: "male" },
+  ];
+
+  it("外来配偶直接持有亲子边或兄弟姐妹边报 W8，不报 error", () => {
+    const rels = [{ id: "r1", memberId: "w", relatedId: "c", relationType: "child" }];
+    const res = validateFamilyData(members, rels);
+    expect(res.warnings.some((x) => x.code === "W8" && x.relationId === "r1")).toBe(true);
+    expect(res.errors).toHaveLength(0);
+  });
+
+  it("结合边两端都是本谱族人报 W9", () => {
+    const rels = [{ id: "r1", memberId: "h", relatedId: "h2", relationType: "spouse" }];
+    const clanMembers = [...members, { id: "h2", name: "另一位族人", gender: "female" }];
+    const res = validateFamilyData(clanMembers, rels);
+    expect(res.warnings.some((x) => x.code === "W9" && x.relationId === "r1")).toBe(true);
+  });
+
+  it("外来配偶参与多段结合报 W10", () => {
+    const rels = [
+      { id: "r1", memberId: "h", relatedId: "w", relationType: "spouse" },
+      { id: "r2", memberId: "h", relatedId: "w", relationType: "partner" },
+    ];
+    const res = validateFamilyData(members, rels);
+    expect(res.warnings.some((x) => x.code === "W10" && x.memberId === "w")).toBe(true);
+  });
+
+  it("正常单宗族结构不报 W8–W10", () => {
+    const rels = [
+      { id: "r1", memberId: "h", relatedId: "w", relationType: "spouse" },
+      { id: "r2", memberId: "h", relatedId: "c", relationType: "child", attrs: { otherParentId: "w" } },
+    ];
+    const res = validateFamilyData(members, rels);
+    expect(res.warnings.some((x) => ["W8", "W9", "W10"].includes(x.code))).toBe(false);
+  });
+});
+
 describe("离婚日期校验（W7）", () => {
   const members = [
     { id: "h", name: "夫", gender: "male", birthDate: "1950-01-01" },

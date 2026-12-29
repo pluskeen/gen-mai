@@ -262,7 +262,7 @@ describe("快速添加子女", () => {
 });
 
 describe("快速添加父母", () => {
-  it("已有父亲再添加母亲：母亲到本人的亲子边记另一方为父亲，父亲到本人的边补记另一方，并建立婚姻", async () => {
+  it("已有父亲再添加母亲：母亲为外来配偶，只在父亲的亲子边记另一方，并建立婚姻", async () => {
     const { store, dialog, fill, edgesOf } = setup({
       members: [M("me", "我", "male"), M("f", "父", "male")],
       relationships: [R("e1", "f", "me", RelationType.CHILD)],
@@ -275,13 +275,87 @@ describe("快速添加父母", () => {
     await dialog.handleSubmit();
 
     const mother = store.members.find((m) => m.name === "新人");
-    const motherEdge = edgesOf((r) => r.memberId === mother.id && r.relatedId === "me")[0];
-    expect(motherEdge.relationType).toBe(RelationType.CHILD);
-    expect(motherEdge.attrs.otherParentId).toBe("f");
+    expect(mother.isSpouseMember).toBe(true);
+    expect(edgesOf((r) => r.memberId === mother.id)).toEqual([]);
     expect(edgesOf((r) => r.id === "e1")[0].attrs.otherParentId).toBe(mother.id);
     const marriage = edgesOf((r) => r.relationType === RelationType.SPOUSE);
     expect(marriage).toHaveLength(1);
     expect([marriage[0].memberId, marriage[0].relatedId].sort()).toEqual(["f", mother.id].sort());
+  });
+
+  it("新建第二位父母时提示确认本谱血脉，原父/母无其他关系时可改为是", async () => {
+    const { dialog } = setup({
+      members: [M("me", "我", "male"), M("f", "父", "male")],
+      relationships: [R("e1", "f", "me", RelationType.CHILD)],
+      anchorId: "me",
+      mode: "parent",
+    });
+    expect(dialog.creatingExternalParent.value).toBe(true);
+    // 已有父无其他关系：可确认新建的母亲为本谱血脉（原父转外来配偶）
+    expect(dialog.canPickMainline.value).toBe(true);
+    expect(dialog.form.newParentIsClan).toBe(false);
+  });
+
+  it("本谱血脉选是：新建母亲成为本谱族人，原父亲转为外来配偶并迁移亲子边", async () => {
+    const { store, dialog, fill, edgesOf } = setup({
+      members: [M("me", "我", "male"), M("f", "父", "male")],
+      relationships: [R("e1", "f", "me", RelationType.CHILD)],
+      anchorId: "me",
+      mode: "parent",
+    });
+    fill({ newParentIsClan: true });
+    await dialog.handleSubmit();
+
+    const mother = store.members.find((m) => m.name === "新人");
+    expect(mother.isSpouseMember).toBe(false);
+    expect(store.memberMap.get("f").isSpouseMember).toBe(true);
+    expect(edgesOf((r) => r.id === "e1")[0]).toMatchObject({
+      memberId: mother.id,
+      relatedId: "me",
+      attrs: { otherParentId: "f" },
+    });
+    expect(edgesOf((r) => r.relationType === RelationType.SPOUSE)).toEqual([
+      expect.objectContaining({ memberId: mother.id, relatedId: "f" }),
+    ]);
+    // 原父亲已转为外来配偶，不能在其下继续添加父母
+    const spouseDialog = useQuickAddDialog({
+      getAnchorMember: () => store.memberMap.get("f"),
+      getInitialMode: () => "parent",
+      getVisible: () => false,
+      close: () => {},
+    });
+    expect(spouseDialog.visibleModes.value.map((m) => m.value)).toEqual(["child"]);
+  });
+
+  it("原父/母已有其他关系时不可对调主线，即使强行要求本谱血脉也会拒绝且不写入", async () => {
+    const { store, dialog, fill } = setup({
+      members: [M("me", "我", "male"), M("f", "父", "male"), ext("w1", "王氏", "female")],
+      relationships: [
+        union("u1", "f", "w1", "spouse", 1),
+        R("e1", "f", "me", RelationType.CHILD),
+      ],
+      anchorId: "me",
+      mode: "parent",
+    });
+    expect(dialog.canPickMainline.value).toBe(false);
+    fill({ parentPick: NEW_PARENT, newParentIsClan: true });
+    expect(dialog.creatingExternalParent.value).toBe(true);
+    const before = store.members.length;
+    await dialog.handleSubmit();
+    expect(store.members).toHaveLength(before);
+    expect(msg.error).toHaveBeenCalledWith(expect.stringContaining("不能把本谱血脉"));
+  });
+
+  it("切换到已有父母候选时清空本谱血脉选择，不再对调主线", async () => {
+    const { dialog, fill } = setup({
+      members: [M("me", "我", "male"), M("f", "父", "male"), ext("mo", "外来母", "female")],
+      relationships: [union("u1", "f", "mo", "spouse", 1), R("e1", "f", "me", RelationType.CHILD)],
+      anchorId: "me",
+      mode: "parent",
+    });
+    fill({ parentPick: NEW_PARENT, newParentIsClan: true });
+    fill({ parentPick: "mo" });
+    expect(dialog.form.newParentIsClan).toBe(false);
   });
 
   it("一夫一妻制下，父亲已有存续婚姻：新母亲与父亲记为离异并提示", async () => {
@@ -339,7 +413,9 @@ describe("快速添加父母", () => {
       fill({});
       await dialog.handleSubmit();
       const mother = store.members.find((m) => m.name === "新人");
-      expect(edgesOf((r) => r.memberId === mother.id).map((r) => r.relatedId).sort()).toEqual(["me", "s1"]);
+      // 新母亲是外来配偶，亲子边仍由父亲持有，只把另一方指向新母亲
+      expect(edgesOf((r) => r.memberId === mother.id)).toEqual([]);
+      expect(edgesOf((r) => r.id === "e1")[0].attrs.otherParentId).toBe(mother.id);
       expect(edgesOf((r) => r.id === "e2")[0].attrs.otherParentId).toBe(mother.id);
       expect(edgesOf((r) => r.id === "e3")[0].attrs).toEqual({ otherParentId: null });
     });
@@ -362,7 +438,9 @@ describe("快速添加父母", () => {
       fill({ parentPick: NEW_PARENT });
       await dialog.handleSubmit();
       const mother = store.members.find((m) => m.name === "新人");
-      expect(edgesOf((r) => r.memberId === mother.id).map((r) => r.relatedId)).toEqual(["me"]);
+      expect(mother.isSpouseMember).toBe(true);
+      expect(edgesOf((r) => r.memberId === mother.id)).toEqual([]);
+      expect(edgesOf((r) => r.id === "e1")[0].attrs.otherParentId).toBe(mother.id);
       expect(edgesOf((r) => r.id === "e2")[0].attrs.otherParentId).toBe("w1");
       expect(edgesOf((r) => r.id === "e3")[0].attrs).toEqual({});
     });
@@ -403,9 +481,9 @@ describe("快速添加父母", () => {
       expect(dialog.alreadyHasMother.value).toBe(true);
     });
 
-    it("只有一位配偶时默认选中；族内成员为母亲时补写她的亲子边", async () => {
+    it("只有一位外来配偶时默认选中；不为其补写直接亲子边", async () => {
       const { store, dialog, edgesOf } = setup({
-        members: [M("me", "我", "male"), M("f", "父", "male"), M("mo", "族内母", "female")],
+        members: [M("me", "我", "male"), M("f", "父", "male"), ext("mo", "外来母", "female")],
         relationships: [union("u1", "f", "mo", "spouse", 1), R("e1", "f", "me", RelationType.CHILD)],
         anchorId: "me",
         mode: "parent",
@@ -413,10 +491,42 @@ describe("快速添加父母", () => {
       expect(dialog.form.parentPick).toBe("mo");
       await dialog.handleSubmit();
       expect(store.members).toHaveLength(3);
-      expect(edgesOf((r) => r.relatedId === "me").map((r) => [r.memberId, r.attrs.otherParentId]).sort()).toEqual([
-        ["f", "mo"],
-        ["mo", "f"],
+      expect(edgesOf((r) => r.relatedId === "me")).toEqual([
+        expect.objectContaining({ memberId: "f", attrs: { otherParentId: "mo" } }),
       ]);
+    });
+
+    it("候选人只列外来配偶，不把另一段婚姻里的本谱族人列为候选", () => {
+      const { dialog } = setup({
+        members: [
+          M("me", "我", "male"),
+          M("f", "父", "male"),
+          ext("w1", "王氏", "female"),
+          M("mo", "族内母", "female"),
+        ],
+        relationships: [
+          union("u1", "f", "w1", "divorced", 1),
+          union("u2", "f", "mo", "spouse", 2),
+          R("e1", "f", "me", RelationType.CHILD),
+        ],
+        anchorId: "me",
+        mode: "parent",
+      });
+      expect(dialog.parentCandidates.value.map((c) => c.id)).toEqual(["w1"]);
+    });
+
+    it("强选族内成员作为第二位父母会被拒绝，不产生写入", async () => {
+      const { store, dialog, edgesOf } = setup({
+        members: [M("me", "我", "male"), M("f", "父", "male"), M("mo", "族内母", "female")],
+        relationships: [union("u1", "f", "mo", "spouse", 1), R("e1", "f", "me", RelationType.CHILD)],
+        anchorId: "me",
+        mode: "parent",
+      });
+      dialog.form.parentPick = "mo";
+      await dialog.handleSubmit();
+      expect(msg.error).toHaveBeenCalledWith(expect.stringContaining("本谱族人"));
+      expect(edgesOf((r) => r.id === "e1")[0].attrs).toEqual({});
+      expect(store.members.find((m) => m.id === "mo").isSpouseMember).toBeFalsy();
     });
   });
 

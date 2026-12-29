@@ -121,6 +121,71 @@ export function checkRelationRules(ctx, members, relationships) {
     }
   }
 
+  // ── W8–W10：单宗族模型（docs/clan-model.md）只报 warning，不阻断同步 ──
+  // 不变量按「正常新建与编辑后的数据」要求；旧谱里可能已有双主线或外来配偶带血亲，
+  // 只提示在数据健康中心，不拦导入、同步、导出。
+  const clanIdSet = new Set(members.filter((m) => !m.isSpouseMember).map((m) => m.id))
+  const isSpouse = (id) => Boolean(memberMap.get(id)?.isSpouseMember)
+
+  for (const r of relationships) {
+    // W8：外来配偶直接持有亲子边 / 兄弟姐妹边
+    if (CHILD_TYPES.has(r.relationType) || r.relationType === RelationType.SIBLING) {
+      if (isSpouse(r.memberId)) {
+        pushIssue({
+          code: 'W8',
+          severity: 'warning',
+          category: 'relationship',
+          memberId: r.memberId,
+          relatedMemberId: r.relatedId,
+          relationId: r.id,
+          message: `外来配偶「${memberName(r.memberId)}」带有${CHILD_TYPES.has(r.relationType) ? '直接亲子' : '兄弟姐妹'}关系`,
+          detail: '单宗族模型下外来配偶不持有亲子 / 兄弟姐妹边，子女关系应记在本谱族人的亲子边 attrs.otherParentId 上。',
+          suggestion: '若是旧数据可不处理；如需规范化，请改从本谱族人一侧维护关系。',
+        })
+      }
+      continue
+    }
+
+    // W9：一段结合两端都是本谱族人
+    if (UNION_TYPES.has(r.relationType)) {
+      if (clanIdSet.has(r.memberId) && clanIdSet.has(r.relatedId)) {
+        pushIssue({
+          code: 'W9',
+          severity: 'warning',
+          category: 'relationship',
+          memberId: r.memberId,
+          relatedMemberId: r.relatedId,
+          relationId: r.id,
+          message: `「${memberName(r.memberId)}」与「${memberName(r.relatedId)}」双方都是本谱族人`,
+          detail: '单宗族模型下每段婚姻 / 伴侣关系只应有一方是本谱族人，另一方是外来配偶。',
+          suggestion: '旧数据可不处理；若要按配偶血缘建谱，建议新建族谱。',
+        })
+      }
+    }
+  }
+
+  // W10：外来配偶参与多段结合
+  const unionCountBySpouse = new Map()
+  for (const r of relationships) {
+    if (!UNION_TYPES.has(r.relationType)) continue
+    for (const id of new Set([r.memberId, r.relatedId])) {
+      if (!isSpouse(id)) continue
+      unionCountBySpouse.set(id, (unionCountBySpouse.get(id) ?? 0) + 1)
+    }
+  }
+  for (const [id, count] of unionCountBySpouse) {
+    if (count <= 1) continue
+    pushIssue({
+      code: 'W10',
+      severity: 'warning',
+      category: 'relationship',
+      memberId: id,
+      message: `外来配偶「${memberName(id)}」参与了 ${count} 段结合`,
+      detail: '单宗族模型下外来配偶只与本谱的一位族人结合，不能作为多段婚姻的共享配偶。',
+      suggestion: '旧数据可不处理；请核对是否把本谱族人误标成了外来配偶。',
+    })
+  }
+
   // ── E0：重复关系（同向同类型） ──────────────────────────
   // 一组重复关系只报一条：对组内每条都报会让「N 个错误」虚高（同一处问题被数成 N 个），
   // 且邀请清单 / 健康中心里出现多条一模一样的行。定位仍指向组内第一条关系。

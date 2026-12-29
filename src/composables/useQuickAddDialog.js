@@ -30,6 +30,7 @@ import {
 import { applyAddChild } from "./useAddChild";
 import { useGraphWritePreview } from "./useGraphWritePreview";
 import { useMarriageManager, UnionMode } from "./useMarriageManager";
+import { canTransferMainline, planMainlineTransfer } from "../domain/clanModel";
 
 export { AddRole, NEW_PARENT, UNKNOWN_PARENT } from "../domain/addRoles";
 export { Affil, affilBornWith, affilAdoptedWith } from "../domain/childAffiliation";
@@ -69,6 +70,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     newParentUnion: UnionMode.MARRIAGE,
     /** 添加父母：选中的已有成员 id，或 NEW_PARENT 新建 */
     parentPick: null,
+    /** 添加第二位父母时，新建的这位是否本谱血脉：true=本谱族人（原父/母转外来配偶）| false=外来配偶 */
+    newParentIsClan: false,
   });
 
   /** 添加父母：性别 → 爸爸 / 妈妈 */
@@ -151,6 +154,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     return id != null ? treeStore.memberMap.get(id) ?? null : null;
   });
 
+  /** 已有父/母已有配偶 / 伴侣时：可直接选其中一位，避免重复建人。
+   *  单宗族模型下只列外来配偶，避免把另一段婚姻里的本谱族人误标为外来配偶。 */
   const parentCandidates = computed(() => {
     const anchor = getAnchorMember();
     const coParent = existingCoParent.value;
@@ -164,14 +169,34 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
           ? "伴侣"
           : `${marriageOrdinalText(++marriageNum)}${r.relationType === RelationType.DIVORCED ? "·离" : ""}`;
         const m = treeStore.memberMap.get(partnerIdOf(r, coParent.id));
-        return m ? { id: m.id, name: m.name, gender: m.gender, label: `${m.name}（${ordinal}）` } : null;
+        if (!m || m.id === anchor.id) return null;
+        if (!m.isSpouseMember) return null;
+        return (m.gender ?? gender) === gender
+          ? { id: m.id, name: m.name, gender: m.gender, label: `${m.name}（${ordinal}）` }
+          : null;
       })
-      .filter((c) => c && c.id !== anchor.id && (c.gender ?? gender) === gender);
+      .filter(Boolean);
   });
 
   const isExistingParentPick = computed(
     () => selectedMode.value === "parent" && form.parentPick != null && form.parentPick !== NEW_PARENT,
   );
+
+  /** 新建第二位父母时会落成外来配偶（见 docs/clan-model.md） */
+  const creatingExternalParent = computed(
+    () =>
+      selectedMode.value === "parent" &&
+      form.parentPick === NEW_PARENT &&
+      existingCoParent.value != null,
+  );
+
+  /** 原父/母尚无可迁移的本谱关系时，可把主线让给新建的另一位（见 docs/clan-model.md §2.5） */
+  const canPickMainline = computed(() => {
+    if (selectedMode.value !== "parent" || form.parentPick !== NEW_PARENT) return false;
+    const coParent = existingCoParent.value;
+    if (!coParent) return false;
+    return canTransferMainline(coParent.id, treeStore.members, treeStore.relationships);
+  });
 
   function defaultParentPick() {
     const list = parentCandidates.value;
@@ -230,6 +255,7 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     form.affiliation = defaultAffiliation({ partners: partners.value });
     form.newParentName = "";
     form.newParentUnion = UnionMode.MARRIAGE;
+    form.newParentIsClan = false;
 
     if (mode === "parent") {
       // 缺哪边补哪边：无父优先男，已有父则女
@@ -247,7 +273,17 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
   watch(
     () => form.gender,
     () => {
+      form.newParentIsClan = false;
       if (selectedMode.value === "parent") form.parentPick = defaultParentPick();
+    },
+    { flush: "sync" },
+  );
+
+  // 切换父母来源（已有配偶 / 新建）时回到默认：新建的父母不是本谱血脉
+  watch(
+    () => form.parentPick,
+    () => {
+      form.newParentIsClan = false;
     },
     { flush: "sync" },
   );
@@ -407,12 +443,24 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         notify.error("所选成员不存在，请重新选择");
         return;
       }
+      if (!picked.isSpouseMember) {
+        notify.error("所选成员是本谱族人，不能直接作为另一位父/母；请选择外来配偶或新建");
+        return;
+      }
       linkParent(picked.id, anchorId, otherParentId);
       attachFullSiblings(otherParentId, picked.id, anchorId);
       notify.success(`已将「${picked.name}」设为${label}`);
       finish();
       return;
     }
+
+    if (form.newParentIsClan && !canPickMainline.value) {
+      notify.error("已有父/母名下还有本谱关系，不能把本谱血脉改为新建的这位");
+      return;
+    }
+
+    const swapMainline =
+      otherParentId != null && canPickMainline.value && form.newParentIsClan;
 
     const parent = treeStore.addMember({
       name: form.name,
@@ -422,6 +470,9 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
       birthDateLunar,
       deathDateLunar,
       isDeceased,
+      // 单宗族模型（docs/clan-model.md）：已有父/母时，再新建的另一位默认是外来配偶；
+      // 若用户确认新建的这位是本谱血脉，则新建一方是本谱族人，原父/母转为外来配偶。
+      isSpouseMember: otherParentId != null && !swapMainline,
     });
 
     if (otherParentId == null) {
@@ -429,6 +480,20 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
         memberId: parent.id,
         relatedId: anchorId,
         relationType: RelationType.CHILD,
+      });
+    } else if (swapMainline) {
+      // 对调主线：原父/母名下亲子边改挂到新建的一方，并把另一方指向原父/母
+      for (const plan of planMainlineTransfer(otherParentId, parent.id, treeStore.relationships)) {
+        treeStore.updateRelationship(plan.relId, {
+          memberId: plan.memberId,
+          attrs: plan.attrs,
+        });
+      }
+      treeStore.updateMember(otherParentId, { isSpouseMember: true });
+      treeStore.addRelationship({
+        memberId: parent.id,
+        relatedId: otherParentId,
+        relationType: RelationType.SPOUSE,
       });
     } else {
       linkParent(parent.id, anchorId, otherParentId);
@@ -505,6 +570,8 @@ export function useQuickAddDialog({ getAnchorMember, getInitialMode, getVisible,
     existingCoParent,
     parentCandidates,
     isExistingParentPick,
+    creatingExternalParent,
+    canPickMainline,
     existingMarriages,
     activeMarriageBlocked,
     activeSpouseNames,

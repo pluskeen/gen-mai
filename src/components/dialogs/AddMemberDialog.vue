@@ -44,7 +44,7 @@
 
 <script setup>
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { Gender } from '../../config/relationTypes'
 import { useTreeListStore } from '../../stores/treeListStore'
 import { useTreeStore } from '../../stores/treeStore'
@@ -74,10 +74,12 @@ const rules = {
 
 function resetForm() {
   Object.assign(form, {
-    name: '', gender: null, birthDate: '', deathDate: '',
-    birthDateLunar: '', deathDateLunar: '',
+    birthDate: '', deathDate: '', birthDateLunar: '', deathDateLunar: '',
   })
-  nextTick(() => formRef.value?.clearValidate())
+  // 姓名 / 性别是 prop 字段：用 resetFields 回到初始值并清掉校验态。
+  // 直接在关闭时赋 gender=null 会触发 change 校验，其失败回调晚于 clearValidate，
+  // 下一次打开就会看到「请选择性别」的残留错误。
+  formRef.value?.resetFields?.()
 }
 
 async function handleSubmit() {

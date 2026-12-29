@@ -4,7 +4,7 @@
 |----|------|
 | `trees` | 族谱元数据（名称、称谓别名、日期偏好、婚姻制度）。**不含分享密钥**。同一账号下名称唯一（`trees_user_name_unique`） |
 | `tree_share_settings` | 只读分享配置（token / 过期 / 隐藏字段 / 密码哈希 / 访问统计）。**整表 REVOKE**，仅 service_role 与 RPC 可访问 |
-| `members` | 成员；主键 `(tree_id, id)`，`id` 由客户端生成 |
+| `members` | 成员；主键 `(tree_id, id)`，`id` 由客户端生成。`is_spouse_member` 表示外来配偶（单宗族模型见 [`docs/clan-model.md`](../docs/clan-model.md)） |
 | `relationships` | 关系；类型仅 `child` / `adopted_child` / `sibling` / `spouse` / `divorced` / `partner` |
 | `tree_collaborators` | 协作者（`editor`，即可提交变更；owner 不在此表，见 `trees.user_id`） |
 | `tree_invites` | 协作邀请链接（一链多人；有效性看 `expires_at` / `revoked_at`） |
