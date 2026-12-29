@@ -100,9 +100,9 @@ export function lunarRawText(value) {
 }
 
 /**
- * 把成员生卒年折成单行（只用于开启「生卒年」的世系图导出，不显示月日）。
- * - 有公历日期时取公历年份；
- * - 无公历即有农历原文时保留农历原文（不反推公历年份）；
+ * 把成员生卒年折成单行（只用于开启「生卒年」的世系图导出）。
+ * - 有公历日期时取公历年份，不印月日；
+ * - 无公历即有农历原文时保留农历整段原文（不反推公历年份，也不截成年份）；
  * - 只有 isDeceased 时卒年记「卒」。
  * @param {{ birthDate?: string, deathDate?: string, birthDateLunar?: string, deathDateLunar?: string, isDeceased?: boolean }} member
  * @returns {string}
